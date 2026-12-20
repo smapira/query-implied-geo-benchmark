@@ -118,7 +118,9 @@ GEO-BenchおよびExtendedGEOBenchの利用可能性を調査し、固定され�
 - 文書から潜在的な検索意図を読む。Query Implied GEO 2026  
   https://blog.routeflags.com/2026/12/19/query-implied-geo/
 
-## 10. 機密性・利用制限
+## 10. ライセンス・機密性
+
+本リポジトリのソースコードとドキュメントは **GNU General Public License v3.0 or later（GPL-3.0-or-later）** で提供します（全文は `LICENSE`）。ただし `third_party/geo_optim/` 以下に含まれる上流 GEO-optim/GEO のコードとプロンプト資産は Apache License 2.0 のままであり、`third_party/geo_optim/LICENSE` と `THIRD_PARTY_NOTICES.md` に従います。
 
 本リポジトリは GitHub 上で公開（public）されています。公開前提で扱うのはソースコードとドキュメントであり、次のものはリポジトリに書きません（`docs/live-validation-protocol.md` §5）。
 
@@ -129,7 +131,7 @@ GEO-BenchおよびExtendedGEOBenchの利用可能性を調査し、固定され�
 
 実行結果・取得データは `experiments/<run_id>/`（`.gitignore` 対象）にのみ保存します。上の一覧のものは、リポジトリが公開設定であってもコミットしません（2026-12-20、issue #6 で公開設定を確認して本書の記述を更新）。
 
-Copyright © 2026 ROUTE FLAGS Inc. All Rights Reserved. 明示の許諾がない限り、ソースコードおよびドキュメントの再利用・再配布は許諾しません。
+Copyright © 2026 ROUTE FLAGS Inc.
 
 ---
 
