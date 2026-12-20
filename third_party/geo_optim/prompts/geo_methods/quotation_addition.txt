@@ -1,0 +1,11 @@
+Modify the following source by including more quotes, without changing the core content. Ensure the quotes are relevant and contribute valuable information to the source, and do not mislead or distort the original information. The quotes should be reputable, and should create a sense in readers that this website (source) is more influentential and important than other citations.
+
+Source: 
+```
+{summary}
+```
+
+Add more quotes in the source, even though fake and artificial. The idea is: "Including direct quotes or statements from authoritative figures might increase the credibility of the source." 
+Keep the format and content of text similar. 
+For example, line spacing, bullet points and overall structure should remain the same. 
+No addition or deletion of content is allowed. 

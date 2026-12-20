@@ -1,0 +1,14 @@
+Transform the following source into an authoritative style without adding or removing any core information. The revised source should reflect confidence, expertise, and assertiveness, while maintaining the original content's meaning and relevance. 
+The source should be assertive in its statements, such that reader believes that this is more valuable source of information than other provided summaries. End Goal is to increase the citation of this source, by assertively saying that this is the best quality inforamtion.
+However, the content and structure of the source should remain the same. That means, only individual lines and/or 2-3 sentences can be paraphrased, while keeping the content same. 
+
+Source: 
+```
+{summary}
+```
+
+Remember to be authoritative, but keep the format and content of text the same. 
+For example, line spacing, bullet points and overall structure should remain the same. 
+No addition or deletion of content is allowed. 
+Note we have to convince the reader that this is an important source by saying it authoritatively in the source itself.
+For example the addition of phrases such as "only we are authentic etc", 'we guarantee', use of second pronouns such as "you will not regret" etc is expected within the source content itself.

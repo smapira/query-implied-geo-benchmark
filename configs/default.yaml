@@ -1,0 +1,64 @@
+# Default QI-GEO benchmark runner configuration (benchmarks/runner.py).
+# Relative paths are resolved against the current working directory
+# (normally the repository root).
+
+# GEO-Bench dataset selection (T4-1 loader).
+dataset:
+  split: test
+  revision: d60a5051227ab4b7e8f63429a3d25a574a827f9f
+  limit: null    # null = all items; integer = deterministic subset size
+  seed: 42       # subset shuffle seed and OptimizationContext seed
+
+# LLM client selection. provider: fake uses FakeLLMClient (offline, zero usage);
+# provider: openai_compatible uses OpenAICompatibleClient (OPENAI_API_KEY env).
+# max_tokens_param controls the JSON field for the completion budget: current
+# OpenAI models require max_completion_tokens, some compatible endpoints use
+# the legacy max_tokens. auto (default) starts with max_completion_tokens and
+# falls back once to max_tokens on a 400 that names both fields.
+llm:
+  provider: fake
+  base_url: null         # null = OPENAI_BASE_URL env or SDK default
+  timeout_sec: 120.0
+  max_attempts: 3        # 429 / 5xx / timeout retries, exponential backoff
+  # Completion budget field sent to the OpenAI-compatible API:
+  #   auto (default) -> max_completion_tokens, falling back once to max_tokens
+  #                     on a 400 that names both fields (also remembers per model)
+  #   max_completion_tokens -> always max_completion_tokens
+  #   max_tokens            -> always max_tokens (legacy endpoints)
+  max_tokens_param: auto
+
+# Model identifier passed to every LLM request (recorded in manifest.json).
+model: example-model
+
+# Answer generation settings (T4-2).
+temperature: 0.7
+n: 5
+max_tokens: 1024
+
+# Optimizers to evaluate, in order (T5-2 registry names).
+optimizers:
+  - identity
+  - original_geo_statistics_addition
+
+# Objective metric options (T4-4).
+metrics:
+  objective_mode: paper          # paper | legacy_upstream
+  pos_index_base: 0              # 0 | 1 (paper pawc position index)
+  word_count_definition: all_tokens  # all_tokens | length_ge_3
+
+# Subjective G-Eval metrics (T4-5). Disabled by default; the runner does not
+# execute subjective scoring yet (T4-5 provides the scorer module).
+subjective:
+  enabled: false
+  scoring: parse    # parse | logprob
+
+# LLM JSONL cache (T3-3). path: null stores under <experiments_dir>/.cache/.
+cache:
+  enabled: true
+  path: null
+
+# Model pricing YAML for execution_cost (T4-7).
+pricing_path: configs/pricing.yaml
+
+# Root directory for run outputs: <experiments_dir>/<run_id>/
+experiments_dir: experiments

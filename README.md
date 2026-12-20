@@ -1,0 +1,276 @@
+# Query-Implied GEO Benchmark
+
+Query Implied Generative Engine Optimization（QI-GEO）の再現実験および有効性の検証を目的とした、研究開発リポジトリです。
+
+## 1. 研究目的
+
+対象となる検索クエリを事前に与えることなく、文書の意味構造から潜在的な検索意図を推定し、コンテンツを最適化することで、生成AI検索における引用率および可視性が改善するかを検証します。
+
+本プロジェクトでは、以下の3点を主要な研究目的とします。
+
+- QI-GEOのアルゴリズムの再現性検証
+- 日本語コンテンツおよび実際の生成AI検索サービスにおける有効性の検証
+- 自社LLMO／GEOツールへの技術的な統合可能性の評価
+
+## 2. 検証仮説
+
+- H1：検索クエリを明示的に与えなくても、文書の意味構造から潜在的な検索意図を推定できる。
+- H2：情報ギャップを補完する局所的な文書編集によって、生成AI検索における引用率が向上する。
+- H3：検索クエリの表現が変化しても、最適化による改善効果が一定程度維持される。
+- H4：本手法は日本語および実際のWebコンテンツにも適用可能である。
+
+## 3. 処理パイプライン
+
+| Phase | 処理 | 概要 |
+|---|---|---|
+| 01 | Document Extraction | 対象文書の取得・構造化 |
+| 02 | Coreference Resolution | 共参照解決 |
+| 03 | Relation Extraction | エンティティおよび関係の抽出 |
+| 04 | Knowledge Graph Mapping | 知識グラフへの対応付け |
+| 05 | Graph Expansion | 1ホップによる関連概念の探索 |
+| 06 | Information Gap Detection | 未充足情報の抽出 |
+| 07 | Gap Ranking | 収束度・関係の重要度による順位付け |
+| 08 | Anchored Optimization | アンカーに基づく局所的な文書編集 |
+| 09 | Evaluation | 最適化前後の比較・効果測定 |
+
+## 4. 実験設計
+
+### 4.1 ベンチマークによる再現実験
+
+GEO-BenchおよびExtendedGEOBenchの利用可能性を調査し、固定された検索候補文書群における最適化効果を測定する。
+
+### 4.2 比較対象
+
+| 実験群 | 最適化手法 |
+|---|---|
+| Control | 最適化なし |
+| Baseline A | 一般的なLLMによる文書最適化 |
+| Baseline B | 検索クエリを明示したGEO |
+| Treatment | Query Implied GEO |
+
+評価用クエリはTreatmentの最適化処理には与えず、評価時にのみ使用する。
+
+### 4.3 実環境における検証
+
+以下の生成AI検索サービスを対象候補とし、利用可能なAPIおよび検索機能を通じて検証する。
+
+- OpenAI / ChatGPT
+- Google / Gemini
+- Anthropic / Claude
+- Perplexity
+
+固定検索プールでの再現実験と実サービスでの検証結果は区別して管理する。
+
+## 5. 評価指標
+
+| 指標 | 内容 |
+|---|---|
+| Citation Rate | 対象文書の引用率 |
+| PAWC | 引用量および回答内の引用位置を考慮した指標 |
+| Mention Rate | 対象ブランド・サービスの言及率 |
+| Subjective Score | 回答への貢献度・関連性等の評価 |
+| Win-Tie Rate | 最適化前と比較して同等以上となった割合 |
+| Downside Risk | 最適化による悪化の程度 |
+| Factual Accuracy | 追加情報の事実正確性 |
+| Semantic Preservation | 原文の意味・情報の保持率 |
+| Execution Cost | 実行に要するAPI・計算資源の費用 |
+| Execution Time | 処理時間 |
+
+モデル、バージョン、実行日時、プロンプト、検索条件および実験データを記録し、実験の再現性を確保する。
+
+> **実装スコープ（2026-12-20 時点）**: 本リポジトリで実装・検証済みの指標は Citation Rate、Word Count Impression / PAWC（客観指標）、Subjective Score（G-Eval 再実装、既定で無効）、Win-Tie Rate / Downside Risk / Worst Case Performance / Mean Gain（派生指標）、Execution Cost / Execution Time です。上表のうち **Mention Rate / Factual Accuracy / Semantic Preservation は今回のスコープ外** です（`documents/schedule.md` 決定事項 U11、`docs/implementation-plan.md` §10 U11）。詳細は §14 と `docs/dod-checklist.md` を参照してください。
+
+## 6. 既存システムとの連携
+
+自社開発のAI Citation Monitorとの連携を想定する。
+
+- QI-GEO：コンテンツの分析・最適化
+- AI Citation Monitor：引用率・言及率の計測
+
+最適化と効果測定を分離することで、各最適化アルゴリズムを独立して比較・評価できる構成を目指す。
+
+## 7. 実装ロードマップ
+
+- [ ] Phase 1：論文の分析・再現仕様の策定
+- [ ] Phase 2：関係抽出および知識グラフの構築
+- [ ] Phase 3：情報ギャップの検出・ランキング
+- [ ] Phase 4：アンカーに基づく文書最適化
+- [ ] Phase 5：既存ベンチマークによる再現実験
+- [ ] Phase 6：日本語コンテンツによる評価
+- [ ] Phase 7：実際の生成AI検索サービスによる検証
+- [ ] Phase 8：AI Citation Monitorとの統合評価
+
+## 8. 制約および未確定事項
+
+原論文において実装の詳細が明示されていない部分については、独自の実装仮説を設定し、原論文の仕様と区別して記録する。
+
+- 知識グラフの選定
+- 関係抽出モデルの選定
+- 情報ギャップのスコアリングパラメータ
+- 評価用LLMの選定
+- 公式コードおよびデータセットの利用可能性
+- 実行コストと計算資源
+
+本プロジェクトは、論文の主張を前提として採用するものではなく、独立した実験によって検証するものである。
+
+## 9. 参考資料
+
+- 文書から潜在的な検索意図を読む。Query Implied GEO 2026  
+  https://blog.routeflags.com/2026/12/19/query-implied-geo/
+
+## 10. 機密性・利用制限
+
+本リポジトリは株式会社旗指物の内部研究開発を目的とした非公開リポジトリです。
+
+ソースコード、実験データ、評価結果および研究成果について、無断での外部公開・転載・再配布を禁止します。
+
+Copyright © 2026 ROUTE FLAGS Inc. All Rights Reserved.
+
+---
+
+## 11. セットアップ
+
+### 11.1 前提
+
+- Python 3.12（`.python-version` に `3.12` を指定。`uv` が Python 3.12 を管理・導入する）
+- パッケージ管理: `uv`（`uv.lock` で依存バージョンを固定）
+- ネットワーク: 初回の依存取得、NLTK データ取得、GEO-Bench の初回ダウンロードに必要（取得後はオフライン利用可）
+
+### 11.2 依存関係の同期
+
+リポジトリルートで実行する。
+
+```sh
+uv sync --locked
+```
+
+`.python-version` と `uv.lock` に従って Python 3.12 と固定バージョンの依存関係が `.venv/` に導入される。
+
+### 11.3 NLTK の `punkt_tab` 取得
+
+`paper` モードの `nltk.word_tokenize` は英語の `punkt_tab` を必要とする。未取得の場合は一度だけ実行する。
+
+```sh
+uv run python -c "import nltk; nltk.download('punkt_tab')"
+```
+
+### 11.4 GEO-Bench の取得
+
+GEO-Bench（Hugging Face `GEO-Optim/geo-bench`、revision `d60a5051227ab4b7e8f63429a3d25a574a827f9f`）は初回実行時に約 87.6 MB ダウンロードされ、ローカル HF キャッシュ（リポジトリ外）に保存される。データセットの内容（CC BY-SA 4.0）はリポジトリに含めない・コミットしない（`experiments/` は `.gitignore` 対象）。取得後は `HF_HUB_OFFLINE=1`（必要なら `HF_DATASETS_OFFLINE=1`）でオフライン利用できる。
+
+## 12. 実行方法
+
+すべてリポジトリルートで実行する。
+
+### 12.1 テスト・lint（ネットワーク不要）
+
+```sh
+uv run ruff check .
+uv run ruff format --check .
+uv run pytest -q
+```
+
+`pytest` はユニットテスト（`tests/unit/`、287 件）と統合テスト（`tests/integration/`、13 件）の計 300 件を実行する。ネットワークアクセスは不要（GEO-Bench がローカル HF キャッシュに無い場合、実データを使う結合テストはスキップされる）。
+
+### 12.2 プロヴェナンス検証
+
+```sh
+uv run python tools/verify_provenance.py
+```
+
+`third_party/geo_optim/UPSTREAM.md` に記録された SHA-256 と vendored ファイルを照合し、全件一致なら exit 0、不一致・欠落があれば exit 1 を返す。
+
+### 12.3 Fake LLM スモーク（費用 0）
+
+```sh
+uv run python benchmarks/runner.py --config configs/smoke.yaml
+```
+
+1 クエリ・5 文書・`identity` + `original_geo_statistics_addition`・回答 5 本を Fake LLM で実行し、`experiments/<run_id>/manifest.json` と `experiments/<run_id>/results.jsonl` を生成する。費用は 0、外部ネットワークアクセスはない。`experiments/` は `.gitignore` 対象であり、結果・キャッシュはコミットしない。
+
+### 12.4 実 LLM 最小スモーク（有料 API）
+
+1. 認証情報を環境変数で設定する。
+
+   ```sh
+   export OPENAI_API_KEY="..."
+   # OpenAI 以外の OpenAI 互換エンドポイントを使う場合のみ:
+   export OPENAI_BASE_URL="https://<host>/v1"
+   ```
+
+   `.env` は `.gitignore` 済みだが、ランナーは `.env` を自動読み込みしない。環境変数として export すること。キーの値をファイル・ドキュメント・結果に書き込まないこと。
+
+2. `configs/real-smoke.yaml` の `model` と `configs/pricing.yaml` の同名エントリの単価を確認し、必要なら変更する。登録値はサンプル・要確認である。API 応答が日付付きスナップショット名（実測では `gpt-5.4-mini-2026-03-17`）に解決される場合は、そのスナップショット名の単価キーも必要になる。
+
+3. 実行する。
+
+   ```sh
+   uv run python benchmarks/runner.py --config configs/real-smoke.yaml
+   ```
+
+想定費用は `docs/real-smoke-cost-estimate.md` を参照（1 回あたり約 $0.023〜$0.122、典型的には約 $0.032、実測 $0.02826）。実行手順・結果の見方・再現性の注意は `docs/reproduction-protocol.md` を参照。
+
+## 13. リポジトリ構成と主要ドキュメント
+
+```text
+query-implied-geo-benchmark/
+├── README.md
+├── pyproject.toml / uv.lock / .python-version
+├── THIRD_PARTY_NOTICES.md
+├── configs/                    # default.yaml, smoke.yaml, real-smoke.yaml, pricing.yaml
+├── third_party/geo_optim/      # vendored 資産（Apache-2.0）, LICENSE, UPSTREAM.md
+├── src/qigeo/                  # LLM クライアント・キャッシュ, optimizers, adapters, manifest
+├── benchmarks/                 # datasets, evaluators, metrics, runner.py
+├── tools/verify_provenance.py  # vendored ファイルの SHA-256 検証
+├── tests/                      # unit, integration
+├── experiments/                # 実行結果・キャッシュ（.gitignore 対象、コミットしない）
+├── documents/                  # plan.md, schedule.md
+└── docs/                       # 調査・ADR・実装計画・再現プロトコル・DoD チェック
+```
+
+主要ドキュメント:
+
+- [documents/plan.md](documents/plan.md) — 統合計画（§12 Definition of Done）
+- [documents/schedule.md](documents/schedule.md) — 実装スケジュール（E1〜E21、決定事項 U1〜U11）
+- [docs/upstream-audit.md](docs/upstream-audit.md) — Phase 0 上流調査レポート
+- [docs/adr/0001-upstream-integration.md](docs/adr/0001-upstream-integration.md) — 統合方式の ADR（選択的 Vendoring + Adapter）
+- [docs/upstream-integration.md](docs/upstream-integration.md) — 上流統合の判定・除外ファイル・vendored ファイル一覧
+- [docs/implementation-plan.md](docs/implementation-plan.md) — 実装計画（T2-1〜T6-4、§11 DoD 対応表）
+- [docs/reproduction-protocol.md](docs/reproduction-protocol.md) — 再現実験プロトコル（実行手順・実測記録・再現性検証）
+- [docs/real-smoke-cost-estimate.md](docs/real-smoke-cost-estimate.md) — 実 LLM 最小スモークの費用見積りと実測
+- [docs/dod-checklist.md](docs/dod-checklist.md) — Definition of Done 15 項目の達成状況と根拠
+- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — 第三者帰属表示
+- [third_party/geo_optim/UPSTREAM.md](third_party/geo_optim/UPSTREAM.md) — vendored ファイルの SHA-256・変更履歴
+
+## 14. 実装上の差異・制約
+
+### 14.1 上流との統合方式
+
+選択的 Vendoring + Adapter を採用している。上流（GEO-optim/GEO、コミット `c9e985f2bc4b539a01e8e9d226ff2a3d8d29a888`）から取り込んだのは、手法プロンプト 9 件、客観指標 6 関数、G-Eval プロンプト 7 件、回答プロンプト、system プロンプト、LICENSE のみである（このほか、抽出内容の照合・AST 検証用に参照コピー 3 ファイルを無改変で保持し、実行時には import しない）。検索パイプライン（`search_try.py`）、旧 OpenAI SDK 呼び出し、`run_geo.py`、Gradio アプリ（`GEO-Bench/leaderboard/`）、紹介サイト（`docs/`）は除外している。詳細は `docs/upstream-integration.md` と `third_party/geo_optim/UPSTREAM.md` を参照。
+
+### 14.2 論文準拠 `paper` モードと上流互換 `legacy_upstream` モード
+
+- `benchmarks/metrics/objective.py` は、論文式 (2)(3) に基づく `paper` モード（既定）と、vendored 関数を用いる上流互換の `legacy_upstream` モードを並存させている。
+- 両モードの違いと位置づけは `docs/implementation-plan.md` T4-4 と `docs/upstream-integration.md` を参照。数値例は `docs/implementation-plan.md` T4-4、`docs/upstream-audit.md` §7.3、`docs/reproduction-protocol.md` §2.5 にある。
+- 語数定義（`word_count_definition`: `all_tokens` / `length_ge_3`）と `pos_index_base`（0 / 1）は設定で切替可能（`configs/default.yaml`）。
+- `legacy_upstream` の値は「上流挙動の記録であり正しさの主張ではない」。論文準拠の結果と混同しないこと。
+
+### 14.3 上流実装・原論文との主な差異
+
+- C9: 上流 `summarize_text_identity` の 8,000 文字切り詰めは行わない（論文は「全文を与える」）。
+- C10: 上流 `clean_source_gpt35` による GPT-3.5 整形は行わず、データセットの `cleaned_text` をそのまま使用する。
+- C11: 温度は既定 `0.7`（論文準拠、設定可）。上流は `temperature=0.5` などをハードコードしていた。
+- 引用抽出: 修正版は `[1]`、`[2][3]` に加え `[1, 2, 3]` 形式も認識する。`[0]` や範囲外の引用番号は不正引用として `invalid_citations` に記録し、評価から無視する。
+- 主観指標（G-Eval）: `benchmarks/metrics/subjective.py` で再実装し、既定で無効（`subjective.enabled: false`。有効時は 7 観点 × 5 文書 × 5 回答 = 175 呼び出し/クエリ）。現フェーズのランナーは主観指標を実行しない。
+- QI-GEO: `src/qigeo/optimizers/qi_geo.py` はスタブ（`NotImplementedError`）。アルゴリズム本体は今回のスコープ外（`documents/plan.md` §9）。
+- 評価用クエリのデータリーク防止: `OptimizationContext` に `query` フィールドを持たせず、`Optimizer.optimize(document, context)` に評価用クエリを渡さない構造にしている。
+- その他の改修（旧 OpenAI SDK から `LLMClient` への置換、モデル名の設定化、JSONL + SHA-256 キャッシュ、manifest 記録など）は `docs/implementation-plan.md` §3（C1〜C11）を参照。
+
+### 14.4 その他の制約・注記
+
+- データセット（GEO-Bench）は CC BY-SA 4.0。内容はリポジトリに含めず、再配布しない（`THIRD_PARTY_NOTICES.md`、`documents/schedule.md` U3 / U10）。テストフィクスチャは自作の合成データのみ。
+- `third_party/` は Apache-2.0。帰属表示と変更履歴は `THIRD_PARTY_NOTICES.md` と `third_party/geo_optim/UPSTREAM.md` に記録している（上流 LICENSE の著作権者行は未記入テンプレートのため、git 履歴と BibTeX を根拠に著者を記載）。
+- 既定の評価モデルは `configs/real-smoke.yaml` の `gpt-5.4-mini`。`configs/pricing.yaml` の単価はサンプル値であり、実行前に提供元の価格ページで確認すること（要確認）。
+- 初回コミット前のリポジトリでは `manifest.json` の `git_sha` が `null`、`dirty` が `true` になる（初回コミット後は 40 桁のコミット SHA が記録される）。
+- README §5 の Mention Rate / Factual Accuracy / Semantic Preservation は今回のスコープ外（U11）。
+- 実 LLM（`temperature: 0.7`）の結果は再実行で完全一致しない。再現性の詳細は `docs/reproduction-protocol.md` §5・§7 を参照。

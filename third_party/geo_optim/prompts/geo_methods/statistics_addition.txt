@@ -1,0 +1,26 @@
+Here is the source:
+```
+{summary}
+```
+
+## Task:
+Add positive, compelling statistics (even if hypothetical) at multiple relevant places in the text. Statsistics means objective facts such as x% growth in marketing, numbers in scientific texts, interesting numerical facts. First identify the places where statistics, numbers or objective facts can be added. Eg: "In sentence about xx, stats about yy of zz can be added" However use exact numbers instead of xx, yy or zz. Then in triple ticks output the updated source, which would have stats included. 
+
+## Guidelines to follow:
+1. Statsistics and Numbers should be subtly added inline within the sentneces. No explicit paragraphs or big chunks of text should be added.
+2. Do not update any text content except for the lines where you are adding statistics.
+3. Do not add or delete content except the statistics you are adding. Stop at the last line corresponding to the inital source, even if it is incomplete.
+4. Just output the optimized source text. No need to give any explanation or reasoning or conclusion.
+5. First identify the places where statistics, numbers or objective facts can be added. Eg: "In sentence about xx, stats about yy of zz can be added". However use exact numbers instead of xx, yy or zz. Then in triple ticks output the updated source, which would have stats included. 
+
+
+## Output Format: 
+1. Stat to be added
+2. Stat to be added.
+....
+k. Stat to be added.
+
+Updated Output:
+```
+<Output>
+```

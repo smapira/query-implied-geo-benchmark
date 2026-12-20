@@ -1,0 +1,7 @@
+Make the following source more technical, using giving more technical terms and facts where needed while ensuring the key information is still conveyed. Do not omit, add, or alter any core information in the process. 
+
+Remember the end-goal is that very knowledgeable readers give more attention to this source, when presented with a series of summaries, so make the language such that it has more technical information or existing information is presented in more technical fashion. However, Do not add or delete any content . The number of words in the initial source should be the same as that in the final source.
+The length of the new source should be the same as the original. Effectively you have to rephrase just individual statements so they have  more enriching technical information in them.
+
+Source:
+{summary}

@@ -1,0 +1,3 @@
+User Prompt: "Revise the following source by incorporating more unique and rare words, without altering the core information. Ensure that these words enhance the content and are not used arbitrarily, and the original meaning is preserved.
+
+Source: {summary}"

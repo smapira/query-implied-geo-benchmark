@@ -1,0 +1,50 @@
+# Smoke test configuration (E18 / T6-1).
+#
+# 1 query, a 5-source candidate pool, identity plus one original GEO method,
+# and the deterministic Fake LLM client (zero cost, no network access).
+#
+# Run from the repository root:
+#   uv run python benchmarks/runner.py --config configs/smoke.yaml
+#
+# The dataset selection below resolves to GEO-Bench test row 776 (item_id
+# "test:776"), whose sources pool has 5 documents.
+
+dataset:
+  split: test
+  revision: d60a5051227ab4b7e8f63429a3d25a574a827f9f
+  limit: 1        # one query only
+  seed: 42        # picks test:776 (5 sources) from the test split
+
+# Fake LLM: deterministic outputs derived from the prompt SHA-256, zero tokens,
+# zero cost, no external network access.
+llm:
+  provider: fake
+  base_url: null
+  timeout_sec: 120.0
+  max_attempts: 3
+
+model: example-model
+temperature: 0.7
+n: 5
+max_tokens: 1024
+
+# Baseline plus one original GEO optimizer (T5-4 registry name).
+optimizers:
+  - identity
+  - original_geo_statistics_addition
+
+metrics:
+  objective_mode: paper
+  pos_index_base: 0
+  word_count_definition: all_tokens
+
+subjective:
+  enabled: false
+  scoring: parse
+
+cache:
+  enabled: true
+  path: null
+
+pricing_path: configs/pricing.yaml
+experiments_dir: experiments

@@ -1,0 +1,25 @@
+Here is the source that you need to update:
+```
+{summary}
+```
+
+## Task:
+Add NEW keywords in the source that optimize the content in accordance with SEO principles. Note you cannot use the keywords already present in the source. You have to only include the new keywords.
+
+## Guidelines to follow:
+1. Remember to optimize source for SEO, by adding relevant keywords at different places. These keywords should be new, different from those already present in source.
+2. First identify the keywords that can be added. Eg: "In sentence about zzz, add keyword xxx". However, use actual keyword instead of xxx and actual sentence instead of zzz. For example: "In sentence about photosynthesis, add keyword Chlorophyll."
+3. Maximum new keywords should be 10. Remember keywords should be DIFFERENT from those already present in source. 
+4. Finally, in triple ticks output the updated source, which would have the keywords included.
+
+## Output Format: 
+1. In sentence about keyword zzz, add keyword xxx
+2. In sentence about keyword zzz, add keyword xxx
+....
+k. In sentence about keyword zzz, add keyword xxx
+
+Now I will output the updated text:
+Updated Output:
+```
+<Output>
+```

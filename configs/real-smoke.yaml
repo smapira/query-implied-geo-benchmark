@@ -1,0 +1,71 @@
+# 実 LLM 最小スモーク設定（E19 / T6-2）。
+#
+# configs/smoke.yaml と同じ 1 クエリ・5 文書・identity + original GEO 1 手法・
+# 回答 5 本の構成を、OpenAI 互換 API の実 LLM で実行する。
+# 費用見積りは docs/real-smoke-cost-estimate.md、再現手順は
+# docs/reproduction-protocol.md を参照。
+#
+# 実行前に必ず環境変数を設定する（キーはファイルに書かない）:
+#   export OPENAI_API_KEY="..."
+#   # OpenAI 以外の OpenAI 互換エンドポイントを使う場合のみ:
+#   export OPENAI_BASE_URL="https://.../v1"
+#
+# 実行コマンド（リポジトリルート）:
+#   uv run python benchmarks/runner.py --config configs/real-smoke.yaml
+#
+# `model` はサンプル値。実行環境のエンドポイントで利用可能なモデル名に変更する。
+# 変更した場合は configs/pricing.yaml の単価エントリも同じモデル名で更新する
+# （未登録のまま課金トークンが発生すると cost_usd は null になる）。
+#
+# データセット選択は GEO-Bench test split の row 776（item_id "test:776"、
+# sources 5 件）に解決される。
+
+dataset:
+  split: test
+  revision: d60a5051227ab4b7e8f63429a3d25a574a827f9f
+  limit: 1        # 1 クエリのみ
+  seed: 42        # test split から test:776（5 文書）を選ぶ
+
+# 実 LLM: OpenAI 互換 chat completions API。
+# base_url: null は環境変数 OPENAI_BASE_URL、未設定なら SDK 既定値を使う。
+# 認証情報は OPENAI_API_KEY 環境変数から読み込む（クライアント生成時に検証）。
+llm:
+  provider: openai_compatible
+  base_url: null
+  timeout_sec: 120.0
+  max_attempts: 3   # 429 / 5xx / timeout のみ指数バックオフで最大 3 回試行
+  # 完了トークン上限の送信フィールド。現行 OpenAI モデルは
+  # max_completion_tokens を要求する。
+  #   auto (既定): max_completion_tokens で送り、400 が両フィールド名を挙げる
+  #                場合は max_tokens に 1 回だけフォールバック（モデルごとに記憶）
+  #   max_completion_tokens / max_tokens: 明示指定（フォールバックなし）
+  max_tokens_param: auto
+
+# 実行環境のエンドポイントで利用可能なモデル名に変更する。API 応答は日付付き
+# スナップショット（gpt-5.4-mini-2026-03-17）に解決されるため、pricing.yaml には
+# 両方のキーを同じ単価で登録している。
+model: gpt-5.4-mini
+temperature: 0.7
+n: 5
+max_tokens: 1024
+
+# ベースライン（identity）と original GEO 1 手法（T5-4 のレジストリ名）。
+optimizers:
+  - identity
+  - original_geo_statistics_addition
+
+metrics:
+  objective_mode: paper
+  pos_index_base: 0
+  word_count_definition: all_tokens
+
+subjective:
+  enabled: false   # 主観指標は既定で無効（費用が大きいため）
+  scoring: parse
+
+cache:
+  enabled: true
+  path: null       # experiments/.cache/llm_cache.jsonl に保存（gitignore 対象）
+
+pricing_path: configs/pricing.yaml
+experiments_dir: experiments

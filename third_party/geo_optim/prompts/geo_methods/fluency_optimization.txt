@@ -1,0 +1,3 @@
+User Prompt: "Rewrite the following source to make it more fluent without altering the core content. The sentences should flow smoothly from one to the next, and the language should be clear and engaging while preserving the original information.
+
+Source: {summary}"

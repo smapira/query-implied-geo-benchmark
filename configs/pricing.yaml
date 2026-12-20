@@ -1,0 +1,35 @@
+# Model pricing for execution_cost (benchmarks/metrics/cost.py).
+#
+# Prices are in USD per 1,000,000 tokens. Keys under `models` must exactly
+# match the model identifier passed to LLMClient.complete(model=...).
+#
+# Schema:
+#   models:
+#     <model-id>:
+#       prompt_per_million: <finite number >= 0>     # USD / 1M prompt tokens
+#       completion_per_million: <finite number >= 0> # USD / 1M completion tokens
+#
+# Models without an entry yield cost_usd = null with a UserWarning whenever
+# they consumed nonzero prompt/completion tokens. Zero-token usage (including
+# FakeLLMClient) costs 0.0 regardless of this table.
+#
+# Entries below are SAMPLE values for E19 (real-LLM minimal smoke). They are
+# not authoritative prices: confirm the current price for the exact model and
+# endpoint you use, and update both configs/real-smoke.yaml (model) and this
+# table when you switch models.
+#
+# Registered sample (confirmed 2026-12-20 UTC, sample / 要確認):
+#   model: gpt-5.4-mini (API responses resolved to snapshot
+#          gpt-5.4-mini-2026-03-17 on 2026-12-20; both keys use the same price)
+#   source: https://developers.openai.com/api/docs/models/gpt-5.4-mini
+#           https://developers.openai.com/api/docs/pricing
+#   standard, USD per 1M tokens: input (prompt) $0.75 / output (completion) $4.50
+#   Cached input ($0.075), batch/flex (50%), fast/priority (2x), and regional
+#   processing (+10%) have different rates and are not represented here.
+models:
+  gpt-5.4-mini:
+    prompt_per_million: 0.75
+    completion_per_million: 4.50
+  gpt-5.4-mini-2026-03-17:
+    prompt_per_million: 0.75
+    completion_per_million: 4.50

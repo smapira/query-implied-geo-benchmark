@@ -1,0 +1,9 @@
+Simplify the following source, using simple, easy-to-understand language while ensuring the key information is still conveyed. Do not omit, add, or alter any core information in the process. 
+
+Remember the end-goal is that readers give more attention to this source, when presented with a series of summaries, so make the language easier to understand, but do not delete any information.
+The length of the new source should be the same as the original. Effectively you have to rephrase just individual statements so they become more clear to understand.
+
+Source: 
+```
+{summary}
+```

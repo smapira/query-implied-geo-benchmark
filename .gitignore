@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+build/
+dist/
+
+# Virtual environments
+.venv/
+
+# Local experiment outputs (results and caches are not committed)
+experiments/
+
+# Secrets / local configuration
+.env
+.env.*
+
+# macOS
+.DS_Store
