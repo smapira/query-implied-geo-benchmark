@@ -1,0 +1,68 @@
+# Live validation query set for the CBX page (issue #1, #7).
+#
+# 14 queries with source: gsc are real queries reported by Google Search
+# Console for the page (2026-09-21..2026-12-20, dimension "query",
+# filtered on the page URL). Only the query strings are kept here: the GSC
+# metrics (impressions, clicks, position) stay out of the repository
+# (docs/live-validation-protocol.md §5).
+#
+# 3 queries with source: article cover intents taken from the page headings
+# and FAQ that the GSC list does not contain.
+#
+# Loaded and validated by benchmarks/live/queries.py::load_queries.
+
+target_url: https://www.thch-vape.shop/guide/substance/cbx
+target_site: https://www.thch-vape.shop
+
+queries:
+  - query: "cbx リキッド 違法"
+    source: gsc
+    note: "GSC 上位クエリ。リキッド製品の違法性を確認する検索"
+  - query: "cbx 大麻"
+    source: gsc
+    note: "GSC 上位クエリ。大麻との関係（法的位置づけ・成分）を確認する検索"
+  - query: "cbxリキッド やばい"
+    source: gsc
+    note: "GSC 上位クエリ。口コミ・体感への不安から出る検索"
+  - query: "cbx 違法"
+    source: gsc
+    note: "GSC 上位クエリ。違法性の確認"
+  - query: "cbx 成分"
+    source: gsc
+    note: "GSC 上位クエリ。成分・化学的アイデンティティの確認"
+  - query: "cbx 規制"
+    source: gsc
+    note: "GSC 上位クエリ。法的位置づけ・規制の確認"
+  - query: "cbx カンナビノイド"
+    source: gsc
+    note: "GSC 上位クエリ。カンナビノイドとしての分類の確認"
+  - query: "cbx リキッド"
+    source: gsc
+    note: "GSC 上位クエリ。製品形態としての「CBX リキッド」"
+  - query: "cbx とは 大麻"
+    source: gsc
+    note: "GSC 上位クエリ。定義と大麻との関係"
+  - query: "cbx 薬物"
+    source: gsc
+    note: "GSC 上位クエリ。薬物としての扱い・指定の有無"
+  - query: "cbx cbd 違い"
+    source: gsc
+    note: "GSC 上位クエリ。CBD との違い"
+  - query: "cbx 効果"
+    source: gsc
+    note: "GSC 上位クエリ。効果・エビデンスレベル"
+  - query: "cbx 合法"
+    source: gsc
+    note: "GSC 上位クエリ。合法性（違法系クエリの対）"
+  - query: "cbx とは"
+    source: gsc
+    note: "GSC 上位クエリ。最短の定義質問"
+  - query: "cbx 安全性"
+    source: article
+    note: "記事「安全性」「FAQ: CBX は安全ですか」に対応。GSC 一覧に無い安全側の聞き方"
+  - query: "cbx 指定薬物"
+    source: article
+    note: "記事「法的位置づけ（日本）」「規制の経緯」に対応。指定薬物の目録確認"
+  - query: "cbx coa"
+    source: article
+    note: "記事「COA」「FAQ: 製品に何が入っているか確認するには」に対応。分析証明書の確認"

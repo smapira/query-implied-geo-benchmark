@@ -14,6 +14,9 @@ dist/
 # Local experiment outputs (results and caches are not committed)
 experiments/
 
+# netloom API captures (live validation, docs/live-validation-protocol.md §5.3)
+.cassettes/
+
 # Secrets / local configuration
 .env
 .env.*
