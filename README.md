@@ -210,6 +210,34 @@ uv run python benchmarks/runner.py --config configs/smoke.yaml
 
 想定費用は `docs/real-smoke-cost-estimate.md` を参照（1 回あたり約 $0.023〜$0.122、典型的には約 $0.032、実測 $0.02826）。実行手順・結果の見方・再現性の注意は `docs/reproduction-protocol.md` を参照。
 
+### 12.5 ライブ検証（自社サイト CBX ページ）
+
+公開済みの自社 CBX ページ（https://www.thch-vape.shop/guide/substance/cbx）を対象に、実際の生成 AI 検索（OpenAI Responses API の `web_search`）での引用状況と、固定候補プールでの GEO 比較を計測する。設計・手順・結果・QI-GEO 接続設計は [docs/live-validation-protocol.md](docs/live-validation-protocol.md) を参照。
+
+- ベースライン計測（17 クエリ × 反復 1）:
+
+  ```sh
+  set -a; . ./.env; set +a
+  uv run python benchmarks/live/runner.py --config configs/live-cbx.yaml
+  # 設定検証のみ（API を呼ばない）:
+  uv run python benchmarks/live/runner.py --config configs/live-cbx.yaml --dry-run
+  ```
+
+  2026-12-20 時点の結果: 対象ページ引用 0/17、サイト引用 0/17、費用 0.116060 USD（トークン単価のみ）。17 クエリ中 12 クエリで `web_search` が発行された。
+
+- 固定プール GEO 比較（関門②、2 クエリ評価 × 5 optimizer × n=3）:
+
+  ```sh
+  set -a; . ./.env; set +a
+  uv run python benchmarks/live/pool_runner.py --config configs/live-cbx-pool.yaml
+  # 設定検証のみ:
+  uv run python benchmarks/live/pool_runner.py --config configs/live-cbx-pool.yaml --dry-run
+  ```
+
+  2026-12-20 時点の結果: `pawc` 平均は `identity` 0.8972 に対し他 4 手法が 0.0417〜0.8063 で、サンプル不足のため結論不能。費用 0.169957 USD。
+
+公開後の効果測定手順（L2）は同書 §8、QI-GEO 接続設計は §9 を参照。QI-GEO の optimizer 本体は未実装（`qi_geo` はスタブ）。結果・回答本文・第三者本文は `experiments/<run_id>/`（`.gitignore` 対象）にのみ保存し、コミットしない。API キーは環境変数で渡す（§12.4 と同じ）。
+
 ## 13. リポジトリ構成と主要ドキュメント
 
 ```text
@@ -217,10 +245,10 @@ query-implied-geo-benchmark/
 ├── README.md
 ├── pyproject.toml / uv.lock / .python-version
 ├── THIRD_PARTY_NOTICES.md
-├── configs/                    # default.yaml, smoke.yaml, real-smoke.yaml, pricing.yaml
+├── configs/                    # default.yaml, smoke.yaml, real-smoke.yaml, live-cbx*.yaml, pricing.yaml
 ├── third_party/geo_optim/      # vendored 資産（Apache-2.0）, LICENSE, UPSTREAM.md
 ├── src/qigeo/                  # LLM クライアント・キャッシュ, optimizers, adapters, manifest
-├── benchmarks/                 # datasets, evaluators, metrics, runner.py
+├── benchmarks/                 # datasets, evaluators, metrics, runner.py, live/
 ├── tools/verify_provenance.py  # vendored ファイルの SHA-256 検証
 ├── tests/                      # unit, integration
 ├── experiments/                # 実行結果・キャッシュ（.gitignore 対象、コミットしない）
@@ -237,6 +265,7 @@ query-implied-geo-benchmark/
 - [docs/upstream-integration.md](docs/upstream-integration.md) — 上流統合の判定・除外ファイル・vendored ファイル一覧
 - [docs/implementation-plan.md](docs/implementation-plan.md) — 実装計画（T2-1〜T6-4、§11 DoD 対応表）
 - [docs/reproduction-protocol.md](docs/reproduction-protocol.md) — 再現実験プロトコル（実行手順・実測記録・再現性検証）
+- [docs/live-validation-protocol.md](docs/live-validation-protocol.md) — ライブ検証プロトコル（CBX ページのベースライン計測・固定プール比較・公開後 L2 設計・QI-GEO 接続設計）
 - [docs/real-smoke-cost-estimate.md](docs/real-smoke-cost-estimate.md) — 実 LLM 最小スモークの費用見積りと実測
 - [docs/dod-checklist.md](docs/dod-checklist.md) — Definition of Done 15 項目の達成状況と根拠
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — 第三者帰属表示
@@ -262,7 +291,7 @@ query-implied-geo-benchmark/
 - C11: 温度は既定 `0.7`（論文準拠、設定可）。上流は `temperature=0.5` などをハードコードしていた。
 - 引用抽出: 修正版は `[1]`、`[2][3]` に加え `[1, 2, 3]` 形式も認識する。`[0]` や範囲外の引用番号は不正引用として `invalid_citations` に記録し、評価から無視する。
 - 主観指標（G-Eval）: `benchmarks/metrics/subjective.py` で再実装し、既定で無効（`subjective.enabled: false`。有効時は 7 観点 × 5 文書 × 5 回答 = 175 呼び出し/クエリ）。現フェーズのランナーは主観指標を実行しない。
-- QI-GEO: `src/qigeo/optimizers/qi_geo.py` はスタブ（`NotImplementedError`）。アルゴリズム本体は今回のスコープ外（`documents/plan.md` §9）。
+- QI-GEO: `src/qigeo/optimizers/qi_geo.py` はスタブ（`NotImplementedError`）。アルゴリズム本体は今回のスコープ外（`documents/plan.md` §9）。接続設計は `docs/live-validation-protocol.md` §9。
 - 評価用クエリのデータリーク防止: `OptimizationContext` に `query` フィールドを持たせず、`Optimizer.optimize(document, context)` に評価用クエリを渡さない構造にしている。
 - その他の改修（旧 OpenAI SDK から `LLMClient` への置換、モデル名の設定化、JSONL + SHA-256 キャッシュ、manifest 記録など）は `docs/implementation-plan.md` §3（C1〜C11）を参照。
 
