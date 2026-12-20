@@ -1,20 +1,23 @@
-"""QI-GEO optimizer stages 01-03 (issue #8).
+"""QI-GEO optimizer stages 01-06 (issues #8-#9).
 
-This implements the input side of ``docs/live-validation-protocol.md`` §9.2:
-stage 01 document extraction (deterministic, no LLM), stage 02 coreference
-resolution (one LLM call per chunk), and stage 03 relation extraction (one LLM
-call per chunk). Stages 04-08 are implemented in follow-up issues #9 and #10.
-Until then :meth:`QiGeoOptimizer.optimize` runs stages 01-03 and returns the
-original :class:`~qigeo.optimizers.base.Document` unchanged; it never returns
-a partially edited document.
+This implements ``docs/live-validation-protocol.md`` §9.2 through stage 06:
+stage 01 document extraction (deterministic, no LLM), stages 02-03
+coreference resolution and relation extraction (one LLM call per chunk),
+stage 04 KG mapping (one document-level LLM call), stage 05 one-hop graph
+expansion and coverage mapping (one document-level LLM call), and stage 06
+information gap detection (document-level, split by chunk when needed).
+Stages 07-08 are implemented in issue #10. Until then
+:meth:`QiGeoOptimizer.optimize` runs stages 01-06 and returns the original
+:class:`~qigeo.optimizers.base.Document` unchanged; it never returns a
+partially edited document.
 
 The class has no member or field that accepts an evaluation query (T5-1). All
-prompts are built from block text and fixed instructions only. When no LLM
-client is configured, construction still works for backward compatibility with
-``get_optimizer("qi_geo")``; entering an LLM-requiring stage raises
-:class:`QiGeoLLMRequiredError` explicitly instead of silently skipping work.
-Diagnostics are kept in memory as :class:`QiGeoDiagnostics` and writing them
-under ``experiments/`` is left to issue #10.
+prompts are built from document-derived data and fixed instructions only. When
+no LLM client is configured, construction still works for backward
+compatibility with ``get_optimizer("qi_geo")``; entering an LLM-requiring
+stage raises :class:`QiGeoLLMRequiredError` explicitly instead of silently
+skipping work. Diagnostics are kept in memory as :class:`QiGeoDiagnostics`
+and writing them under ``experiments/`` is left to issue #10.
 """
 
 from __future__ import annotations
@@ -31,6 +34,18 @@ from qigeo.optimizers.qi_geo.chunks import Chunk, chunk_text
 from qigeo.optimizers.qi_geo.config import QiGeoConfig, parse_config
 from qigeo.optimizers.qi_geo.coref import CoreferenceResult, ResolvedBlock, resolve_coreferences
 from qigeo.optimizers.qi_geo.diagnostics import QiGeoDiagnostics
+from qigeo.optimizers.qi_geo.expansion import (
+    GraphExpansionResult,
+    expand_graph,
+)
+from qigeo.optimizers.qi_geo.gaps import (
+    InformationGapResult,
+    detect_information_gaps,
+)
+from qigeo.optimizers.qi_geo.mapping import (
+    KnowledgeGraphMappingResult,
+    map_knowledge_graph,
+)
 from qigeo.optimizers.qi_geo.relations import RelationExtractionResult, extract_relations
 from qigeo.optimizers.registry import register_optimizer
 
@@ -96,7 +111,7 @@ class QiGeoOptimizer:
         return self._diagnostics_dir
 
     def analyze(self, document: Document, context: OptimizationContext) -> QiGeoDiagnostics:
-        """Run stages 01-03 and return diagnostics without modifying *document*."""
+        """Run stages 01-06 and return diagnostics without modifying *document*."""
         extraction = extract_blocks(document.text)
         chunks: tuple[Chunk, ...]
         if not document.text.strip() or not extraction.blocks:
@@ -121,12 +136,31 @@ class QiGeoOptimizer:
                 entities=(),
                 relations=(),
             )
+            mapping = KnowledgeGraphMappingResult(
+                nodes=(),
+                relations=(),
+                vocabulary_path=self._config.kg_vocabulary_path,
+                vocabulary_used=False,
+                call_records=(),
+            )
+            expansion = GraphExpansionResult(
+                terms=(),
+                coverage_map=(),
+                filtered_relations=(),
+                discarded_concepts=(),
+                call_records=(),
+            )
+            gaps = InformationGapResult(
+                gaps=(),
+                excluded_covered_concepts=(),
+                call_records=(),
+            )
         else:
             if self._llm is None:
                 raise QiGeoLLMRequiredError(
-                    "qi_geo requires an LLM client for stage 02 (coreference resolution) and "
-                    "stage 03 (relation extraction); pass llm=... to QiGeoOptimizer or "
-                    "get_optimizer('qi_geo', llm=...)."
+                    "qi_geo requires an LLM client for stages 02-06 (coreference resolution, "
+                    "relation extraction, KG mapping, graph expansion, and gap detection); "
+                    "pass llm=... to QiGeoOptimizer or get_optimizer('qi_geo', llm=...)."
                 )
             coreference = resolve_coreferences(
                 extraction.blocks,
@@ -142,6 +176,27 @@ class QiGeoOptimizer:
                 config=self._config,
                 context=context,
             )
+            mapping = map_knowledge_graph(
+                relations.entities,
+                relations.relations,
+                llm=self._llm,
+                config=self._config,
+                context=context,
+            )
+            expansion = expand_graph(
+                mapping,
+                llm=self._llm,
+                config=self._config,
+                context=context,
+            )
+            gaps = detect_information_gaps(
+                coreference.resolved_blocks,
+                relations,
+                expansion,
+                llm=self._llm,
+                config=self._config,
+                context=context,
+            )
 
         return QiGeoDiagnostics(
             source_id=document.source_id,
@@ -150,10 +205,13 @@ class QiGeoOptimizer:
             extraction=extraction,
             coreference=coreference,
             relations=relations,
+            mapping=mapping,
+            expansion=expansion,
+            gaps=gaps,
         )
 
     def optimize(self, document: Document, context: OptimizationContext) -> Document:
-        """Run stages 01-03 and return *document* unchanged (no edits yet)."""
+        """Run stages 01-06 and return *document* unchanged (no edits yet)."""
         self.analyze(document, context)
         return document
 

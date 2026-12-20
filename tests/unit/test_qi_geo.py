@@ -111,7 +111,7 @@ def _make_item(*, query: str = SECRET_QUERY) -> BenchItem:
 
 
 def test_qi_geo_optimize_returns_original_document_unchanged() -> None:
-    """Given QiGeoOptimizer、When optimize、Then 段階 01〜03 を実行し元の Document を返す。"""
+    """Given QiGeoOptimizer、When optimize、Then 段階 01〜06 を実行し元の Document を返す。"""
     llm = _PromptCapturingLLMClient()
     optimizer = QiGeoOptimizer(llm=llm)
     document = _make_document("Synthetic source paragraph for optimize.")
@@ -123,7 +123,9 @@ def test_qi_geo_optimize_returns_original_document_unchanged() -> None:
     assert isinstance(optimizer, Optimizer)
     assert result is document
     assert result == document
-    assert len(llm.calls) == 2
+    # FakeLLMClient returns non-JSON, so stage 02/03 yield no entities/relations
+    # (stages 04/05 skip without an LLM call) and stage 06 still runs on blocks.
+    assert len(llm.calls) == 3
     assert all(call["model"] == "test-model" for call in llm.calls)
 
 
@@ -240,7 +242,7 @@ def test_evaluation_query_is_absent_from_optimize_arguments_and_prompts(
     )
     assert SECRET_QUERY not in serialized_arguments
     assert SECRET_QUERY not in repr(captured_arguments)
-    assert len(llm.calls) == 2
+    assert len(llm.calls) == 3
     for call in llm.calls:
         assert SECRET_QUERY not in call["prompt"]
         assert document.text in call["prompt"]

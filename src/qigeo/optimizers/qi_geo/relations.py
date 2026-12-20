@@ -28,7 +28,13 @@ from typing import Any
 
 from qigeo.llm.base import LLMClient
 from qigeo.optimizers.base import OptimizationContext
-from qigeo.optimizers.qi_geo._common import PromptBlock, call_llm_once, parse_json_response
+from qigeo.optimizers.qi_geo._common import (
+    PromptBlock,
+    anchor_from_entry,
+    call_llm_once,
+    parse_json_response,
+    prompt_blocks_for_slices,
+)
 from qigeo.optimizers.qi_geo.blocks import BlockKind
 from qigeo.optimizers.qi_geo.chunks import (
     Chunk,
@@ -147,19 +153,6 @@ def build_relation_prompt(
     return "\n".join(lines) + "\n"
 
 
-def _anchor_from_entry(entry: dict[str, Any]) -> str | None:
-    anchor_id = entry.get("anchor_id")
-    if isinstance(anchor_id, str) and anchor_id.strip():
-        return anchor_id.strip()
-    for key in ("evidence_anchors", "anchors", "anchor_ids"):
-        values = entry.get(key)
-        if isinstance(values, list):
-            for value in values:
-                if isinstance(value, str) and value.strip():
-                    return value.strip()
-    return None
-
-
 def _parse_relations_payload(
     payload: Any,
 ) -> tuple[
@@ -187,7 +180,7 @@ def _parse_relations_payload(
             continue
         raw_type = entry.get("type", entry.get("entity_type"))
         entity_type = raw_type.strip() if isinstance(raw_type, str) and raw_type.strip() else None
-        entities.append((name.strip(), entity_type, _anchor_from_entry(entry)))
+        entities.append((name.strip(), entity_type, anchor_from_entry(entry)))
 
     relations: list[tuple[str, str, str, str | None]] = []
     for entry in raw_relations:
@@ -206,7 +199,7 @@ def _parse_relations_payload(
         ):
             continue
         relations.append(
-            (subject.strip(), predicate.strip(), obj.strip(), _anchor_from_entry(entry))
+            (subject.strip(), predicate.strip(), obj.strip(), anchor_from_entry(entry))
         )
 
     if not entities and not relations:
@@ -247,14 +240,7 @@ def extract_relations(
     total_chunks = len(chunk_list)
 
     for chunk, slices in zip(chunk_list, chunk_slices, strict=True):
-        prompt_blocks = [
-            PromptBlock(
-                anchor_id=block_slice.anchor_id,
-                kind=kind_by_anchor[block_slice.anchor_id],
-                text=block_slice.text,
-            )
-            for block_slice in slices
-        ]
+        prompt_blocks = prompt_blocks_for_slices(slices, kind_by_anchor)
         prompt = build_relation_prompt(
             chunk,
             prompt_blocks,
