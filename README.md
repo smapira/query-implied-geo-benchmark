@@ -120,11 +120,16 @@ GEO-BenchおよびExtendedGEOBenchの利用可能性を調査し、固定され�
 
 ## 10. 機密性・利用制限
 
-本リポジトリは株式会社旗指物の内部研究開発を目的とした非公開リポジトリです。
+本リポジトリは GitHub 上で公開（public）されています。公開前提で扱うのはソースコードとドキュメントであり、次のものはリポジトリに書きません（`docs/live-validation-protocol.md` §5）。
 
-ソースコード、実験データ、評価結果および研究成果について、無断での外部公開・転載・再配布を禁止します。
+- API キー等の秘密情報（環境変数経由でのみ渡す。`.env` は `.gitignore` 対象）
+- Google Search Console の生値（表示回数・クリック数・表示順位、取得 JSON）と顧客情報
+- 取得した第三者ページの本文、生成 AI 検索の回答本文
+- GEO-Bench のデータ内容（CC BY-SA 4.0）
 
-Copyright © 2026 ROUTE FLAGS Inc. All Rights Reserved.
+実行結果・取得データは `experiments/<run_id>/`（`.gitignore` 対象）にのみ保存します。上の一覧のものは、リポジトリが公開設定であってもコミットしません（2026-12-20、issue #6 で公開設定を確認して本書の記述を更新）。
+
+Copyright © 2026 ROUTE FLAGS Inc. All Rights Reserved. 明示の許諾がない限り、ソースコードおよびドキュメントの再利用・再配布は許諾しません。
 
 ---
 
@@ -170,7 +175,7 @@ uv run ruff format --check .
 uv run pytest -q
 ```
 
-`pytest` はユニットテスト（`tests/unit/`、287 件）と統合テスト（`tests/integration/`、13 件）の計 300 件を実行する。ネットワークアクセスは不要（GEO-Bench がローカル HF キャッシュに無い場合、実データを使う結合テストはスキップされる）。
+`pytest` はユニットテスト（`tests/unit/`）と統合テスト（`tests/integration/`）を全件実行する。件数はテストを追加するたびに増えるため、ここには固定値を書かず `uv run pytest -q` の出力で確認する。ネットワークアクセスは不要（GEO-Bench がローカル HF キャッシュに無い場合、実データを使う結合テストはスキップされる）。
 
 ### 12.2 プロヴェナンス検証
 
@@ -212,7 +217,12 @@ uv run python benchmarks/runner.py --config configs/smoke.yaml
 
 ### 12.5 ライブ検証（自社サイト CBX ページ）
 
-公開済みの自社 CBX ページ（https://www.thch-vape.shop/guide/substance/cbx）を対象に、実際の生成 AI 検索（OpenAI Responses API の `web_search`）での引用状況と、固定候補プールでの GEO 比較を計測する。設計・手順・結果・QI-GEO 接続設計は [docs/live-validation-protocol.md](docs/live-validation-protocol.md) を参照。
+公開済みの自社 CBX ページ（https://www.thch-vape.shop/guide/substance/cbx）を対象に、実際の生成 AI 検索（OpenAI Responses API の `web_search`）での引用状況と、固定候補プールでの GEO 比較を計測する。設計・手順・結果・QI-GEO 接続設計は [docs/live-validation-protocol.md](docs/live-validation-protocol.md)、issue #1〜#7 の完了状況・実測値・未実施事項・混入チェックは [documents/live-validation-checklist.md](documents/live-validation-checklist.md) を参照。
+
+- 必要環境
+  - `OPENAI_API_KEY`（§12.4 と同じく環境変数で渡す。ランナーは `.env` を自動読み込みしない）
+  - ネットワーク: 対象ページ取得（標準ライブラリの `urllib.request`）と OpenAI API
+  - GSC（Google Search Console）: クエリセットは `configs/live-cbx-queries.yaml` にコミット済みのため、計測だけなら GSC は不要。クエリを取得し直す場合のみ GSC の管理者権限がある環境で行い、生値（表示回数・クリック数・表示順位）はコミットしない（§10、`docs/live-validation-protocol.md` §5.3）
 
 - ベースライン計測（17 クエリ × 反復 1）:
 
@@ -236,7 +246,10 @@ uv run python benchmarks/runner.py --config configs/smoke.yaml
 
   2026-12-20 時点の結果: `pawc` 平均は `identity` 0.8972 に対し他 4 手法が 0.0417〜0.8063 で、サンプル不足のため結論不能。費用 0.169957 USD。
 
-公開後の効果測定手順（L2）は同書 §8、QI-GEO 接続設計は §9 を参照。QI-GEO の optimizer 本体は未実装（`qi_geo` はスタブ）。結果・回答本文・第三者本文は `experiments/<run_id>/`（`.gitignore` 対象）にのみ保存し、コミットしない。API キーは環境変数で渡す（§12.4 と同じ）。
+- 出力先: `experiments/<run_id>/`（`.gitignore` 対象）。ベースラインは `live_manifest.json` / `live_results.jsonl` / `report.md`、固定プール比較は `manifest.json` / `results.jsonl` / `report.md` / `optimized_documents/`。`--dry-run` は API を呼ばず、`experiments/` にもファイルを作らない。
+- 注意: 対象ページは本番サイトの公開記事であり、このリポジトリからは編集しない（本文の修正はサイト側の別リポジトリでコンテンツゲートを通す）。回答本文・取得した第三者ページ本文・GSC の生値・API キーはコミットしない（§10）。
+
+公開後の効果測定手順（L2）は同書 §8、QI-GEO 接続設計は §9 を参照。QI-GEO の optimizer 本体は未実装（`qi_geo` はスタブ）。
 
 ## 13. リポジトリ構成と主要ドキュメント
 
@@ -252,7 +265,7 @@ query-implied-geo-benchmark/
 ├── tools/verify_provenance.py  # vendored ファイルの SHA-256 検証
 ├── tests/                      # unit, integration
 ├── experiments/                # 実行結果・キャッシュ（.gitignore 対象、コミットしない）
-├── documents/                  # plan.md, schedule.md
+├── documents/                  # plan.md, schedule.md, live-validation-checklist.md
 └── docs/                       # 調査・ADR・実装計画・再現プロトコル・DoD チェック
 ```
 
@@ -266,6 +279,7 @@ query-implied-geo-benchmark/
 - [docs/implementation-plan.md](docs/implementation-plan.md) — 実装計画（T2-1〜T6-4、§11 DoD 対応表）
 - [docs/reproduction-protocol.md](docs/reproduction-protocol.md) — 再現実験プロトコル（実行手順・実測記録・再現性検証）
 - [docs/live-validation-protocol.md](docs/live-validation-protocol.md) — ライブ検証プロトコル（CBX ページのベースライン計測・固定プール比較・公開後 L2 設計・QI-GEO 接続設計）
+- [documents/live-validation-checklist.md](documents/live-validation-checklist.md) — ライブ検証（issue #1〜#7）の完了状況・実測値・未実施事項・混入チェック
 - [docs/real-smoke-cost-estimate.md](docs/real-smoke-cost-estimate.md) — 実 LLM 最小スモークの費用見積りと実測
 - [docs/dod-checklist.md](docs/dod-checklist.md) — Definition of Done 15 項目の達成状況と根拠
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — 第三者帰属表示

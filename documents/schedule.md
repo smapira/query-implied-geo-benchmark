@@ -3,7 +3,7 @@
 | 状態 | **全タスク完了（2026-12-20、E1〜E21）** — 確定（2026-12-20）。product manager の Phase 0/1 成果物をレビューし、v0.1 ドラフトを更新。 |
 - 参照: `documents/plan.md`, `docs/upstream-audit.md`, `docs/adr/0001-upstream-integration.md`, `docs/implementation-plan.md`, `docs/dod-checklist.md`
 - タスク完了ごとに、このファイルの §2 の状態欄を更新する。
-- 最終検証（2026-12-20、全タスク完了後）: `uv run ruff check .` / `uv run ruff format --check .` / `uv run pytest -q`（300 passed）/ `uv run python tools/verify_provenance.py` がすべて成功。DoD 15 項目の判定は `docs/dod-checklist.md`。
+- 最終検証（2026-12-20、全タスク完了後）: `uv run ruff check .` / `uv run ruff format --check .` / `uv run pytest -q`（463 passed。ライブ検証 issue #1〜#4 のテスト追加後の値）/ `uv run python tools/verify_provenance.py` がすべて成功。DoD 15 項目の判定は `docs/dod-checklist.md`。
 - Git の初回コミットは未実施（全ファイルが未追跡）。コミット方針はユーザー確認待ち。
 
 ## 0. レビュー結果（v0.1 からの変更点）

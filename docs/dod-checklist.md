@@ -14,10 +14,10 @@
 
 - 判定は **達成 / 一部 / 未達** の 3 段階とする。
 - 各項目の根拠は、実際のファイル・テスト名・実行記録（`run_id`）・実行コマンドの結果で示す。
-- 検証コマンド（2026-12-20 実行）:
+- 検証コマンド（2026-12-20 実行。ライブ検証 issue #1〜#4 のテスト追加後の値）:
   - `uv run ruff check .` → All checks passed!
-  - `uv run ruff format --check .` → 59 files already formatted
-  - `uv run pytest -q` → **300 passed**（`tests/unit/` 287 件 + `tests/integration/` 13 件）
+  - `uv run ruff format --check .` → 74 files already formatted
+  - `uv run pytest -q` → **463 passed**（`tests/unit/` 450 件 + `tests/integration/` 13 件）
   - `uv run python tools/verify_provenance.py` → `OK: vendored files under ... match ...`（exit 0）
 
 ---
@@ -37,7 +37,7 @@
 | 9 | 引用率および評価指標を算出できる | 達成 | `benchmarks/evaluators/citation.py`, `benchmarks/metrics/*.py`, 各指標テスト, E19/E20 実行記録 |
 | 10 | 独自アルゴリズムを追加できる | 達成 | `src/qigeo/optimizers/base.py`, `registry.py`, `tests/unit/test_optimizer_*.py` |
 | 11 | 評価用クエリのデータリークを防止できる | 達成 | `src/qigeo/optimizers/base.py`, `tests/unit/test_optimizer_interface.py` |
-| 12 | 単体テストが通過している | 達成 | `uv run pytest -q` 300 passed |
+| 12 | 単体テストが通過している | 達成 | `uv run pytest -q` 463 passed |
 | 13 | 実験条件と結果を保存できる | 達成 | `src/qigeo/manifest.py`, `benchmarks/runner.py`, E19/E20 実行記録 |
 | 14 | README にセットアップと実行方法が記載されている | 達成 | `README.md` §11〜§14 |
 | 15 | 原論文・上流実装との差異が明文化されている | 達成 | `README.md` §14, `docs/upstream-integration.md`, `docs/implementation-plan.md` §3 / T4-4 |
@@ -154,11 +154,12 @@
 ### 2.12 単体テストが通過している
 
 - 判定: **達成**
-- 根拠: `uv run pytest -q` → **300 passed**（2026-12-20、Python 3.12.13）
-  - `tests/unit/`: 287 件
+- 根拠: `uv run pytest -q` → **463 passed**（2026-12-20、Python 3.12.13）
+  - `tests/unit/`: 450 件
   - `tests/integration/`: 13 件（`tests/integration/test_smoke.py` 5 件、`tests/integration/test_runner.py` 8 件）
-- テストファイル一覧（`tests/unit/`、22 ファイル）:
-  - `test_answer_generator.py`, `test_citation.py`, `test_citation_rate.py`, `test_code_fence.py`, `test_cost.py`, `test_derived_metrics.py`, `test_generic_llm.py`, `test_geobench.py`, `test_llm_cache.py`, `test_llm_client.py`, `test_manifest.py`, `test_objective_metrics.py`, `test_optimizer_interface.py`, `test_optimizer_registry.py`, `test_original_geo.py`, `test_provenance.py`, `test_qi_geo.py`, `test_runner_config.py`, `test_smoke.py`, `test_subjective.py`, `test_upstream_metrics.py`, `test_upstream_prompts.py`
+- テストファイル一覧（`tests/unit/`、27 ファイル）:
+  - `test_answer_generator.py`, `test_citation.py`, `test_citation_rate.py`, `test_code_fence.py`, `test_cost.py`, `test_derived_metrics.py`, `test_generic_llm.py`, `test_geobench.py`, `test_live_article.py`, `test_live_pool.py`, `test_live_queries.py`, `test_live_runner.py`, `test_llm_cache.py`, `test_llm_client.py`, `test_manifest.py`, `test_objective_metrics.py`, `test_optimizer_interface.py`, `test_optimizer_registry.py`, `test_original_geo.py`, `test_provenance.py`, `test_qi_geo.py`, `test_runner_config.py`, `test_smoke.py`, `test_subjective.py`, `test_upstream_metrics.py`, `test_upstream_prompts.py`, `test_web_search_client.py`
+  - うち `test_live_article.py` / `test_live_pool.py` / `test_live_queries.py` / `test_live_runner.py` / `test_web_search_client.py` の 5 ファイルはライブ検証（issue #1〜#4）で追加した。DoD の判定自体はライブ検証の追加前後で変わらない。
 - `tests/integration/test_smoke.py` の 5 件: `test_smoke_config_matches_t6_1_requirements`, `test_smoke_cli_creates_manifest_and_results`, `test_smoke_cli_makes_zero_external_network_requests`, `test_smoke_results_cover_all_phase6_steps`, `test_smoke_fake_llm_two_runs_produce_identical_results`
 - 補足: テストはネットワーク不要で実行できる。GEO-Bench のローカルキャッシュが無い環境では、実データを使う結合テストはスキップされる（`docs/reproduction-protocol.md` §4）。
 
@@ -213,9 +214,11 @@
 | コマンド | 結果 |
 |---|---|
 | `uv run ruff check .` | All checks passed! |
-| `uv run ruff format --check .` | 59 files already formatted |
-| `uv run pytest -q` | 300 passed（unit 287 + integration 13） |
+| `uv run ruff format --check .` | 74 files already formatted |
+| `uv run pytest -q` | 463 passed（unit 450 + integration 13） |
 | `uv run python tools/verify_provenance.py` | OK（exit 0） |
+
+ライブ検証（issue #6）の完了チェックと混入チェックは `documents/live-validation-checklist.md` にある。
 
 ---
 
@@ -226,3 +229,4 @@
 - `docs/implementation-plan.md` §11（DoD 対応表）、T6-4
 - `docs/upstream-audit.md`、`docs/upstream-integration.md`、`docs/reproduction-protocol.md`
 - `README.md` §11〜§14
+- `documents/live-validation-checklist.md`（別トラックのライブ検証 issue #1〜#7 の完了確認）

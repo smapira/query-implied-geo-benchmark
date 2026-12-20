@@ -2,19 +2,24 @@
 
 | 項目 | 値 |
 |---|---|
-| 文書ステータス | 第 3 版（issue #1、live 1/6。issue #2〜#6 で追記・更新する。§6 は #3 のベースライン計測、§7 は #4 の固定プール GEO 比較、§8〜§9 は #5 の公開後効果測定手順と QI-GEO 接続設計。残るは #6 のドキュメント整備） |
-| 作成日 | 2026-12-20（更新: 2026-12-20、issue #5 追記） |
+| 文書ステータス | 第 4 版（最終版、live 1/6〜6/6 完了）。§6 は #3 のベースライン計測、§7 は #4 の固定プール GEO 比較、§8〜§9 は #5 の公開後効果測定手順と QI-GEO 接続設計、#6 でドキュメント整備と完了確認を行った |
+| 作成日 | 2026-12-20（更新: 2026-12-20、issue #6 最終化） |
 | 対象ページ | https://www.thch-vape.shop/guide/substance/cbx（物質辞典 CBX ページ） |
 | クエリセット | `configs/live-cbx-queries.yaml`（17 本: `gsc` 14 / `article` 3） |
-| 関連 issue | #7（全体ゴール: 自社サイト CBX ページでの GEO/QI-GEO ライブ検証）/ #1（対象データの取り込みと検証設計）/ #5（公開後の効果測定手順と QI-GEO 接続設計） |
+| 関連 issue | #7（全体ゴール: 自社サイト CBX ページでの GEO/QI-GEO ライブ検証）/ #1（対象データの取り込みと検証設計）/ #2（`web_search` クライアント）/ #3（ベースライン計測）/ #4（固定プール GEO 比較）/ #5（公開後の効果測定手順と QI-GEO 接続設計）/ #6（ドキュメント整備と完了確認） |
+| 完了チェック | `documents/live-validation-checklist.md`（issue #1〜#7 の完了状況・実測値・未実施事項・混入チェック） |
 | 実装 | `benchmarks/live/article.py`、`benchmarks/live/queries.py`、`benchmarks/live/runner.py`、`benchmarks/live/pool.py`、`benchmarks/live/pool_runner.py`、`benchmarks/live/_common.py`、`configs/live-cbx.yaml`、`configs/live-cbx-pool.yaml` |
 | 既存評価との関係 | `README.md` §5（評価指標）・§12.5（ライブ検証）、`docs/reproduction-protocol.md`（固定プール GEO-Bench の再現手順）、`documents/plan.md` §9（評価用クエリのデータリーク防止） |
 
 本書は、固定プール評価（GEO-Bench）とは別に、公開済みの自社記事を対象として
 生成 AI 検索（GSE）での引用状況を測るための設計と計測記録である。issue #1 で
-対象データの取り込みと初版設計を行い、issue #3 でベースライン計測（§6）、
+対象データの取り込みと初版設計を行い、issue #2 で実 GSE 回答の取得クライアント
+（`src/qigeo/llm/web_search.py`）を実装し、issue #3 でベースライン計測（§6）、
 issue #4 で固定プール GEO 比較（§7）、issue #5 で公開後の効果測定手順（§8）と
-QI-GEO 接続設計（§9）を追記した。#5 は文書のみで、コード変更は行っていない。
+QI-GEO 接続設計（§9）、issue #6 でドキュメント整備と完了確認を行った（#5 は
+文書のみ、#6 は README と完了チェックの追加を伴う）。ライブ検証の完了状況・
+実測値の合計・未実施事項・混入チェックは `documents/live-validation-checklist.md`
+にまとめている。
 
 ---
 
@@ -62,9 +67,11 @@ flowchart TD
   `benchmarks/live/queries.py`）。
 - 本書（指標定義と手順の初版）。
 
-実 GSE 回答の取得は #2（§4.3）、ライブ計測ランナーとベースライン計測は #3（§6）、
-固定プール GEO 比較は #4（§7）、公開後の効果測定手順と QI-GEO 接続設計は #5
-（§8・§9）に記載した。ドキュメント整備（#6）は後続 issue で行う。
+実 GSE 回答の取得は #2（§4.3・`src/qigeo/llm/web_search.py`）、ライブ計測ランナーと
+ベースライン計測は #3（§6）、固定プール GEO 比較は #4（§7）、公開後の効果測定手順と
+QI-GEO 接続設計は #5（§8・§9）、ドキュメント整備と完了確認は #6
+（`documents/live-validation-checklist.md`）に記載した。issue #1〜#6 はすべて完了して
+いる。残っているのは将来の実装（QI-GEO の optimizer 本体）と L2 の実行（§10）。
 
 ---
 
@@ -181,7 +188,7 @@ from benchmarks.live.queries import load_queries
 queries = load_queries("configs/live-cbx-queries.yaml")
 ```
 
-### 4.3 実 GSE 回答の取得（後続 issue #2）
+### 4.3 実 GSE 回答の取得（issue #2）
 
 OpenAI Responses API の `web_search` ツールで回答を得る。
 
@@ -189,7 +196,9 @@ OpenAI Responses API の `web_search` ツールで回答を得る。
 - ツール呼び出しから GSE が発行した検索クエリを取り出す。
 - 認証情報は環境変数（`OPENAI_API_KEY`）からのみ読み込み、値はログ・文書・結果に
   書かない（`README.md` §12.4 と同じ扱い）。
-- 取得クライアント本体は issue #2 で実装する。本書は「何を取り、どう記録するか」だけを
+- 取得クライアント本体は issue #2 で実装した（`src/qigeo/llm/web_search.py` の
+  `OpenAIWebSearchClient`、URL 正規化は `src/qigeo/urls.py`、テストは
+  `tests/unit/test_web_search_client.py`）。本書は「何を取り、どう記録するか」だけを
   定める。
 
 ### 4.4 サンプリング
@@ -212,6 +221,7 @@ OpenAI Responses API の `web_search` ツールで回答を得る。
   クエリ・別日の差」として扱う。
 - ベースラインの取得は issue #3（§6）、CBX 記事での固定プール GEO 比較は issue #4（§7）、
   公開後の効果測定手順と QI-GEO 接続設計は issue #5（§8・§9）に記載した。
+  完了状況と実測値の合計は `documents/live-validation-checklist.md` にある。
 
 ### 4.6 記録先
 
@@ -1065,21 +1075,33 @@ QI-GEO 用の設定キー案（実装時に追加。本 issue では追加しな
 
 ---
 
-## 10. 未確定・後続 issue
+## 10. 完了状況・残る作業
 
-| issue | 内容 |
-|---|---|
-| #2 | OpenAI `web_search` クライアント（実 GSE 回答の取得、引用 URL と検索クエリの抽出） |
-| #3 | ライブ引用計測ランナーと CBX ベースライン計測（結果は §6） |
-| #4 | CBX 記事での固定プール GEO 比較（結果は §7） |
-| #5 | 公開後の効果測定手順と QI-GEO 接続設計（設計は §8・§9。実装・計測は未実施） |
-| #6 | ドキュメント整備（`README.md` §13 への掲載を含む）と完了確認 |
+### 10.1 ライブ検証の issue（live 1/6〜6/6）
 
-未確定事項:
+| issue | 内容 | 状況 |
+|---|---|---|
+| #1 | 対象データの取り込みと検証設計 | 完了（§2、`benchmarks/live/article.py`、`configs/live-cbx-queries.yaml`） |
+| #2 | OpenAI `web_search` クライアント（実 GSE 回答の取得、引用 URL と検索クエリの抽出） | 完了（§4.3、`src/qigeo/llm/web_search.py`） |
+| #3 | ライブ引用計測ランナーと CBX ベースライン計測 | 完了（結果は §6） |
+| #4 | CBX 記事での固定プール GEO 比較 | 完了（結果は §7。評価 2 クエリ・結論不能） |
+| #5 | 公開後の効果測定手順と QI-GEO 接続設計 | 完了（設計は §8・§9。実装と L2 実行は未実施） |
+| #6 | ドキュメント整備と完了確認 | 完了（`documents/live-validation-checklist.md`、`README.md` §12.5） |
 
-- 1 クエリあたりの n（サンプル数）と総費用の上限は #2・#3 で決める。
-  L2 の n=2 反復／日、上限 15 USD（延長時 25 USD）は §8.6・§8.7 の提案値で、
-  実行前に承認が必要。
+issue #1〜#6 はすべて完了した。各 issue の受け入れ条件の確認結果、実測値の合計、
+未実施・制約、混入チェックは `documents/live-validation-checklist.md` にある。
+#7（全体ゴール）のうち、残るのはこの issue 群の外にある 2 つである。
+
+- QI-GEO 本体の実装（§9.2〜§9.6）。`src/qigeo/optimizers/qi_geo.py` はスタブの
+  ままで、`qi_geo:` 設定と `pool_runner.py` への接続は将来の実装 issue。
+- L2 の実行（§8）。対象記事の改稿（別リポジトリ・サイト側のゲート）と費用の
+  承認待ち。
+
+### 10.2 未確定事項
+
+- 1 クエリあたりの n と総費用の上限は #3・#4 の実績で一度決めた（#3 は 17 クエリ ×
+  反復 1、#4 は n=3・予算上限 10 USD）。L2 の n=2 反復／日、上限 15 USD
+  （延長時 25 USD）は §8.6・§8.7 の提案値で、実行前に承認が必要。
 - 引用位置の集計は、引用が無い回答を母数から除く方針（§3）で始める。
   回答がすべて引用なしの場合は欠損として報告する。
 - 本文抽出の除外規則は 2026-12-20 時点のサイト HTML に合わせたものである。
@@ -1087,7 +1109,7 @@ QI-GEO 用の設定キー案（実装時に追加。本 issue では追加しな
 - L2 の改稿日時・対象バージョン・対照ページ・対照クエリ・言い換えクエリは
   実行時に確定する（本 issue ではファイルを作らず提案に留める）。
 - QI-GEO 本体の実装（9.2〜9.6）、`qi_geo:` 設定の追加、`pool_runner.py` への
-  接続は後続 issue。知識グラフの選定、関係抽出モデル、ギャップの
+  接続は将来の実装 issue（未着手、10.1）。知識グラフの選定、関係抽出モデル、ギャップの
   スコアリングパラメータは `README.md` §8 のとおり未確定であり、
   実装仮説として原論文と区別して記録する。
 - H1 の判定基準（カバレッジ 50% など）はパイロット後に事前登録で調整する
