@@ -18,9 +18,11 @@ import yaml
 from benchmarks.live.queries import (
     SOURCE_ARTICLE,
     SOURCE_GSC,
+    QuerySet,
     QuerySetError,
     QuerySpec,
     load_queries,
+    load_query_set,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -127,6 +129,23 @@ def test_load_queries_accepts_str_path(tmp_path: Path) -> None:
     path = _write(tmp_path, _document([_entry()]))
 
     assert load_queries(str(path)) == load_queries(path)
+
+
+def test_load_query_set_returns_target_metadata_and_queries(tmp_path: Path) -> None:
+    """load_query_set は target_url / target_site とクエリを返す。"""
+    path = _write(tmp_path, _document([_entry(), _entry("cbx 安全性", SOURCE_ARTICLE, "記事")]))
+
+    query_set = load_query_set(path)
+
+    assert query_set == QuerySet(
+        target_url=TARGET_URL,
+        target_site=TARGET_SITE,
+        queries=(
+            QuerySpec(query="cbx とは", source=SOURCE_GSC, note="GSC 上位クエリ"),
+            QuerySpec(query="cbx 安全性", source=SOURCE_ARTICLE, note="記事"),
+        ),
+    )
+    assert query_set.queries == load_queries(path)
 
 
 def test_load_queries_ignores_extra_top_level_keys(tmp_path: Path) -> None:

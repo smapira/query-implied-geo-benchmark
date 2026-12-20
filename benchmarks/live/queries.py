@@ -59,14 +59,27 @@ class QuerySpec:
     note: str
 
 
-def load_queries(path: str | Path) -> tuple[QuerySpec, ...]:
-    """Load and validate a query set file.
+@dataclass(frozen=True)
+class QuerySet:
+    """A validated query set file: target page, site and queries.
+
+    ``target_url`` and ``target_site`` are kept as written in the file
+    (whitespace-collapsed); callers compare URLs after :func:`normalize_url`.
+    """
+
+    target_url: str
+    target_site: str
+    queries: tuple[QuerySpec, ...]
+
+
+def load_query_set(path: str | Path) -> QuerySet:
+    """Load and validate a query set file including its target metadata.
 
     Args:
         path: Path to the YAML query set file.
 
     Returns:
-        The queries in file order.
+        The target URL, target site and queries in file order.
 
     Raises:
         QuerySetError: If the file is unreadable, not a mapping, misses
@@ -95,7 +108,12 @@ def load_queries(path: str | Path) -> tuple[QuerySpec, ...]:
 
     specs = [_parse_entry(entry, path=path, index=index) for index, entry in enumerate(raw_entries)]
     _reject_duplicates(specs, path=path)
-    return tuple(specs)
+    return QuerySet(target_url=target_url, target_site=target_site, queries=tuple(specs))
+
+
+def load_queries(path: str | Path) -> tuple[QuerySpec, ...]:
+    """Load and validate a query set file and return only the queries."""
+    return load_query_set(path).queries
 
 
 def _read_document(path: str | Path) -> Any:

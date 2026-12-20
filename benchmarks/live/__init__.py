@@ -19,9 +19,11 @@ from benchmarks.live.queries import (
     SOURCE_ARTICLE,
     SOURCE_GSC,
     SOURCES,
+    QuerySet,
     QuerySetError,
     QuerySpec,
     load_queries,
+    load_query_set,
 )
 
 __all__ = [
@@ -33,10 +35,12 @@ __all__ = [
     "Article",
     "ArticleExtractionError",
     "ArticleFetchError",
+    "QuerySet",
     "QuerySetError",
     "QuerySpec",
     "extract_article",
     "fetch_article",
     "load_queries",
+    "load_query_set",
     "normalize_url",
 ]

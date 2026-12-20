@@ -1,0 +1,25 @@
+# ライブ引用計測設定（issue #3、live 3/6）。
+#
+# 17 クエリ（configs/live-cbx-queries.yaml）を OpenAI Responses API の
+# web_search ツールで実行し、対象 CBX ページの引用状況を記録する。
+# target_url / target_site は queries_path の YAML から読む（ここには書かない）。
+#
+# 実行前に環境変数で API キーを渡す（キーはファイルに書かない）:
+#   set -a; . ./.env; set +a
+#   uv run python benchmarks/live/runner.py --config configs/live-cbx.yaml
+#
+# 設定の検証だけ行う場合:
+#   uv run python benchmarks/live/runner.py --config configs/live-cbx.yaml --dry-run
+#
+# 出力は experiments/<run_id>/（.gitignore 対象）に保存される:
+#   live_manifest.json / live_results.jsonl / report.md
+
+model: gpt-5.4-mini
+queries_path: configs/live-cbx-queries.yaml
+repetitions: 1
+timeout_sec: 180.0
+max_attempts: 3
+experiments_dir: experiments
+pricing_path: configs/pricing.yaml
+llm:
+  provider: openai_web_search
