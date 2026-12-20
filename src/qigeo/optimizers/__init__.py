@@ -10,7 +10,7 @@ from qigeo.optimizers.base import (
 from qigeo.optimizers.generic_llm import GenericLlmOptimizer
 from qigeo.optimizers.identity import IdentityOptimizer
 from qigeo.optimizers.original_geo import OriginalGeoOptimizer
-from qigeo.optimizers.qi_geo import QiGeoOptimizer
+from qigeo.optimizers.qi_geo import QiGeoConfig, QiGeoOptimizer
 from qigeo.optimizers.registry import get_optimizer, list_optimizers, register_optimizer
 
 __all__ = [
@@ -20,6 +20,7 @@ __all__ = [
     "OptimizationContext",
     "Optimizer",
     "OriginalGeoOptimizer",
+    "QiGeoConfig",
     "QiGeoOptimizer",
     "get_optimizer",
     "list_optimizers",

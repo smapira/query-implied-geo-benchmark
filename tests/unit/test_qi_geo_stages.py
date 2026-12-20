@@ -1,0 +1,453 @@
+"""Tests for stages 02 (coreference) and 03 (relations) plus diagnostics (issue #8).
+
+Every test uses a scripted local LLM client and synthetic text only; sockets
+are blocked.
+"""
+
+from __future__ import annotations
+
+import json
+import socket
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from qigeo.llm import LLMResponse, Usage
+from qigeo.optimizers import Document, OptimizationContext, QiGeoConfig, get_optimizer
+from qigeo.optimizers.qi_geo import (
+    CoreferenceResult,
+    ResolvedBlock,
+    chunk_text,
+    extract_blocks,
+    extract_relations,
+    resolve_coreferences,
+)
+from qigeo.optimizers.qi_geo import blocks as blocks_module
+
+TEXT = (
+    "# Synthetic Topic\n"
+    "\n"
+    "Alice placed the synthetic sample on the table. She labelled it carefully."
+)
+
+COREF_OK = json.dumps(
+    {
+        "blocks": [
+            {
+                "anchor_id": "b0002",
+                "resolved_text": (
+                    "Alice placed the synthetic sample on the table. "
+                    "Alice labelled the synthetic sample carefully."
+                ),
+            }
+        ],
+        "mentions": [{"mention": "She", "entity": "Alice"}],
+    }
+)
+
+REL_OK = json.dumps(
+    {
+        "entities": [
+            {"name": "Alice", "type": "person", "anchor_id": "b0002"},
+            {"name": "synthetic sample", "anchor_id": "b0002"},
+        ],
+        "relations": [
+            {
+                "subject": "Alice",
+                "predicate": "placed",
+                "object": "synthetic sample",
+                "anchor_id": "b0002",
+            }
+        ],
+    }
+)
+
+
+@pytest.fixture(autouse=True)
+def _block_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _blocked(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("network access is forbidden in unit tests")
+
+    monkeypatch.setattr(socket.socket, "connect", _blocked)
+    monkeypatch.setattr(socket, "create_connection", _blocked)
+
+
+class _ScriptedLLMClient:
+    """Local LLM stub returning scripted texts or raising scripted exceptions."""
+
+    provider = "recording-stub"
+
+    def __init__(self, responses: list[str | Exception | None]) -> None:
+        self._responses = list(responses)
+        self.calls: list[dict[str, Any]] = []
+
+    def complete(
+        self,
+        *,
+        prompt: str,
+        system: str | None = None,
+        model: str,
+        temperature: float,
+        n: int,
+        max_tokens: int,
+    ) -> LLMResponse:
+        self.calls.append(
+            {
+                "prompt": prompt,
+                "system": system,
+                "model": model,
+                "temperature": temperature,
+                "n": n,
+                "max_tokens": max_tokens,
+            }
+        )
+        index = len(self.calls) - 1
+        if index >= len(self._responses):
+            raise AssertionError(f"unexpected LLM call #{index + 1}")
+        scripted = self._responses[index]
+        if isinstance(scripted, Exception):
+            raise scripted
+        texts = () if scripted is None else (scripted,)
+        return LLMResponse(
+            texts=texts,
+            usage=Usage(prompt_tokens=0, completion_tokens=0, total_tokens=0),
+            model=model,
+            provider=self.provider,
+        )
+
+
+def _make_context() -> OptimizationContext:
+    return OptimizationContext(model="test-model", temperature=0.2, seed=7)
+
+
+def _extracted_blocks():
+    extraction = extract_blocks(TEXT)
+    assert extraction.extraction_fallback is False
+    assert len(extraction.blocks) == 2
+    return extraction.blocks
+
+
+def test_coreference_resolves_blocks_and_records_mentions() -> None:
+    """02 正常系: 解決後ブロックと mention→entity 対応を得る。"""
+    blocks = _extracted_blocks()
+    llm = _ScriptedLLMClient([COREF_OK])
+    config = QiGeoConfig(max_tokens_per_call=321)
+
+    result = resolve_coreferences(
+        blocks,
+        llm=llm,
+        config=config,
+        context=OptimizationContext(model="test-model", temperature=0.2, seed=7),
+    )
+
+    assert len(llm.calls) == 1
+    call = llm.calls[0]
+    assert call["model"] == "test-model"
+    assert call["temperature"] == 0.2
+    assert call["n"] == 1
+    assert call["max_tokens"] == 321
+    assert call["system"]
+    assert "b0002" in call["prompt"]
+    assert blocks[1].text in call["prompt"]
+    assert "Resolve coreferences" in call["prompt"]
+
+    assert len(result.chunks) == 1
+    assert result.chunks[0].start == 0
+    assert result.chunks[0].end == len(TEXT)
+    assert result.chunk_records[0].status == "ok"
+    assert result.resolved_blocks[0].resolved_text == blocks[0].text
+    assert result.resolved_blocks[1].changed is True
+    assert "Alice labelled the synthetic sample" in result.resolved_blocks[1].resolved_text
+    assert result.resolved_blocks[1].text == result.resolved_blocks[1].resolved_text
+    assert len(result.mentions) == 1
+    assert result.mentions[0].mention == "She"
+    assert result.mentions[0].entity == "Alice"
+    assert result.mentions[0].chunk_index == 0
+    json.dumps(result.to_dict(), ensure_ascii=False)
+
+
+def test_coreference_accepts_fenced_json() -> None:
+    """```json フェンス付きの応答も JSON として解釈する。"""
+    blocks = _extracted_blocks()
+    llm = _ScriptedLLMClient([f"```json\n{COREF_OK}\n```"])
+
+    result = resolve_coreferences(blocks, llm=llm, config=QiGeoConfig(), context=_make_context())
+
+    assert result.chunk_records[0].status == "ok"
+    assert result.resolved_blocks[1].changed is True
+
+
+@pytest.mark.parametrize(
+    "raw, expected_error",
+    [
+        ("", "empty_response"),
+        ("   ", "empty_response"),
+        ("```\n```", "empty_response"),
+        (None, "empty_response"),
+        ("{}", "empty_payload"),
+        ("[]", "invalid_payload"),
+        ("not json", "invalid_json"),
+    ],
+)
+def test_coreference_failed_chunk_keeps_original_and_records_error(
+    raw: str | None, expected_error: str
+) -> None:
+    """02 失敗系: 空出力・不正 JSON 等は原文維持で記録する。"""
+    blocks = _extracted_blocks()
+    llm = _ScriptedLLMClient([raw])
+
+    result = resolve_coreferences(blocks, llm=llm, config=QiGeoConfig(), context=_make_context())
+
+    assert len(llm.calls) == 1
+    record = result.chunk_records[0]
+    assert record.status == "skipped"
+    assert record.error == expected_error
+    assert record.ok is False
+    assert result.mentions == ()
+    assert [block.resolved_text for block in result.resolved_blocks] == [
+        block.text for block in blocks
+    ]
+
+
+def test_coreference_llm_exception_is_recorded_and_keeps_original() -> None:
+    """02 LLM 例外: 伝播させず llm_error を記録し原文を維持する。"""
+    blocks = _extracted_blocks()
+    llm = _ScriptedLLMClient([RuntimeError("synthetic llm failure")])
+
+    result = resolve_coreferences(blocks, llm=llm, config=QiGeoConfig(), context=_make_context())
+
+    record = result.chunk_records[0]
+    assert record.status == "skipped"
+    assert record.error == "llm_error"
+    assert "synthetic llm failure" in (record.detail or "")
+    assert [block.resolved_text for block in result.resolved_blocks] == [
+        block.text for block in blocks
+    ]
+
+
+def test_coreference_multi_chunk_failure_continues_with_next_chunk() -> None:
+    """複数チャンクで 1 つ失敗しても後続チャンクの成功結果は採用される。"""
+    blocks = _extracted_blocks()
+    config = QiGeoConfig(chunk_chars=60, chunk_overlap_chars=10)
+    llm = _ScriptedLLMClient([RuntimeError("synthetic chunk failure")] + [COREF_OK] * 3)
+
+    result = resolve_coreferences(blocks, llm=llm, config=config, context=_make_context())
+
+    assert len(result.chunks) >= 2
+    assert len(llm.calls) == len(result.chunks)
+    assert result.chunk_records[0].status == "skipped"
+    assert result.chunk_records[0].error == "llm_error"
+    assert any(record.status == "ok" for record in result.chunk_records[1:])
+    assert result.resolved_blocks[1].changed is True
+    for chunk, record in zip(result.chunks, result.chunk_records, strict=True):
+        assert record.chunk_index == chunk.index
+        assert record.start == chunk.start
+        assert record.end == chunk.end
+        assert record.overlap_chars == chunk.overlap_chars
+
+
+def test_coreference_long_single_block_prompt_is_bounded_by_chunk_chars() -> None:
+    """長い単一ブロックでもチャンクごとのプロンプトは chunk_chars 程度に収まる。"""
+    text = "Synthetic sentence about Alice and Bob. " * 120
+    extraction = extract_blocks(text)
+    assert extraction.extraction_fallback is False
+    assert len(extraction.blocks) == 1
+    config = QiGeoConfig(chunk_chars=300, chunk_overlap_chars=30)
+    chunks = chunk_text(text, chunk_chars=300, chunk_overlap_chars=30)
+    assert len(chunks) >= 2
+    payload = json.dumps({"mentions": [{"mention": "Alice", "entity": "Alice"}]})
+    llm = _ScriptedLLMClient([payload] * len(chunks))
+
+    result = resolve_coreferences(
+        extraction.blocks, llm=llm, config=config, context=_make_context()
+    )
+
+    assert len(llm.calls) == len(chunks)
+    for call in llm.calls:
+        assert len(call["prompt"]) < len(text)
+        assert len(call["prompt"]) < config.chunk_chars + 1500
+    assert all(record.status == "ok" for record in result.chunk_records)
+    assert result.resolved_blocks[0].resolved_text == text
+
+
+def test_coreference_ignores_unknown_anchor_and_empty_resolution() -> None:
+    """未知のアンカーや空の解決テキストは適用しない。"""
+    blocks = _extracted_blocks()
+    payload = json.dumps(
+        {
+            "blocks": [
+                {"anchor_id": "b9999", "resolved_text": "Hallucinated block."},
+                {"anchor_id": "b0002", "resolved_text": "   "},
+            ],
+            "mentions": [],
+        }
+    )
+    llm = _ScriptedLLMClient([payload])
+
+    result = resolve_coreferences(blocks, llm=llm, config=QiGeoConfig(), context=_make_context())
+
+    assert result.chunk_records[0].status == "skipped"
+    assert result.chunk_records[0].error == "empty_payload"
+    assert [block.resolved_text for block in result.resolved_blocks] == [
+        block.text for block in blocks
+    ]
+
+
+def _resolved_blocks() -> tuple[ResolvedBlock, ...]:
+    coref_llm = _ScriptedLLMClient([COREF_OK])
+    coref_result = resolve_coreferences(
+        _extracted_blocks(),
+        llm=coref_llm,
+        config=QiGeoConfig(),
+        context=_make_context(),
+    )
+    assert isinstance(coref_result, CoreferenceResult)
+    return coref_result.resolved_blocks
+
+
+def test_relation_extraction_returns_entities_relations_and_anchors() -> None:
+    """03 正常系: エンティティと主語・述語・目的語・根拠アンカーを JSON で得る。"""
+    blocks = _resolved_blocks()
+    llm = _ScriptedLLMClient([REL_OK])
+    config = QiGeoConfig(max_tokens_per_call=222)
+
+    result = extract_relations(blocks, llm=llm, config=config, context=_make_context())
+
+    assert len(llm.calls) == 1
+    call = llm.calls[0]
+    assert call["max_tokens"] == 222
+    assert call["n"] == 1
+    assert call["system"]
+    assert "b0002" in call["prompt"]
+    assert blocks[1].resolved_text in call["prompt"]
+    assert "Extract entities" in call["prompt"]
+    assert result.chunk_records[0].status == "ok"
+    assert [entity.name for entity in result.entities] == ["Alice", "synthetic sample"]
+    assert result.entities[0].entity_type == "person"
+    assert result.entities[1].entity_type is None
+    assert result.entities[0].anchor_id == "b0002"
+    assert result.entities[0].chunk_index == 0
+    assert len(result.relations) == 1
+    relation = result.relations[0]
+    assert relation.subject == "Alice"
+    assert relation.predicate == "placed"
+    assert relation.object == "synthetic sample"
+    assert relation.anchor_id == "b0002"
+    assert relation.chunk_index == 0
+    json.dumps(result.to_dict(), ensure_ascii=False)
+
+
+def test_relation_extraction_accepts_fenced_json() -> None:
+    """```json フェンス付きの関係抽出応答も解釈する。"""
+    blocks = _resolved_blocks()
+    llm = _ScriptedLLMClient([f"```json\n{REL_OK}\n```"])
+
+    result = extract_relations(blocks, llm=llm, config=QiGeoConfig(), context=_make_context())
+
+    assert result.chunk_records[0].status == "ok"
+    assert len(result.relations) == 1
+
+
+@pytest.mark.parametrize(
+    "raw, expected_error",
+    [
+        ("", "empty_response"),
+        ("   ", "empty_response"),
+        ("```\n```", "empty_response"),
+        (None, "empty_response"),
+        ("{}", "empty_payload"),
+        ("[]", "invalid_payload"),
+        ('{"entities": "bad"}', "invalid_payload"),
+        ("not json", "invalid_json"),
+    ],
+)
+def test_relation_failed_chunk_is_skipped_and_recorded(
+    raw: str | None, expected_error: str
+) -> None:
+    """03 失敗系: 空出力・不正 JSON・不正ペイロードはチャンクをスキップする。"""
+    blocks = _resolved_blocks()
+    llm = _ScriptedLLMClient([raw])
+
+    result = extract_relations(blocks, llm=llm, config=QiGeoConfig(), context=_make_context())
+
+    record = result.chunk_records[0]
+    assert record.status == "skipped"
+    assert record.error == expected_error
+    assert result.entities == ()
+    assert result.relations == ()
+
+
+def test_relation_llm_exception_is_recorded_and_skipped() -> None:
+    """03 LLM 例外: 伝播させず llm_error を記録してそのチャンクをスキップする。"""
+    blocks = _resolved_blocks()
+    llm = _ScriptedLLMClient([ValueError("synthetic relation failure")])
+
+    result = extract_relations(blocks, llm=llm, config=QiGeoConfig(), context=_make_context())
+
+    record = result.chunk_records[0]
+    assert record.status == "skipped"
+    assert record.error == "llm_error"
+    assert "synthetic relation failure" in (record.detail or "")
+    assert result.entities == ()
+    assert result.relations == ()
+
+
+def test_optimizer_analyze_returns_serializable_diagnostics_and_does_not_write(
+    tmp_path: Path,
+) -> None:
+    """optimize は 01〜03 を実行し、診断はまだ書き出さず空で受理する。"""
+    document = Document(text=TEXT, source_id="test:0:source:4")
+    context = _make_context()
+    llm = _ScriptedLLMClient([COREF_OK, REL_OK])
+    optimizer = get_optimizer(
+        "qi_geo", llm=llm, config={"max_tokens_per_call": 256}, diagnostics_dir=tmp_path
+    )
+
+    diagnostics = optimizer.analyze(document, context)
+
+    assert optimizer.diagnostics_dir == tmp_path
+    assert len(llm.calls) == 2
+    assert "Resolve coreferences" in llm.calls[0]["prompt"]
+    assert "Extract entities" in llm.calls[1]["prompt"]
+    assert diagnostics.source_id == "test:0:source:4"
+    assert diagnostics.text_chars == len(TEXT)
+    assert diagnostics.extraction_fallback is False
+    assert len(diagnostics.extraction.blocks) == 2
+    assert len(diagnostics.coreference.mentions) == 1
+    assert len(diagnostics.relations.relations) == 1
+    serialized = diagnostics.to_json(indent=2)
+    parsed = json.loads(serialized)
+    assert parsed["extraction_fallback"] is False
+    assert parsed["config"]["max_tokens_per_call"] == 256
+    assert parsed["extraction"]["blocks"][0]["anchor_id"] == "b0001"
+    assert parsed["coreference"]["chunk_records"][0]["status"] == "ok"
+    assert parsed["relations"]["relations"][0]["object"] == "synthetic sample"
+    assert list(tmp_path.iterdir()) == []
+
+    result = optimizer.optimize(document, context)
+    assert result is document
+
+
+def test_optimizer_records_extraction_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """段階 01 のフォールバックは診断の extraction_fallback に記録される。"""
+
+    def _boom(_: str) -> list[Any]:
+        raise RuntimeError("synthetic extraction failure")
+
+    monkeypatch.setattr(blocks_module, "_parse_blocks", _boom)
+    document = Document(text=TEXT, source_id="test:0:source:5")
+    llm = _ScriptedLLMClient(["", ""])
+    optimizer = get_optimizer("qi_geo", llm=llm)
+
+    diagnostics = optimizer.analyze(document, _make_context())
+
+    assert diagnostics.extraction_fallback is True
+    assert "synthetic extraction failure" in (
+        diagnostics.extraction.extraction_fallback_reason or ""
+    )
+    assert len(diagnostics.extraction.blocks) == 1
+    assert diagnostics.extraction.blocks[0].text == TEXT
+    assert json.loads(diagnostics.to_json())["extraction_fallback"] is True
