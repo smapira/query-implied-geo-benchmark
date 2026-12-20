@@ -42,6 +42,7 @@ from typing import Any
 import openai
 from openai import OpenAI
 
+from qigeo.llm._retry import is_retryable
 from qigeo.llm.base import LLMRequestError, LLMResponse, MissingApiKeyError, Usage
 
 PROVIDER_NAME = "openai_compatible"
@@ -164,7 +165,7 @@ class OpenAICompatibleClient:
                     attempt -= 1
                     continue
                 last_error = exc
-                if not _is_retryable(exc):
+                if not is_retryable(exc):
                     raise LLMRequestError(
                         f"LLM request failed with non-retryable error: {exc}"
                     ) from exc
@@ -190,16 +191,6 @@ def _is_token_parameter_400(exc: Exception) -> bool:
         return False
     message = str(exc).lower()
     return "max_tokens" in message and "max_completion_tokens" in message
-
-
-def _is_retryable(exc: Exception) -> bool:
-    """Return True only for 429, 5xx, and timeout failures."""
-    if isinstance(exc, (openai.APITimeoutError, TimeoutError)):
-        return True
-    status_code = getattr(exc, "status_code", None)
-    if isinstance(status_code, int):
-        return status_code == 429 or 500 <= status_code <= 599
-    return isinstance(exc, (openai.RateLimitError, openai.InternalServerError))
 
 
 def _to_llm_response(raw: Any, *, model: str, provider: str) -> LLMResponse:

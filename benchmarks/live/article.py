@@ -26,8 +26,9 @@ from datetime import UTC, date, datetime
 from html.parser import HTMLParser
 from typing import Any
 from urllib.error import HTTPError
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
+
+from qigeo.urls import normalize_url
 
 DEFAULT_TIMEOUT = 30.0
 """Default HTTP timeout in seconds for :func:`fetch_article`."""
@@ -39,29 +40,8 @@ USER_AGENT = "qigeo-live-validation/0.1 (+https://github.com/smapira/query-impli
 
 JSONLD_SCRIPT_TYPE = "application/ld+json"
 
-# Tracking query parameters removed by :func:`normalize_url`. ``utm_*`` is
-# matched by prefix; the rest are exact names (case-insensitive).
-TRACKING_QUERY_PREFIXES: tuple[str, ...] = ("utm_",)
-TRACKING_QUERY_PARAMS: frozenset[str] = frozenset(
-    {
-        "_ga",
-        "_gl",
-        "_hsenc",
-        "_hsmi",
-        "fbclid",
-        "gclid",
-        "gbraid",
-        "igshid",
-        "li_fat_id",
-        "mc_cid",
-        "mc_eid",
-        "msclkid",
-        "mkt_tok",
-        "twclid",
-        "wbraid",
-        "yclid",
-    }
-)
+# Tracking query parameters removed by :func:`normalize_url` are defined in
+# :mod:`qigeo.urls`.
 
 # --- HTML extraction rules -------------------------------------------------
 
@@ -207,53 +187,6 @@ class Article:
     updated_at: date | None
     fetched_at: datetime
     jsonld_types: tuple[str, ...]
-
-
-def normalize_url(url: str) -> str:
-    """Return ``url`` without tracking parameters and fragments.
-
-    The scheme is lowercased but otherwise preserved (``https`` is kept), the
-    host is lowercased, a default port for the scheme is dropped, and query
-    parameters are kept in their original order unless their name is a
-    tracking parameter (:data:`TRACKING_QUERY_PREFIXES`,
-    :data:`TRACKING_QUERY_PARAMS`).
-
-    Raises:
-        ValueError: If ``url`` is not an absolute http(s) URL.
-    """
-    parts = urlsplit(url.strip())
-    scheme = parts.scheme.lower()
-    if scheme not in {"http", "https"} or not parts.hostname:
-        raise ValueError(f"not an absolute http(s) URL: {url!r}")
-
-    userinfo = ""
-    if parts.username is not None:
-        userinfo = parts.username
-        if parts.password is not None:
-            userinfo = f"{userinfo}:{parts.password}"
-        userinfo = f"{userinfo}@"
-
-    port = ""
-    if parts.port is not None:
-        default_port = 443 if scheme == "https" else 80
-        if parts.port != default_port:
-            port = f":{parts.port}"
-
-    query = urlencode(
-        [
-            (name, value)
-            for name, value in parse_qsl(parts.query, keep_blank_values=True)
-            if not _is_tracking_param(name)
-        ]
-    )
-    return urlunsplit((scheme, f"{userinfo}{parts.hostname.lower()}{port}", parts.path, query, ""))
-
-
-def _is_tracking_param(name: str) -> bool:
-    lowered = name.lower()
-    if lowered in TRACKING_QUERY_PARAMS:
-        return True
-    return any(lowered.startswith(prefix) for prefix in TRACKING_QUERY_PREFIXES)
 
 
 def fetch_article(
