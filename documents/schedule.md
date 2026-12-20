@@ -1,10 +1,11 @@
 # 実装スケジュール（直列タスク計画）v1.0
 
-| 状態 | **全タスク完了（2026-12-20、E1〜E21）** — 確定（2026-12-20）。product manager の Phase 0/1 成果物をレビューし、v0.1 ドラフトを更新。 |
+| 状態 | **E1〜E21 完了（2026-12-20）**。追加フェーズ **QI-GEO 実装（Q1〜Q6、issue #8〜#13）** を進行中（2026-12-20 開始）。product manager の Phase 0/1 成果物をレビューし、v0.1 ドラフトを更新。 |
 - 参照: `documents/plan.md`, `docs/upstream-audit.md`, `docs/adr/0001-upstream-integration.md`, `docs/implementation-plan.md`, `docs/dod-checklist.md`
 - タスク完了ごとに、このファイルの §2 の状態欄を更新する。
 - 最終検証（2026-12-20、全タスク完了後）: `uv run ruff check .` / `uv run ruff format --check .` / `uv run pytest -q`（463 passed。ライブ検証 issue #1〜#4 のテスト追加後の値）/ `uv run python tools/verify_provenance.py` がすべて成功。DoD 15 項目の判定は `docs/dod-checklist.md`。
-- Git の初回コミットは未実施（全ファイルが未追跡）。コミット方針はユーザー確認待ち。
+- Git: 初回コミット `647db06`（2026-12-20）以降 `origin/main` に push 済み。ライブ検証 issue #1〜#6 はコミット `2a4d8b1`〜`bad0d6b`、ライセンスは `99e7c11`（GPL-3.0-or-later）。
+- QI-GEO 実装フェーズの設計は `docs/live-validation-protocol.md` §9（接続設計）・§9.6（ガードレール）、原論文は arXiv:2609.27845v1。
 
 ## 0. レビュー結果（v0.1 からの変更点）
 
@@ -53,6 +54,21 @@
 | E19 | 完了 | 実 LLM 最小スモーク | T6-2 | 費用見積り（実行前）, `docs/reproduction-protocol.md` |
 | E20 | 完了 | 再現性検証 | T6-3 | `docs/reproduction-protocol.md` |
 | E21 | 完了 | README・ドキュメント更新と DoD 確認 | T6-4 | `README.md`, DoD チェック |
+
+## 2.1 QI-GEO 実装フェーズ（直列順、issue #8〜#13）
+
+| # | 状態 | タスク | 主な成果物 |
+|---|---|---|---|
+| Q1 | 未着手 | QI-GEO 実装 01〜03: 設定・ブロック抽出・共参照解決・関係抽出 | `QiGeoConfig`, `QiGeoOptimizer`（01〜03）, `tests/unit/test_qi_geo*.py` |
+| Q2 | 未着手 | QI-GEO 実装 04〜06: KG 対応付け・1 ホップ拡張・情報ギャップ検出 | 段階 04〜06 の実装と診断 dataclass |
+| Q3 | 未着手 | QI-GEO 実装 07〜08・ガードレール・診断・パイプライン完成 | ランキング・アンカー局所編集・ガードレール・診断ライタ |
+| Q4 | 未着手 | ランナー統合と H1 パイロット評価 | `runner.py` / `pool_runner.py` の `qi_geo:` 設定、H1 評価スクリプト、protocol §11 |
+| Q5 | 未着手 | 固定プール H2 パイロット（CBX） | `configs/live-cbx-qi-geo.yaml`, H2 パイロット結果（protocol §11） |
+| Q6 | 未着手 | QI-GEO ドキュメント整備と完了確認 | `documents/qi-geo-checklist.md`, README / protocol 最終化 |
+
+- 各 Q タスクの詳細は GitHub issue #8〜#13、全体ゴールは #14。
+- 実 API の費用上限: Q4 は 1 USD、Q5 は 1 USD（いずれもトークン単価のみ。`web_search` 追加課金は未算入）。
+- QI-GEO 固有の前提: 原論文（arXiv:2609.27845v1）にプロンプト・擬似コード・コードリンクは無いため、段階 01〜08 の実装仕様は本文 §IV.B〜E と `docs/live-validation-protocol.md` §9.2・§9.6 から設計し、相違点を docstring に明記する。
 
 ## 3. タスク詳細
 
