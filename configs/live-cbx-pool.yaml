@@ -1,0 +1,83 @@
+# 固定プール GEO 比較設定（issue #4、live 4/6）。
+#
+# CBX 記事を対象に、各クエリのライブ web_search が引用した外部ページから
+# 固定候補プールを作り、optimizer ごとに最適化した対象記事で回答生成と
+# 引用指標（citation_rate / word_count_impression / pawc）を比較する。
+# target_url / target_site は queries_path の YAML から読む（ここには書かない）。
+#
+# クエリ選択規則（docs/live-validation-protocol.md §7.3）:
+# configs/live-cbx-queries.yaml の 17 本から 7 本（issue #4 の候補 5 本と
+# #3 ベースラインで引用数が多かった cbx 安全性 / cbx 合法）をライブ
+# web_search で 1 回ずつスキャンし、引用された外部 URL（対象サイト除外・
+# 正規化後重複除去）の多い順に 5 本を選んだ。スキャン実測の外部 URL 数は
+# cbx 安全性=3、cbx リキッド 違法=2、cbx とは 大麻=2、cbx 指定薬物=2、
+# cbx 成分=1、cbx 規制=0、cbx 合法=0（7 本合計 0.0488 USD、
+# experiments/20261220T180355Z-scan/scan.json）。
+# 実行時に引用外部 URL が 0 件、または取得可能な競合が 0 件のクエリは
+# スキップして記録する（対象ページだけのプールでは比較が意味を失うため）。
+#
+# 実行前に環境変数で API キーを渡す（キーはファイルに書かない）:
+#   set -a; . ./.env; set +a
+#   uv run python benchmarks/live/pool_runner.py --config configs/live-cbx-pool.yaml
+#
+# 設定の検証だけ行う場合:
+#   uv run python benchmarks/live/pool_runner.py \
+#     --config configs/live-cbx-pool.yaml --dry-run
+#
+# 出力は experiments/<run_id>/（.gitignore 対象）:
+#   manifest.json / results.jsonl / report.md
+#   optimized_documents/<optimizer>.txt
+
+model: gpt-5.4-mini
+temperature: 0.7
+n: 3
+max_tokens: 1024
+queries_path: configs/live-cbx-queries.yaml
+queries:
+  - "cbx リキッド 違法"
+  - "cbx 成分"
+  - "cbx とは 大麻"
+  - "cbx 安全性"
+  - "cbx 指定薬物"
+
+# optimizer は 1 回だけ対象 CBX 記事に適用し、全クエリで同じ最適化文書を使う。
+# identity は比較基準（必須）で LLM を呼ばない。
+# 原論文の citation addition に対応する登録名は original_geo_cite_sources。
+optimizers:
+  - identity
+  - original_geo_statistics_addition
+  - original_geo_cite_sources
+  - original_geo_quotation_addition
+  - generic_llm
+
+# 候補プール: 対象サイトを除いた引用 URL の上位 max_competitors 件を取得し、
+# 本文は max_chars 文字で切り詰める。
+pool:
+  max_competitors: 4
+  max_chars: 6000
+  fetch_timeout_sec: 30.0
+
+# 最適化と回答生成の LLM（provider: openai_compatible | fake）。
+llm:
+  provider: openai_compatible
+  base_url: null
+  timeout_sec: 180.0
+  max_attempts: 3
+  max_tokens_param: auto
+
+# 候補プール構築に使うライブ web_search クライアント。
+web_search:
+  provider: openai_web_search
+  timeout_sec: 180.0
+  max_attempts: 3
+
+# LLM JSONL キャッシュ（最適化・回答生成のみ。web_search とページ取得は非キャッシュ）。
+cache:
+  enabled: true
+  path: null
+
+pricing_path: configs/pricing.yaml
+experiments_dir: experiments
+
+# 回答生成前の見積もりがこの上限を超える場合、または実測が超えた場合は中止する。
+budget_usd: 10.0
