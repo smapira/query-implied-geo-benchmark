@@ -28,21 +28,28 @@ PAGE_FLAGS = $(QUERIES_FLAG) $(EXTRA)
 
 help:
 	@printf '%s\n' \
-	  'Offline (no API key, 0 USD):' \
-	  '  make verify                 run the 6 verification commands' \
-	  '  make lint | fmt | test      ruff check / ruff format --check / pytest -q' \
-	  '  make owner-check            owner_check (offline, 22 items)' \
-	  '  make page-dry URL=...       show the page_report plan (no network)' \
-	  '  make page URL=...           page facts only (fetches the page, 0 USD)' \
-	  'API (reads OPENAI_API_KEY from .env):' \
-	  '  make owner-check-online     real LLM minimal smoke once (~0.03 USD)' \
-	  '  make page-live URL=...      QI-GEO estimated intents + citation check' \
-	  '  make page-full URL=...      page-live + QI-GEO gaps and edit proposals' \
-	  '  make h1 | h2 | h2-full      H1 pilot / H2 pilot / H2 full run' \
-	  '  make geobench-dry | geobench-pilot | geobench   GEO-Bench reproduction' \
-	  '  make review-export RUN_ID=... | review-apply RUN_ID=...' \
-	  '  make h1-human-export RUN_ID=... REVIEWER=1' \
-	  'Options: QUERIES=file.yaml  EXTRA="--heading-baseline"' \
+	  'オフライン（API キー不要・費用 0）:' \
+	  '  make verify              6 つの検証コマンド（ruff / format / pytest / provenance / docs / owner_check）' \
+	  '  make lint | fmt | test   ruff check / ruff format --check / pytest -q' \
+	  '  make owner-check         オーナー確認: 環境・設定・experiments/・機構のオフライン演習（22 項目）' \
+	  '  make page-dry URL=...    ページ評価の計画だけ表示（ネットワーク・API なし）' \
+	  '  make page URL=...        任意 URL のページ基本情報のみ（ページ取得だけ、0 USD）' \
+	  '' \
+	  'API を使う（.env の OPENAI_API_KEY だけを読む。値は表示しない）:' \
+	  '  make owner-check-online  オフライン確認 + 実 LLM 最小スモーク 1 回（約 $$0.03）' \
+	  '  make page-live URL=...   任意 URL: QI-GEO 推定検索意図 + 生成AI検索の引用状況' \
+	  '  make page-full URL=...   任意 URL: 上 + QI-GEO の情報ギャップと追記案' \
+	  '  make h1                  H1 検証: クエリなしで検索意図を推定できるか（CBX 記事、約 $$0.16）' \
+	  '  make h2                  H2 パイロット: 固定プール比較 5 クエリ（約 $$0.12）' \
+	  '  make h2-full             H2 本実験: 17 クエリ × 12 手法（約 $$1.31）' \
+	  '  make geobench-dry        GEO-Bench 再現の設定検証' \
+	  '  make geobench-pilot      GEO-Bench 再現の小規模確認（3 件、約 $$0.86）' \
+	  '  make geobench            GEO-Bench 再現の本実行（30 件、約 $$4.16）' \
+	  '  make review-export RUN_ID=...   保護セクション編集のレビューキューを書き出す' \
+	  '  make review-apply RUN_ID=...    承認済み（approve）の追記を候補文書に適用' \
+	  '  make h1-human-export RUN_ID=... REVIEWER=1   H1 の人手判定シート（盲検 CSV と候補一覧）' \
+	  '' \
+	  'Options: QUERIES=file.yaml  EXTRA="--heading-baseline"  RUN_ID=<run_id>  REVIEWER=1|2' \
 	  'Docs: docs/owner-runbook.md'
 
 verify:
