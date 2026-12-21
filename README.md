@@ -180,9 +180,12 @@ GEO-Bench（Hugging Face `GEO-Optim/geo-bench`、revision `d60a5051227ab4b7e8f63
 uv run ruff check .
 uv run ruff format --check .
 uv run pytest -q
+uv run python tools/check_docs_consistency.py
 ```
 
 `pytest` はユニットテスト（`tests/unit/`）と統合テスト（`tests/integration/`）を全件実行する。件数はテストを追加するたびに増えるため、ここには固定値を書かず `uv run pytest -q` の出力で確認する。ネットワークアクセスは不要（GEO-Bench がローカル HF キャッシュに無い場合、実データを使う結合テストはスキップされる）。
+
+`tools/check_docs_consistency.py` はドキュメントの整合を検査する（`AGENTS.md`・`README.md`・`documents/*.md`・`docs/**/*.md` の相対リンク、バッククォート内のリポジトリパス、`docs/live-validation-protocol.md` の節参照、`AGENTS.md` §3.4 と `documents/schedule.md` の issue 一覧）。違反があれば種類・ファイル・行を列挙して exit 1、0 件なら `OK:` を出して exit 0 を返す。標準ライブラリのみ・ネットワーク不要。ドキュメントを更新したら実行する。
 
 ### 12.2 プロヴェナンス検証
 

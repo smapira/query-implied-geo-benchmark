@@ -94,18 +94,18 @@ flowchart TD
 - #29 `web_search` 実請求額の確認と pricing 前提の確定（$0）
 
 オープン（`owner-ready` ラベル、恒久対応フェーズ。実行順は S1〜S5、トラッキングは #35）:
-- #31 ドキュメント整合チェックの恒久化（リンク・パス・節番号・issue 一覧の自動検査）
-- #32 オーナー向けワンストップ検証（`tools/owner_check.py` と `docs/owner-runbook.md`）
-- #33 承認済み編集を H2/H1 計測に反映（`review_file` の橋渡し）
-- #30 GEO-Bench 上での QI-GEO 再現実験（客観 + 主観 G-Eval、上限 15 USD）
+- #30 ドキュメント整合チェックの恒久化（リンク・パス・節番号・issue 一覧の自動検査）
+- #31 オーナー向けワンストップ検証（`tools/owner_check.py` と `docs/owner-runbook.md`）
+- #32 承認済み編集を H2/H1 計測に反映（`review_file` の橋渡し）
+- #33 GEO-Bench 上での QI-GEO 再現実験（客観 + 主観 G-Eval、上限 15 USD）
 - #34 QA と最終整備（6 コマンド・チェックリスト・AGENTS.md・schedule）
 
 ### 3.5 次に優先する未実施項目
 
-1. **#31 ドキュメント整合チェックの恒久化**（§3.4 と §3.5 の不整合のような問題を自動検出する）
-2. **#32 オーナー向けワンストップ検証**（API キー不要の `tools/owner_check.py` と `docs/owner-runbook.md`）
-3. **#33 承認済み編集を H2/H1 計測に反映**（人手レビューと計測の橋渡し）
-4. **#30 GEO-Bench 上での QI-GEO 再現実験**（論文の +15.9% / +17.6% / 0.657→0.726 の追試。上限 15 USD、事前に G-Eval の有効化と見積り）
+1. **#30 ドキュメント整合チェックの恒久化**（§3.4 と §3.5 の不整合のような問題を自動検出する）
+2. **#31 オーナー向けワンストップ検証**（API キー不要の `tools/owner_check.py` と `docs/owner-runbook.md`）
+3. **#32 承認済み編集を H2/H1 計測に反映**（人手レビューと計測の橋渡し）
+4. **#33 GEO-Bench 上での QI-GEO 再現実験**（論文の +15.9% / +17.6% / 0.657→0.726 の追試。上限 15 USD、事前に G-Eval の有効化と見積り）
 5. **#34 QA と最終整備**（6 コマンド・混入チェック・各文書の最終化）
 6. 人手・承認待ち（並行可、恒久対応の後）: #25 保護セクションの実レビュー → #24 H1 人手判定 → #29 実請求額の確認 → #27 H2 独立 2 回目 → #26 L2 公開後計測 → #28 H3/H4 本格検証
 
@@ -124,11 +124,12 @@ flowchart TD
 ## 5. よく使うコマンド
 
 ```sh
-# 検証（4 コマンド。すべて成功させる）
+# 検証（5 コマンド。すべて成功させる）
 uv run ruff check .
 uv run ruff format --check .
 uv run pytest -q                    # 817 passed（2026-12-21 時点、ネットワーク不要）
 uv run python tools/verify_provenance.py
+uv run python tools/check_docs_consistency.py   # ドキュメント整合（リンク・パス・節参照・issue 一覧）
 
 # Fake LLM・費用 0 のスモーク
 uv run python benchmarks/runner.py --config configs/smoke.yaml
@@ -152,6 +153,7 @@ uv run python benchmarks/live/qi_geo_h1_human.py export --run-id <run_id> --revi
 - **実 API の予算上限**: 実行前に見積りを確認し、上限を超える見込みなら実行しない（H1 1 USD、H2 本実験 5 USD、L2 15 USD など）。`configs/pricing.yaml` の単価は要確認（`web_search` は $10/1k calls を前提値として採用）。
 - **ライセンス**: リポジトリ本体は GPL-3.0-or-later（`LICENSE`）。`third_party/geo_optim/` は上流どおり Apache-2.0（`third_party/geo_optim/LICENSE`、CRLF 維持、SHA-256 `1eb85fc9…`）。`third_party/` の改行を壊さない。
 - **テストはネットワーク不要**（Fake LLM・合成データ・socket 遮断）。実記事本文・第三者本文をテストに使わない。
+- **ドキュメントを更新したら `uv run python tools/check_docs_consistency.py` を実行する**（違反 0 件をコミットの条件にする）。`AGENTS.md`・`README.md`・`documents/*.md`・`docs/**/*.md` の相対リンク、バッククォートのリポジトリパス、`docs/live-validation-protocol.md` の節参照、`AGENTS.md` §3.4 と `documents/schedule.md` の issue 一覧を検査する。
 - **ドキュメントは日本語**。実測値を記録し、不支持・結論不能も正直に書く。
 - リポジトリは GitHub 上 PUBLIC。`documents/plan.md` は変更しない（Phase 5 時点のスコープ記述として保持し、変更は protocol / checklist に記録）。
 - 役割分担: worker サブスレッドが実装（隔離 worktree）、親がレビュー・テスト・実測値の確認・コミット・push・issue クローズを行う。

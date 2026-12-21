@@ -513,7 +513,7 @@ uv run python tools/verify_provenance.py   # vendored ファイルの SHA-256 �
 
 #### T4-4 客観指標（論文準拠版）
 
-- **成果物**: `benchmarks/metrics/objective.py`、`tests/unit/test_metrics_objective.py`
+- **成果物**: `benchmarks/metrics/objective.py`、`tests/unit/test_objective_metrics.py`
 - **振る舞い**
   - Given フィクスチャ `A`（`|S|=4`, `Σ|s|=38`）、When `word_count_impression(A, n_sources=5)`、Then `[0.5, 0.25, 0.25, 0.0, 0.0]`（論文式 (2) + 修正版引用抽出。`|s|` は nltk の全トークン数、文 4 の `[1, 2, 3]` を 3 引用として等分）。
   - Given 同 `A`、When `pawc(A, n_sources=5)`、Then `[0.37197844286717086, 0.16244396099623123, 0.16244396099623123, 0.0, 0.0]`（論文式 (3)）。
@@ -617,7 +617,7 @@ uv run python tools/verify_provenance.py   # vendored ファイルの SHA-256 �
 
 #### T5-5 Generic LLM と QI-GEO スタブ
 
-- **成果物**: `src/qigeo/optimizers/generic_llm.py`、`src/qigeo/optimizers/qi_geo.py`
+- **成果物**: `src/qigeo/optimizers/generic_llm.py`、`src/qigeo/optimizers/qi_geo/`（E15 時点は単一ファイル `qi_geo.py` のスタブ。QI-GEO 本体は後続フェーズでパッケージ化）
 - **振る舞い**
   - Given `GenericLlmOptimizer`、Then 一般的な LLM 最適化プロンプトで文書を書き換える。
   - Given `QiGeoOptimizer`、When `optimize`、Then `NotImplementedError`（"QI-GEO is out of scope for this phase"）。
