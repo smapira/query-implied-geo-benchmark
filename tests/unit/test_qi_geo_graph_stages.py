@@ -1004,8 +1004,8 @@ def test_stage06_splits_long_input_and_merges_cross_chunk_gaps() -> None:
     ]
 
 
-def test_full_optimizer_runs_stages_01_to_06_and_keeps_original_document() -> None:
-    """optimize は 01〜06 を通しで実行し、編集なしで元の Document を返す。"""
+def test_full_optimizer_runs_stages_01_to_08_and_keeps_original_document() -> None:
+    """optimize は 01〜08 を通しで実行し、編集なしなら元の Document を返す。"""
     coref = json.dumps(
         {
             "blocks": [{"anchor_id": "b0002", "resolved_text": "Alice placed it."}],
@@ -1054,7 +1054,9 @@ def test_full_optimizer_runs_stages_01_to_06_and_keeps_original_document() -> No
             ]
         }
     )
-    llm = _ScriptedLLMClient([coref, relations, mapping, expansion, gaps] * 2)
+    # analyze consumes stages 02-06 (5 calls); optimize consumes the same 5 and
+    # then one stage 08 edit call, whose empty response is discarded safely.
+    llm = _ScriptedLLMClient([coref, relations, mapping, expansion, gaps] * 2 + [""])
     optimizer = get_optimizer("qi_geo", llm=llm)
     document = Document(text=DOC_TEXT, source_id="test:0:source:2")
     context = _context()
@@ -1062,17 +1064,22 @@ def test_full_optimizer_runs_stages_01_to_06_and_keeps_original_document() -> No
     diagnostics = optimizer.analyze(document, context)
     result = optimizer.optimize(document, context)
 
-    assert len(llm.calls) == 10
+    assert len(llm.calls) == 11
     assert result is document
+    assert "Propose one minimal edit" in llm.calls[-1]["prompt"]
     assert len(diagnostics.mapping.nodes) == 2
     assert diagnostics.mapping.nodes[0].kg_id == "kg:person:alice"
     assert len(diagnostics.expansion.terms) == 1
     assert len(diagnostics.expansion.coverage_map) >= 2
     assert len(diagnostics.gaps.gaps) == 1
+    assert len(diagnostics.ranking.selected_gaps) == 1
+    assert diagnostics.edits.attempts == ()
     serialized = json.loads(diagnostics.to_json())
     assert serialized["mapping"]["call_records"][0]["status"] == "ok"
     assert serialized["expansion"]["terms"][0]["concept"] == "storage conditions"
     assert serialized["gaps"]["gaps"][0]["confidence"] == 0.8
+    assert serialized["ranking"]["ranked_gaps"][0]["score"] > 0
+    assert serialized["llm_usage"]["call_count"] == 5
     assert result.text == DOC_TEXT
 
 
@@ -1125,13 +1132,36 @@ def test_stage_prompts_never_contain_evaluation_query() -> None:
             ]
         }
     )
-    llm = _ScriptedLLMClient([coref, relations, _mapping_payload(), expansion, gaps])
+    edit = json.dumps(
+        {
+            "anchor_id": "b0002",
+            "replacement_text": (
+                "Alice placed the synthetic sample on the table. "
+                "The sample is kept dry and stored carefully."
+            ),
+        }
+    )
+    claim_check = json.dumps(
+        {
+            "claims_preserved": True,
+            "differences": [],
+            "rationale": "synthetic claim preservation rationale",
+        }
+    )
+    llm = _ScriptedLLMClient(
+        [coref, relations, _mapping_payload(), expansion, gaps, edit, claim_check]
+    )
     optimizer = get_optimizer("qi_geo", llm=llm)
     document = Document(text=DOC_TEXT, source_id="test:0:source:3")
 
-    optimizer.optimize(document, _context())
+    result = optimizer.optimize(document, _context())
 
-    assert len(llm.calls) == 5
+    assert len(llm.calls) == 7
+    assert result is not document
+    assert result.source_id == document.source_id
+    assert SECRET_QUERY not in result.text
+    assert "Propose one minimal edit" in llm.calls[5]["prompt"]
+    assert "claims_preserved" in llm.calls[6]["prompt"]
     serialized_calls = json.dumps(llm.calls, ensure_ascii=False, sort_keys=True)
     assert SECRET_QUERY not in serialized_calls
     for call in llm.calls:

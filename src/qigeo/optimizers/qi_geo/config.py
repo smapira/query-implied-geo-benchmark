@@ -5,7 +5,8 @@ The default keys mirror the ``qi_geo:`` section proposed in
 runner configuration style: unknown keys and invalid value types raise
 :class:`QiGeoConfigError`, a :class:`ValueError` subclass. ``diagnostics_dir``
 is a separate optimizer argument (not part of this model) because diagnostics
-are written only by the follow-up issue.
+are written by :class:`~qigeo.optimizers.qi_geo.optimizer.QiGeoOptimizer` when
+configured and never by configuration parsing.
 """
 
 from __future__ import annotations

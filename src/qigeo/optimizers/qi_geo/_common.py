@@ -1,4 +1,4 @@
-"""Shared helpers for QI-GEO LLM calls and JSON response parsing (issues #8-#9)."""
+"""Shared helpers for QI-GEO LLM calls and JSON response parsing (issues #8-#10)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from qigeo.adapters.code_fence import extract_code_fence
-from qigeo.llm.base import LLMClient
+from qigeo.llm.base import LLMClient, LLMResponse
 from qigeo.optimizers.base import OptimizationContext
 from qigeo.optimizers.qi_geo.blocks import BlockKind
 from qigeo.optimizers.qi_geo.chunks import ChunkBlockSlice
@@ -89,6 +89,86 @@ def prompt_blocks_for_slices(
     )
 
 
+@dataclass(frozen=True)
+class LLMCallTotals:
+    """Aggregated LLM call count and token usage for one optimizer run."""
+
+    call_count: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+
+    def to_dict(self) -> dict[str, int]:
+        return {
+            "call_count": self.call_count,
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
+            "total_tokens": self.total_tokens,
+        }
+
+
+class LLMCallTracker:
+    """Wrap an :class:`LLMClient` and count calls and token usage per run.
+
+    Every ``complete`` invocation increments the call counter before the
+    underlying client is entered, so failed calls are still counted. Usage is
+    summed from returned :class:`~qigeo.llm.base.LLMResponse` objects. The
+    wrapper implements the same ``complete`` signature as ``LLMClient`` and is
+    passed to stage functions in place of the configured client.
+    """
+
+    def __init__(self, llm: LLMClient | None = None) -> None:
+        self._llm = llm
+        self._call_count = 0
+        self._prompt_tokens = 0
+        self._completion_tokens = 0
+        self._total_tokens = 0
+
+    @property
+    def provider(self) -> str:
+        """Provider name of the wrapped client, if it exposes one."""
+        if self._llm is None:
+            return "none"
+        return getattr(self._llm, "provider", type(self._llm).__name__)
+
+    @property
+    def totals(self) -> LLMCallTotals:
+        """Counts accumulated so far in this run."""
+        return LLMCallTotals(
+            call_count=self._call_count,
+            prompt_tokens=self._prompt_tokens,
+            completion_tokens=self._completion_tokens,
+            total_tokens=self._total_tokens,
+        )
+
+    def complete(
+        self,
+        *,
+        prompt: str,
+        system: str | None = None,
+        model: str,
+        temperature: float,
+        n: int,
+        max_tokens: int,
+    ) -> LLMResponse:
+        if self._llm is None:
+            raise RuntimeError("LLMCallTracker has no configured LLM client")
+        self._call_count += 1
+        response = self._llm.complete(
+            prompt=prompt,
+            system=system,
+            model=model,
+            temperature=temperature,
+            n=n,
+            max_tokens=max_tokens,
+        )
+        usage = response.usage
+        self._prompt_tokens += usage.prompt_tokens
+        self._completion_tokens += usage.completion_tokens
+        self._total_tokens += usage.total_tokens
+        return response
+
+
 def call_llm_once(
     llm: LLMClient,
     *,
@@ -151,6 +231,8 @@ def parse_json_response(raw: str) -> tuple[Any | None, str | None, str | None]:
 
 
 __all__ = [
+    "LLMCallTotals",
+    "LLMCallTracker",
     "PromptBlock",
     "StageCallRecord",
     "anchor_from_entry",
