@@ -359,6 +359,38 @@ def test_extract_article_falls_back_to_main_without_article_element() -> None:
     assert "ガイド一覧" not in body
 
 
+def test_extract_article_falls_back_to_body_when_main_is_empty() -> None:
+    """空の <main> があるページは <body> の本文を使う（トップページ等）。"""
+    paragraph = "ページの説明文です。" * (MIN_BODY_CHARS // 5)
+    html = (
+        "<html><head><title>トップ</title></head><body>"
+        "<header><nav>メニュー</nav></header>"
+        '<main class="ec-layoutRole__main"></main>'
+        f'<div class="content"><h2>成分から選ぶ</h2><p>{paragraph}</p></div>'
+        "<footer>フッター</footer>"
+        "</body></html>"
+    )
+
+    article = extract_article(html, url=ARTICLE_URL, fetched_at=FETCHED_AT)
+
+    assert "ページの説明文です。" in article.body_text
+    assert "メニュー" not in article.body_text
+    assert "成分から選ぶ" in article.headings
+
+
+def test_extract_article_error_names_likely_causes() -> None:
+    """短すぎるエラーは URL・閾値に加えて想定原因を述べる。"""
+    html = "<html><body><main></main></body></html>"
+
+    with pytest.raises(ArticleExtractionError) as exc_info:
+        extract_article(html, url=ARTICLE_URL, fetched_at=FETCHED_AT)
+
+    message = str(exc_info.value)
+    assert ARTICLE_URL in message
+    assert str(MIN_BODY_CHARS) in message
+    assert "JavaScript" in message
+
+
 def test_extract_article_raises_when_body_is_too_short() -> None:
     """抽出本文が短すぎる場合は明示的なエラーになる。"""
     html = _page(article_html="<section><p>短い本文。</p></section>")

@@ -18,10 +18,10 @@
 - 判定は **完了 / 一部 / 未実施** の 3 段階とする。
 - 根拠は、実際のファイル・テスト名・実行記録（`run_id`）・受け入れコマンドの結果で示す。
 - 実測値は `docs/live-validation-protocol.md` §11（QI-GEO 実装・H1/H2/H3）と §12（GEO-Bench 再現）の記載と照合した。
-- 検証コマンド（2026-12-21、issue #34 追記。`page_report.py` の追加後に 965 passed。`--online` 追加後は 919 passed、issue #34 時点は 910 passed、issue #33 時点は 908 passed / 105 files、issue #22 時点は 817 passed / 101 files、issue #13 時点は 714 passed / 97 files）:
+- 検証コマンド（2026-12-21、issue #34 追記。`page_report.py` の追加後に 967 passed（抽出の修正で +2）。`--online` 追加後は 919 passed、issue #34 時点は 910 passed、issue #33 時点は 908 passed / 105 files、issue #22 時点は 817 passed / 101 files、issue #13 時点は 714 passed / 97 files）:
   - `uv run ruff check .` → All checks passed!
   - `uv run ruff format --check .` → **108 files already formatted**
-  - `uv run pytest -q` → **965 passed**（`tests/unit/` 948 件 + `tests/integration/` 17 件。テストファイルは unit 39 + integration 2 = 41 ファイル）
+  - `uv run pytest -q` → **967 passed**（`tests/unit/` 950 件 + `tests/integration/` 17 件。テストファイルは unit 39 + integration 2 = 41 ファイル）
   - `uv run python tools/verify_provenance.py` → `OK: vendored files under ... match ...`（exit 0）
   - `uv run python tools/check_docs_consistency.py` → `OK: 15 documents checked, 0 violations`（exit 0）
   - `uv run python tools/owner_check.py` → `結果: ✅ 22 / ❌ 0 / ⏭ 0`（exit 0）
@@ -307,7 +307,7 @@
 | `limit` 小規模確認 → 本実行 | 完了 | pilot `20261221T144021Z-a208da72`（3 件）→ 本実行 `20261221T150007Z-7c5b2dd1`（30 件、error なし） |
 | 客観・派生・主観・費用の集計と論文比較 | 完了 | `docs/reproduction-protocol.md` §8.4〜§8.5、`docs/live-validation-protocol.md` §12.4〜§12.5 |
 | ドキュメント更新 | 完了 | reproduction-protocol §8、live-validation-protocol 第 7 版 §12、README、AGENTS.md、本書、dod-checklist |
-| Fake LLM・ネットワーク不要のテスト | 完了 | 910 passed（#33 時点。`--online` 追加後 919、`page_report.py` 追加後 965 passed、最終確認は §6）、既存テストを壊さない |
+| Fake LLM・ネットワーク不要のテスト | 完了 | 910 passed（#33 時点。`--online` 追加後 919、`page_report.py` 追加後 967 passed、最終確認は §6）、既存テストを壊さない |
 
 ### 2.18 #30 ドキュメント整合チェックの恒久化（S1）
 
@@ -484,7 +484,7 @@ S フェーズ（issue #30〜#35）で実 API を使うのは S4（issue #33）�
 |---|---|
 | `uv run ruff check .` | All checks passed! |
 | `uv run ruff format --check .` | 108 files already formatted |
-| `uv run pytest -q` | 965 passed（unit 948 + integration 17、テストファイル 41 件（unit 39 + integration 2）、5 warnings） |
+| `uv run pytest -q` | 967 passed（unit 950 + integration 17、テストファイル 41 件（unit 39 + integration 2）、5 warnings） |
 | `uv run python tools/verify_provenance.py` | OK（exit 0） |
 | `uv run python tools/check_docs_consistency.py` | OK: 15 documents checked, 0 violations（exit 0） |
 | `uv run python tools/owner_check.py` | 結果: ✅ 22 / ❌ 0 / ⏭ 0（exit 0） |

@@ -243,8 +243,10 @@ def extract_article(
 ) -> Article:
     """Extract an :class:`Article` from ``html``.
 
-    The body is the text of the first ``<article>`` element, falling back to
-    ``<main>``, ``<body>`` and the whole document. Site chrome listed in
+    The body is the text of the first ``<article>``, ``<main>`` or
+    ``<body>`` element whose prose reaches :data:`MIN_BODY_CHARS` (see
+    :func:`_select_container`), so an empty placeholder container does not
+    hide the rest of the page. Site chrome listed in
     :data:`_SKIP_TEXT_TAGS` and :data:`_NON_CONTENT_CLASSES` is dropped.
 
     Args:
@@ -262,7 +264,9 @@ def extract_article(
     if len(body_text) < MIN_BODY_CHARS:
         raise ArticleExtractionError(
             f"extracted body text is too short for {url} "
-            f"({len(body_text)} chars < {MIN_BODY_CHARS})"
+            f"({len(body_text)} chars < {MIN_BODY_CHARS}); "
+            "the page may be rendered by JavaScript, be a listing or top page, "
+            "or not be an article"
         )
     nodes = _jsonld_nodes(document)
     return Article(
@@ -350,6 +354,10 @@ def _is_skipped(element: _Element) -> bool:
 
 def _extract_body_text(document: _Element) -> str:
     container = _select_container(document)
+    return _container_text(container)
+
+
+def _container_text(container: _Element) -> str:
     pieces: list[str] = []
     for child in container.children:
         _collect_text(child, pieces)
@@ -357,11 +365,29 @@ def _extract_body_text(document: _Element) -> str:
 
 
 def _select_container(document: _Element) -> _Element:
+    """Return the container whose prose supplies the body and headings.
+
+    Candidates are every ``<article>``, ``<main>`` and ``<body>`` element in
+    document order, then the document itself. The first candidate whose prose
+    reaches :data:`MIN_BODY_CHARS` wins; when none reaches it, the candidate
+    with the longest prose is returned so the "too short" error reports what
+    the page actually offered.
+
+    Choosing by length rather than taking the first container matters for
+    pages that ship an empty placeholder element: a site home page can have an
+    empty ``<main>`` and render its content into sibling sections, in which case
+    ``<body>`` holds the text.
+    """
+    best = document
+    best_len = len(_container_text(document))
     for tag in ("article", "main", "body"):
-        found = _find_all(document, tag)
-        if found:
-            return found[0]
-    return document
+        for candidate in _find_all(document, tag):
+            text_len = len(_container_text(candidate))
+            if text_len >= MIN_BODY_CHARS:
+                return candidate
+            if text_len > best_len:
+                best, best_len = candidate, text_len
+    return best
 
 
 def _collect_text(node: _Element | str, pieces: list[str]) -> None:

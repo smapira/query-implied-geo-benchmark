@@ -17,7 +17,7 @@
 - 検証コマンド（2026-12-21 実行。QI-GEO 実装フェーズ issue #8〜#16・次期検証 issue #17〜#22・恒久対応 issue #30〜#34・オンライン確認 `--online`・汎用ページ評価 `page_report.py` のテスト追加後。DoD の判定は E1〜E21 完了時点のまま変えない）:
   - `uv run ruff check .` → All checks passed!
   - `uv run ruff format --check .` → **108 files already formatted**
-  - `uv run pytest -q` → **965 passed**（`tests/unit/` 948 件 + `tests/integration/` 17 件、テストファイル 41 件（unit 39 + integration 2））
+  - `uv run pytest -q` → **967 passed**（`tests/unit/` 950 件 + `tests/integration/` 17 件、テストファイル 41 件（unit 39 + integration 2））
   - `uv run python tools/verify_provenance.py` → `OK: vendored files under ... match ...`（exit 0）
   - `uv run python tools/check_docs_consistency.py` → `OK: 15 documents checked, 0 violations`（exit 0）
   - `uv run python tools/owner_check.py` → 結果 ✅ 22 / ❌ 0 / ⏭ 0（exit 0）
@@ -39,7 +39,7 @@
 | 9 | 引用率および評価指標を算出できる | 達成 | `benchmarks/evaluators/citation.py`, `benchmarks/metrics/*.py`, 各指標テスト, E19/E20 実行記録 |
 | 10 | 独自アルゴリズムを追加できる | 達成 | `src/qigeo/optimizers/base.py`, `registry.py`, `src/qigeo/optimizers/qi_geo/`, `tests/unit/test_optimizer_*.py`, `tests/unit/test_qi_geo*.py` |
 | 11 | 評価用クエリのデータリークを防止できる | 達成 | `src/qigeo/optimizers/base.py`, `tests/unit/test_optimizer_interface.py` |
-| 12 | 単体テストが通過している | 達成 | `uv run pytest -q` 965 passed（2026-12-21 時点） |
+| 12 | 単体テストが通過している | 達成 | `uv run pytest -q` 967 passed（2026-12-21 時点） |
 | 13 | 実験条件と結果を保存できる | 達成 | `src/qigeo/manifest.py`, `benchmarks/runner.py`, E19/E20 実行記録 |
 | 14 | README にセットアップと実行方法が記載されている | 達成 | `README.md` §11〜§14 |
 | 15 | 原論文・上流実装との差異が明文化されている | 達成 | `README.md` §14, `docs/upstream-integration.md`, `docs/implementation-plan.md` §3 / T4-4 |
@@ -156,8 +156,8 @@
 ### 2.12 単体テストが通過している
 
 - 判定: **達成**
-- 根拠: `uv run pytest -q` → **965 passed**（2026-12-21、Python 3.12.13）
-  - `tests/unit/`: 948 件（39 ファイル）
+- 根拠: `uv run pytest -q` → **967 passed**（2026-12-21、Python 3.12.13）
+  - `tests/unit/`: 950 件（39 ファイル）
   - `tests/integration/`: 17 件（`tests/integration/test_smoke.py` 5 件、`tests/integration/test_runner.py` 12 件）
 - テストファイル一覧（`tests/unit/`、39 ファイル）:
   - `test_answer_generator.py`, `test_citation_rate.py`, `test_citation.py`, `test_code_fence.py`, `test_cost.py`, `test_derived_metrics.py`, `test_docs_consistency.py`, `test_generic_llm.py`, `test_geobench.py`, `test_live_article.py`, `test_live_pool.py`, `test_live_qi_geo_h1.py`, `test_live_qi_geo_h1_human.py`, `test_live_qi_geo_review.py`, `test_live_queries.py`, `test_live_runner.py`, `test_llm_cache.py`, `test_llm_client.py`, `test_manifest.py`, `test_objective_metrics.py`, `test_optimizer_interface.py`, `test_optimizer_registry.py`, `test_original_geo.py`, `test_owner_check.py`, `test_page_report.py`, `test_provenance.py`, `test_qi_geo_blocks.py`, `test_qi_geo_config.py`, `test_qi_geo_edits.py`, `test_qi_geo_graph_stages.py`, `test_qi_geo_integration.py`, `test_qi_geo_stages.py`, `test_qi_geo.py`, `test_runner_config.py`, `test_smoke.py`, `test_subjective.py`, `test_upstream_metrics.py`, `test_upstream_prompts.py`, `test_web_search_client.py`
@@ -217,7 +217,7 @@
 |---|---|
 | `uv run ruff check .` | All checks passed! |
 | `uv run ruff format --check .` | 108 files already formatted |
-| `uv run pytest -q` | 965 passed（unit 948 + integration 17、テストファイル 41 件） |
+| `uv run pytest -q` | 967 passed（unit 950 + integration 17、テストファイル 41 件） |
 | `uv run python tools/verify_provenance.py` | OK（exit 0） |
 | `uv run python tools/check_docs_consistency.py` | OK: 15 documents checked, 0 violations（exit 0） |
 | `uv run python tools/owner_check.py` | 結果 ✅ 22 / ❌ 0 / ⏭ 0（exit 0） |
