@@ -1,4 +1,4 @@
-"""Stage 02 Coreference Resolution for QI-GEO (issue #8).
+"""Stage 02 Coreference Resolution for QI-GEO (issue #8, #15).
 
 The paper (§IV.B) applies coreference resolution to the whole document so
 pronouns and referring expressions are replaced with their corresponding
@@ -8,6 +8,28 @@ entities before relation extraction. This implementation follows
 is made per chunk. The paper provides no prompt or output schema; the prompt
 and JSON contract here are self-authored (fixed instructions plus block text
 only, never an evaluation query).
+
+Output design (issue #15): the LLM returns only short mention→entity
+directives, never a full copy of the resolved text::
+
+    {"mentions": [{"mention": "She", "entity": "Alice"}]}
+
+The replacements are applied deterministically to the chunk's owned block
+slices (see :func:`apply_mention_resolutions`): longest mention first, in a
+single regex pass (so a replacement never feeds another), and ASCII word
+mentions only at word boundaries. This keeps the response bounded even for a
+text with ``chunk_chars: 8000`` Japanese characters: the prompt asks for at
+most :data:`MAX_COREF_MENTIONS_PER_CHUNK` (8) pairs with mentions up to
+:data:`MAX_COREF_MENTION_CHARS` (24) and entities up to
+:data:`MAX_COREF_ENTITY_CHARS` (48) characters, so the worst-case JSON is
+:func:`estimate_coref_output_chars` = 806 characters — below the default
+``max_tokens_per_call: 1024`` even under a conservative 1 character = 1 token
+bound. Longer entity names are still accepted by the parser; the cap is a
+prompt instruction plus a documented bound, not a hard rejection.
+
+Backward compatibility: responses that still carry ``blocks`` entries with
+``resolved_text`` are accepted (a legacy full-text echo overrides the owned
+slice for that anchor); mentions are recorded in diagnostics in both shapes.
 
 Each chunk owns the suffix after its overlap with the preceding chunk (the
 overlap prefix is passed as read-only context). A block that crosses a chunk
@@ -23,6 +45,8 @@ slices keep their original text.
 
 from __future__ import annotations
 
+import json
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -43,6 +67,14 @@ COREF_SYSTEM_PROMPT = (
     "You resolve coreferences in a document. Return only valid JSON as requested by the user. "
     "Do not add commentary, facts, or entities that are not supported by the document."
 )
+
+# Bounds behind the stage 02 output-token design (issue #15). The prompt asks
+# for at most MAX_COREF_MENTIONS_PER_CHUNK short mention→entity pairs; the
+# worst-case serialized response is checked by estimate_coref_output_chars().
+MAX_COREF_MENTIONS_PER_CHUNK = 8
+MAX_COREF_MENTION_CHARS = 24
+MAX_COREF_ENTITY_CHARS = 48
+_ASCII_WORD_RE = re.compile(r"[A-Za-z0-9_]+")
 
 
 @dataclass(frozen=True)
@@ -116,6 +148,54 @@ class CoreferenceResult:
         }
 
 
+def estimate_coref_output_chars(
+    mention_count: int = MAX_COREF_MENTIONS_PER_CHUNK,
+    *,
+    mention_chars: int = MAX_COREF_MENTION_CHARS,
+    entity_chars: int = MAX_COREF_ENTITY_CHARS,
+) -> int:
+    """Return the worst-case JSON length of a stage 02 mention response.
+
+    The default arguments give 806 characters, which fits the default
+    ``max_tokens_per_call: 1024`` even under the conservative 1 character =
+    1 token assumption used for Japanese text.
+    """
+    payload = {
+        "mentions": [
+            {"mention": "m" * mention_chars, "entity": "e" * entity_chars}
+            for _ in range(max(0, mention_count))
+        ]
+    }
+    return len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+
+
+def apply_mention_resolutions(text: str, mentions: Sequence[tuple[str, str]]) -> str:
+    """Deterministically replace *mentions* with their entities in *text*.
+
+    All pairs are applied in one regex pass ordered longest mention first, so
+    one replacement cannot be rewritten by another. Mentions made only of
+    ASCII word characters match on word boundaries; other mentions match as
+    plain substrings.
+    """
+    if not text or not mentions:
+        return text
+    mapping: dict[str, str] = {}
+    for mention, entity in mentions:
+        if mention and mention not in mapping:
+            mapping[mention] = entity
+    if not mapping:
+        return text
+    ordered = sorted(mapping, key=lambda item: (-len(item), item))
+    alternatives: list[str] = []
+    for mention in ordered:
+        escaped = re.escape(mention)
+        if _ASCII_WORD_RE.fullmatch(mention):
+            escaped = rf"(?<![A-Za-z0-9_]){escaped}(?![A-Za-z0-9_])"
+        alternatives.append(f"(?:{escaped})")
+    pattern = re.compile("|".join(alternatives))
+    return pattern.sub(lambda match: mapping[match.group(0)], text)
+
+
 def build_coref_prompt(
     chunk: Chunk,
     blocks: Sequence[PromptBlock],
@@ -148,10 +228,13 @@ def build_coref_prompt(
     lines.extend(
         [
             "",
+            "Do not return the document text. List only the mention-to-entity replacements:",
             "Return only a JSON object with this shape:",
-            '{"blocks": [{"anchor_id": "b0001", "resolved_text": "..."}],',
-            ' "mentions": [{"mention": "...", "entity": "..."}]}',
-            'Include only blocks whose text changed in "blocks".',
+            '{"mentions": [{"mention": "...", "entity": "..."}]}',
+            f"Return at most {MAX_COREF_MENTIONS_PER_CHUNK} distinct pairs. Keep each mention "
+            f"under {MAX_COREF_MENTION_CHARS} characters and each entity under "
+            f"{MAX_COREF_ENTITY_CHARS} characters. Return an empty list when nothing needs "
+            "resolving.",
         ]
     )
     return "\n".join(lines) + "\n"
@@ -320,7 +403,13 @@ def resolve_coreferences(
                 )
             )
             continue
-        chunk_resolutions[chunk.index] = blocks_payload
+        if blocks_payload:
+            chunk_resolutions[chunk.index] = blocks_payload
+        else:
+            chunk_resolutions[chunk.index] = {
+                block_slice.anchor_id: apply_mention_resolutions(block_slice.text, mentions_payload)
+                for block_slice in slices
+            }
         for mention, entity in mentions_payload:
             key = (mention, entity)
             if key in seen_mentions:
@@ -373,9 +462,14 @@ def resolve_coreferences(
 
 __all__ = [
     "COREF_SYSTEM_PROMPT",
+    "MAX_COREF_ENTITY_CHARS",
+    "MAX_COREF_MENTION_CHARS",
+    "MAX_COREF_MENTIONS_PER_CHUNK",
     "CoreferenceResult",
     "MentionResolution",
     "ResolvedBlock",
+    "apply_mention_resolutions",
     "build_coref_prompt",
+    "estimate_coref_output_chars",
     "resolve_coreferences",
 ]

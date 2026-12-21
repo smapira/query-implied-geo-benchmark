@@ -37,6 +37,7 @@ from qigeo.optimizers.qi_geo import (
     Relation,
     RelationExtractionResult,
     diagnostics_path,
+    edit_max_tokens,
     extract_blocks,
     perform_anchored_edits,
     rank_gaps,
@@ -658,6 +659,39 @@ def test_stage08_discards_bad_outputs_and_keeps_original(
     assert result.attempts[0].reason == expected_reason
     assert result.attempts[0].applied is False
     assert tuple(block.text for block in blocks) == DEFAULT_TEXTS
+
+
+def test_edit_max_tokens_scales_with_block_length_and_floor_at_base_cap() -> None:
+    """08 の出力上限はブロック長に応じて伸び、基準上限を下回らない。"""
+    config = QiGeoConfig(max_tokens_per_call=1024)
+
+    assert edit_max_tokens(0, config) == 1024
+    assert edit_max_tokens(48, config) == 1024
+    assert edit_max_tokens(768, config) == 1024
+    assert edit_max_tokens(1000, config) == 1256
+    assert edit_max_tokens(5000, config) == 5256
+
+
+def test_stage08_uses_scaled_max_tokens_for_long_anchor_block() -> None:
+    """長いアンカーブロックへの編集呼び出しはブロック長に応じた max_tokens を渡す。"""
+    long_text = "Alpha keeps the synthetic sample dry on the shelf. " * 20
+    blocks = _manual_blocks((long_text,))
+    replacement = long_text + " It stays cool."
+    llm = _ScriptedLLMClient([_edit_response("b0001", replacement), _claim_response()])
+    config = QiGeoConfig(max_tokens_per_call=1024)
+
+    result = perform_anchored_edits(
+        (_ranked_gap(anchor_id="b0001"),),
+        blocks,
+        llm=llm,
+        config=config,
+        context=_context(),
+    )
+
+    expected = max(1024, len(long_text) + 256)
+    assert llm.calls[0]["max_tokens"] == expected
+    assert llm.calls[1]["max_tokens"] == 1024
+    assert result.has_edits is True
 
 
 def test_stage08_zero_valid_edits_returns_empty_result() -> None:

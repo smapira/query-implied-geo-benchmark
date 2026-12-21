@@ -16,9 +16,15 @@ import pytest
 from qigeo.llm import LLMResponse, Usage
 from qigeo.optimizers import Document, OptimizationContext, QiGeoConfig, get_optimizer
 from qigeo.optimizers.qi_geo import (
+    MAX_COREF_MENTIONS_PER_CHUNK,
+    Block,
+    BlockKind,
     CoreferenceResult,
     ResolvedBlock,
+    apply_mention_resolutions,
     chunk_text,
+    estimate_coref_output_chars,
+    estimate_token_count,
     extract_blocks,
     extract_relations,
     resolve_coreferences,
@@ -300,18 +306,20 @@ def test_coreference_multi_chunk_failure_continues_with_next_chunk() -> None:
 def test_coreference_long_single_block_prompt_is_bounded_by_chunk_chars() -> None:
     """長い単一ブロックでもチャンクごとのプロンプトは chunk_chars 程度に収まる。"""
     text = "Synthetic sentence about Alice and Bob. " * 120
-    extraction = extract_blocks(text)
-    assert extraction.extraction_fallback is False
-    assert len(extraction.blocks) == 1
+    long_block = Block(
+        anchor_id="b0001",
+        start=0,
+        end=len(text),
+        kind=BlockKind.PARAGRAPH,
+        text=text,
+    )
     config = QiGeoConfig(chunk_chars=300, chunk_overlap_chars=30)
     chunks = chunk_text(text, chunk_chars=300, chunk_overlap_chars=30)
     assert len(chunks) >= 2
     payload = json.dumps({"mentions": [{"mention": "Alice", "entity": "Alice"}]})
     llm = _ScriptedLLMClient([payload] * len(chunks))
 
-    result = resolve_coreferences(
-        extraction.blocks, llm=llm, config=config, context=_make_context()
-    )
+    result = resolve_coreferences((long_block,), llm=llm, config=config, context=_make_context())
 
     assert len(llm.calls) == len(chunks)
     for call in llm.calls:
@@ -319,6 +327,75 @@ def test_coreference_long_single_block_prompt_is_bounded_by_chunk_chars() -> Non
         assert len(call["prompt"]) < config.chunk_chars + 1500
     assert all(record.status == "ok" for record in result.chunk_records)
     assert result.resolved_blocks[0].resolved_text == text
+
+
+def test_coreference_mentions_only_response_is_applied_deterministically() -> None:
+    """02 新形式: mentions のみの短い応答を決定論的に適用し、長文エコーを要求しない。"""
+    blocks = _extracted_blocks()
+    payload = json.dumps(
+        {
+            "mentions": [
+                {"mention": "She", "entity": "Alice"},
+                {"mention": "it", "entity": "the sample"},
+            ]
+        }
+    )
+    llm = _ScriptedLLMClient([payload])
+
+    result = resolve_coreferences(blocks, llm=llm, config=QiGeoConfig(), context=_make_context())
+
+    prompt = llm.calls[0]["prompt"]
+    assert "resolved_text" not in prompt
+    assert '{"mentions": [{"mention": "...", "entity": "..."}]}' in prompt
+    assert "Do not return the document text" in prompt
+    assert f"Return at most {MAX_COREF_MENTIONS_PER_CHUNK} distinct pairs" in prompt
+    assert result.chunk_records[0].status == "ok"
+    resolved = result.resolved_blocks[1].resolved_text
+    assert "Alice labelled the sample carefully." in resolved
+    assert "She" not in resolved
+    assert len(result.mentions) == 2
+
+
+def test_apply_mention_resolutions_respects_word_boundaries_and_no_cascade() -> None:
+    """mention 置換は ASCII 語境界を守り、置換結果が別の mention に化けない。"""
+    text = "With it, She said she is here. Alice likes Alice."
+
+    resolved = apply_mention_resolutions(
+        text,
+        [("it", "ITEM"), ("She", "Alice"), ("Alice", "Person"), ("here", "place")],
+    )
+
+    assert resolved == "With ITEM, Alice said she is place. Person likes Person."
+    assert apply_mention_resolutions("", [("a", "b")]) == ""
+    assert apply_mention_resolutions("abc", []) == "abc"
+
+
+def test_coreference_output_token_bound_fits_1024_for_8000_char_japanese_text() -> None:
+    """日本語 8,000 文字チャンクでも新形式の出力上限は max_tokens_per_call 1024 以下。"""
+    japanese = ("これは合成の説明文です。短い文も含みます。" * 400)[:8000]
+    extraction = extract_blocks(japanese)
+    llm = _ScriptedLLMClient([json.dumps({"mentions": []})] * 4)
+    config = QiGeoConfig(chunk_chars=8000, chunk_overlap_chars=500, max_tokens_per_call=1024)
+
+    chunks = chunk_text(
+        japanese,
+        chunk_chars=config.chunk_chars,
+        chunk_overlap_chars=config.chunk_overlap_chars,
+    )
+    assert chunks and len(chunks[0].text) == 8000
+    resolve_coreferences(extraction.blocks, llm=llm, config=config, context=_make_context())
+
+    worst_case = {
+        "mentions": [
+            {"mention": "あ" * 24, "entity": "い" * 48} for _ in range(MAX_COREF_MENTIONS_PER_CHUNK)
+        ]
+    }
+    serialized = json.dumps(worst_case, ensure_ascii=False, separators=(",", ":"))
+    assert len(serialized) == estimate_coref_output_chars()
+    assert estimate_coref_output_chars() == 806
+    assert estimate_token_count(serialized) <= config.max_tokens_per_call
+    assert len(llm.calls[0]["prompt"]) > 8000
+    assert llm.calls[0]["max_tokens"] == 1024
 
 
 def test_coreference_ignores_unknown_anchor_and_empty_resolution() -> None:

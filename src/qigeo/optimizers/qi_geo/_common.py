@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -72,6 +73,20 @@ def anchor_from_entry(entry: dict[str, Any]) -> str | None:
 def normalize_term(value: str) -> str:
     """Normalize a term for exact coverage and deduplication checks."""
     return " ".join(value.casefold().split())
+
+
+def estimate_token_count(text: str) -> int:
+    """Return a conservative token estimate for *text*.
+
+    Non-ASCII characters (e.g. Japanese) are counted as one token each and
+    ASCII characters as one token per three characters (rounded up). This is
+    intentionally pessimistic for JSON output checks: if
+    ``estimate_token_count(response) <= max_tokens_per_call`` the response fits
+    under the documented output limit with margin.
+    """
+    non_ascii = sum(1 for char in text if ord(char) > 127)
+    ascii_chars = len(text) - non_ascii
+    return non_ascii + math.ceil(ascii_chars / 3)
 
 
 def prompt_blocks_for_slices(
@@ -237,6 +252,7 @@ __all__ = [
     "StageCallRecord",
     "anchor_from_entry",
     "call_llm_once",
+    "estimate_token_count",
     "normalize_term",
     "parse_json_response",
     "prompt_blocks_for_slices",

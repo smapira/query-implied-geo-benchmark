@@ -1,4 +1,4 @@
-"""Stage 06 Information Gap Detection for QI-GEO (issue #9).
+"""Stage 06 Information Gap Detection for QI-GEO (issue #9, #15).
 
 The paper (§IV.C-D) treats expansion concepts absent from the coverage map as
 candidate informational gaps and later ranks them by convergence and source
@@ -13,7 +13,10 @@ texts for the current chunk plus document-level entity, relation, expansion
 term, and covered-concept context; it contains only document-derived content
 and fixed instructions, never an evaluation query. Each gap must cite an
 anchor of a block supplied in the current call; entries with missing/unknown
-anchors or incomplete fields are dropped.
+anchors or incomplete fields are dropped. To keep the response inside
+``max_tokens_per_call`` (1024), the prompt asks for at most ``max_gaps`` gaps
+per call and one short sentence each for explanation and rationale (issue
+#15); the JSON schema itself is unchanged.
 
 Deterministic coverage filtering: any candidate whose normalized concept
 :func:`normalize_term` matches a key from
@@ -115,6 +118,7 @@ def build_gap_prompt(
     expansion_terms: Sequence[ExpansionTerm],
     covered_labels: Sequence[str],
     context_text: str = "",
+    max_gaps: int | None = None,
 ) -> str:
     """Return the stage 06 prompt for *chunk* and its anchored block slices."""
     lines = [
@@ -124,11 +128,18 @@ def build_gap_prompt(
         "Each gap must include a concept, an explanation, a rationale, a confidence between "
         "0 and 1, and the anchor_id of a block in this chunk.",
         "Do not propose concepts that are already covered in the document.",
-        "",
-        f"Chunk {chunk.index + 1} of {total_chunks} "
-        f"(characters {chunk.start}-{chunk.end}; overlap {chunk.overlap_chars}).",
-        "",
+        "Keep each explanation and rationale to one short sentence.",
     ]
+    if max_gaps is not None:
+        lines.append(f"Return at most {max_gaps} gaps.")
+    lines.extend(
+        [
+            "",
+            f"Chunk {chunk.index + 1} of {total_chunks} "
+            f"(characters {chunk.start}-{chunk.end}; overlap {chunk.overlap_chars}).",
+            "",
+        ]
+    )
     if context_text:
         lines.extend(
             [
@@ -293,6 +304,7 @@ def detect_information_gaps(
             expansion_terms=expansion.terms,
             covered_labels=covered_labels,
             context_text=chunk.text[: chunk.overlap_chars],
+            max_gaps=config.max_gaps,
         )
         raw_text, call_error = call_llm_once(
             llm,

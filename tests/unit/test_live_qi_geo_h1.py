@@ -20,6 +20,7 @@ from benchmarks.live import qi_geo_h1 as h1_module
 from benchmarks.live.article import Article
 from benchmarks.live.qi_geo_h1 import (
     CONDITION_HEADINGS,
+    CONDITION_HEADINGS_SAME_COUNT,
     CONDITION_QI_GEO,
     COVERAGE_SYSTEM_PROMPT,
     VALIDITY_SYSTEM_PROMPT,
@@ -31,6 +32,7 @@ from benchmarks.live.qi_geo_h1 import (
     build_validity_prompt,
     char_bigrams,
     heading_candidates,
+    heading_candidates_same_count,
     load_config,
     main,
     parse_config,
@@ -388,6 +390,18 @@ def test_heading_candidates_dedupes_and_preserves_kinds() -> None:
     assert candidates[2].candidate_id == "faq-1"
 
 
+def test_heading_candidates_same_count_returns_document_order_prefix() -> None:
+    """同数ベースラインは文書順の先頭 count 件で、0 件や超過も決定的に扱う。"""
+    candidates = heading_candidates(_article())
+
+    subset = heading_candidates_same_count(candidates, 2)
+
+    assert [candidate.text for candidate in subset] == ["Synthetic heading", "Other heading"]
+    assert heading_candidates_same_count(candidates, 0) == ()
+    assert heading_candidates_same_count(candidates, -1) == ()
+    assert heading_candidates_same_count(candidates, 10) == candidates
+
+
 def test_selected_gap_candidates_extracts_selected_only_with_expansion() -> None:
     """段階 07 診断から selected のギャップだけを展開概念付きで取り出す。"""
     diagnostics = {
@@ -520,6 +534,10 @@ def test_build_summary_decision_thresholds_and_errors() -> None:
         _coverage_record("q2", "gsc", CONDITION_HEADINGS, True),
         _coverage_record("q3", "article", CONDITION_HEADINGS, False),
         _coverage_record("q4", "article", CONDITION_HEADINGS, False),
+        _coverage_record("q1", "gsc", CONDITION_HEADINGS_SAME_COUNT, False),
+        _coverage_record("q2", "gsc", CONDITION_HEADINGS_SAME_COUNT, True),
+        _coverage_record("q3", "article", CONDITION_HEADINGS_SAME_COUNT, False),
+        _coverage_record("q4", "article", CONDITION_HEADINGS_SAME_COUNT, False),
         {"type": "validity", "grounded": True},
         {"type": "validity", "grounded": False},
         {"type": "validity", "grounded": True},
@@ -532,7 +550,9 @@ def test_build_summary_decision_thresholds_and_errors() -> None:
     assert summary["coverage"][CONDITION_QI_GEO]["judge_errors"] == 1
     assert summary["coverage"][CONDITION_QI_GEO]["rate"] == pytest.approx(0.5)
     assert summary["coverage"][CONDITION_HEADINGS]["rate"] == pytest.approx(0.25)
+    assert summary["coverage"][CONDITION_HEADINGS_SAME_COUNT]["rate"] == pytest.approx(0.25)
     assert summary["coverage_diff_pt"] == pytest.approx(25.0)
+    assert summary["coverage_same_count_diff_pt"] == pytest.approx(25.0)
     assert summary["coverage_by_source"][CONDITION_QI_GEO]["gsc"]["covered"] == 2
     assert summary["validity"]["grounded"] == 2
     assert summary["validity"]["total"] == 4
@@ -545,6 +565,42 @@ def test_build_summary_decision_thresholds_and_errors() -> None:
     assert summary["supported"] is False
     assert summary["verdict"] == "not_supported"
     assert summary["manual_judgment"]["status"] == "pending"
+
+
+def test_build_summary_same_count_baseline_is_reported_separately() -> None:
+    """同数ベースラインとの差は別フィールドで報告し、事前登録の判定を変えない。"""
+    specs = [
+        h1_module.QuerySpec(query="q1", source="gsc", note="n"),
+        h1_module.QuerySpec(query="q2", source="gsc", note="n"),
+        h1_module.QuerySpec(query="q3", source="gsc", note="n"),
+    ]
+    records = [
+        _coverage_record("q1", "gsc", CONDITION_QI_GEO, True),
+        _coverage_record("q2", "gsc", CONDITION_QI_GEO, True),
+        _coverage_record("q3", "gsc", CONDITION_QI_GEO, False),
+        _coverage_record("q1", "gsc", CONDITION_HEADINGS, True),
+        _coverage_record("q2", "gsc", CONDITION_HEADINGS, True),
+        _coverage_record("q3", "gsc", CONDITION_HEADINGS, True),
+        _coverage_record("q1", "gsc", CONDITION_HEADINGS_SAME_COUNT, False),
+        _coverage_record("q2", "gsc", CONDITION_HEADINGS_SAME_COUNT, False),
+        _coverage_record("q3", "gsc", CONDITION_HEADINGS_SAME_COUNT, True),
+        {"type": "validity", "grounded": True},
+        {"type": "validity", "grounded": True},
+        {"type": "validity", "grounded": True},
+    ]
+
+    summary = build_summary(records, specs=specs, gap_count=3, expansion_term_count=0)
+
+    assert summary["coverage"][CONDITION_QI_GEO]["rate"] == pytest.approx(2 / 3)
+    assert summary["coverage"][CONDITION_HEADINGS]["rate"] == pytest.approx(1.0)
+    assert summary["coverage"][CONDITION_HEADINGS_SAME_COUNT]["rate"] == pytest.approx(1 / 3)
+    assert summary["coverage_diff_pt"] == pytest.approx(-100 / 3)
+    assert summary["coverage_same_count_diff_pt"] == pytest.approx(100 / 3)
+    # 事前登録の判定は全見出し比較（-33.3pt）のまま不支持。
+    assert summary["criteria"]["improvement_ge_20pt"] is False
+    assert summary["supported"] is False
+    assert set(summary["coverage_by_source"]) == set(h1_module.CONDITIONS)
+    assert set(summary["jaccard"]) == set(h1_module.CONDITIONS)
 
 
 # --- end-to-end H1 run -----------------------------------------------------
@@ -588,6 +644,13 @@ def test_run_h1_end_to_end_optimizes_once_and_evaluates(tmp_path: Path) -> None:
     assert manifest["optimizer"]["edits"]["discard_reason_counts"] == {"anchor_already_edited": 1}
     assert manifest["candidates"]["qi_geo"][0]["concept"] == "Alpha topic usage"
     assert len(manifest["candidates"]["baseline"]) == 3
+    assert len(manifest["candidates"]["baseline_same_count"]) == len(
+        manifest["candidates"]["qi_geo"]
+    )
+    assert [entry["text"] for entry in manifest["candidates"]["baseline_same_count"]] == [
+        "Synthetic heading",
+        "Other heading",
+    ]
     assert manifest["budget"]["enforced"] is True
     assert manifest["budget"]["projected_cost_usd"] > 0.0
     assert manifest["budget"]["projected_cost_usd"] < manifest["budget"]["budget_usd"]
@@ -602,7 +665,10 @@ def test_run_h1_end_to_end_optimizes_once_and_evaluates(tmp_path: Path) -> None:
     assert h1["coverage"][CONDITION_QI_GEO]["covered"] == 2
     assert h1["coverage"][CONDITION_QI_GEO]["total"] == 3
     assert h1["coverage"][CONDITION_HEADINGS]["covered"] == 0
+    assert h1["coverage"][CONDITION_HEADINGS_SAME_COUNT]["covered"] == 0
+    assert h1["coverage"][CONDITION_HEADINGS_SAME_COUNT]["total"] == 3
     assert h1["coverage_diff_pt"] == pytest.approx(200.0 / 3.0)
+    assert h1["coverage_same_count_diff_pt"] == pytest.approx(200.0 / 3.0)
     assert h1["coverage_by_source"][CONDITION_QI_GEO]["gsc"] == {
         "total": 2,
         "covered": 2,
@@ -623,7 +689,7 @@ def test_run_h1_end_to_end_optimizes_once_and_evaluates(tmp_path: Path) -> None:
     types = [record["type"] for record in records]
     assert types[0] == "target_article"
     assert types[1] == "optimizer"
-    assert types.count("coverage") == 6
+    assert types.count("coverage") == 9
     assert types.count("validity") == 2
     assert types[-1] == "summary"
     report = outcome.report_path.read_text(encoding="utf-8")
@@ -631,6 +697,8 @@ def test_run_h1_end_to_end_optimizes_once_and_evaluates(tmp_path: Path) -> None:
     assert "支持 (supported)" in report
     assert "人手判定: pending" in report
     assert "| ギャップ妥当性 | 2/2 (100.0%) | ok |" in report
+    assert "同数ベースライン" in report
+    assert "`headings_same_count`" in report
 
 
 def test_run_h1_never_passes_evaluation_queries_to_optimizer(tmp_path: Path) -> None:
@@ -657,7 +725,7 @@ def test_run_h1_never_passes_evaluation_queries_to_optimizer(tmp_path: Path) -> 
     )
     assert first_judge_index > last_optimizer_index
     coverage_calls = [call for call in judge_calls if call["system"] == COVERAGE_SYSTEM_PROMPT]
-    assert len(coverage_calls) == 6
+    assert len(coverage_calls) == 9
     for call in coverage_calls:
         assert "gsc" not in call["prompt"]
         assert "qi_geo" not in call["prompt"]

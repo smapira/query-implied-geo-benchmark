@@ -160,6 +160,96 @@ def test_invalid_partition_falls_back_to_single_block(monkeypatch: pytest.Monkey
     assert extraction.blocks[0].text == text
 
 
+def test_long_single_line_paragraph_splits_at_sentence_boundaries() -> None:
+    """単一行の長文段落は文境界で最大 MAX_BLOCK_CHARS 以下のブロックに分割される。"""
+    sentence = "これは合成の日本語文です。短い文も含みます。"
+    text = sentence * 200
+    assert len(text) > blocks_module.MAX_BLOCK_CHARS * 3
+
+    extraction = extract_blocks(text)
+
+    assert extraction.extraction_fallback is False
+    assert len(extraction.blocks) > 1
+    assert all(block.kind == BlockKind.PARAGRAPH for block in extraction.blocks)
+    assert all(len(block.text) <= blocks_module.MAX_BLOCK_CHARS for block in extraction.blocks)
+    assert [block.anchor_id for block in extraction.blocks] == [
+        f"b{index + 1:04d}" for index in range(len(extraction.blocks))
+    ]
+    for block in extraction.blocks[:-1]:
+        assert block.text.endswith("。")
+    _assert_exact_partition(text, extraction.blocks)
+
+
+def test_english_sentence_period_splits_only_when_followed_by_space() -> None:
+    """英語のピリオドは空白/末尾のときだけ文境界になり、小数や URL を割らない。"""
+    sentence = "The sample is 3.6 percent and see example.com for details. "
+    text = sentence * 40
+
+    extraction = extract_blocks(text)
+
+    assert extraction.extraction_fallback is False
+    assert len(extraction.blocks) > 1
+    assert all(len(block.text) <= blocks_module.MAX_BLOCK_CHARS for block in extraction.blocks)
+    for block in extraction.blocks:
+        assert "3.6" in block.text
+        assert "example.com" in block.text
+    _assert_exact_partition(text, extraction.blocks)
+
+
+def test_overlong_sentence_is_hard_split_at_max_block_chars() -> None:
+    """文境界のない長文は MAX_BLOCK_CHARS で強制分割され、完全分割を維持する。"""
+    text = "あ" * (blocks_module.MAX_BLOCK_CHARS * 2 + 37)
+
+    extraction = extract_blocks(text)
+
+    assert extraction.extraction_fallback is False
+    assert len(extraction.blocks) == 3
+    assert all(len(block.text) <= blocks_module.MAX_BLOCK_CHARS for block in extraction.blocks)
+    assert [len(block.text) for block in extraction.blocks] == [
+        blocks_module.MAX_BLOCK_CHARS,
+        blocks_module.MAX_BLOCK_CHARS,
+        37,
+    ]
+    _assert_exact_partition(text, extraction.blocks)
+
+
+def test_structural_blocks_longer_than_limit_are_not_split() -> None:
+    """見出し・リスト・表などの構造ブロックは長くても従来どおり分割しない。"""
+    long_item = "- " + "あ" * (blocks_module.MAX_BLOCK_CHARS + 50) + "\n"
+    long_table = (
+        "| Col A | Col B |\n| --- | --- |\n| "
+        + "x" * (blocks_module.MAX_BLOCK_CHARS + 50)
+        + " | B1 |\n"
+    )
+    text = long_item + "\n" + long_table
+
+    extraction = extract_blocks(text)
+
+    assert extraction.extraction_fallback is False
+    assert [block.kind for block in extraction.blocks] == [BlockKind.LIST, BlockKind.TABLE]
+    assert all(len(block.text) > blocks_module.MAX_BLOCK_CHARS for block in extraction.blocks)
+    _assert_exact_partition(text, extraction.blocks)
+
+
+def test_fallback_keeps_single_other_block_without_splitting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """extraction_fallback の意味は不変で、フォールバック時は分割もされない。"""
+    text = "これは長い合成文です。" * 200
+
+    def _boom(_: str) -> list[Any]:
+        raise RuntimeError("synthetic parser failure")
+
+    monkeypatch.setattr(blocks_module, "_parse_blocks", _boom)
+
+    extraction = extract_blocks(text)
+
+    assert extraction.extraction_fallback is True
+    assert len(extraction.blocks) == 1
+    assert extraction.blocks[0].kind == BlockKind.OTHER
+    assert extraction.blocks[0].text == text
+
+
 def test_chunk_text_splits_long_document_with_overlap_and_offsets() -> None:
     """長文は複数チャンクに分割され、重複とオフセットが記録される。"""
     text = "A" * 20181

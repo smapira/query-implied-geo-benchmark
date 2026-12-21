@@ -1,4 +1,4 @@
-"""Stage 05 Graph Expansion and coverage mapping for QI-GEO (issue #9).
+"""Stage 05 Graph Expansion and coverage mapping for QI-GEO (issue #9, #15).
 
 The paper (§IV.C) retrieves one-hop neighbors for each linked entity, filters
 relations that primarily encode metadata or navigational information, and
@@ -9,6 +9,15 @@ missing from that map become candidate gaps. The paper gives no prompt or
 schema, so this implementation makes one document-level LLM call (protocol
 §9.2) with a self-authored prompt and JSON contract built only from stage 04
 output.
+
+Output design (issue #15): the LLM returns compact term arrays with a short
+rationale instead of a long prose explanation, keeping the response within
+``max_tokens_per_call: 1024`` for the default ``max_expansion_terms: 20``::
+
+    {"terms": [["concept", "source_node", "relation_type", "short rationale", "b0001"]]}
+
+Legacy object entries with ``concept``/``rationale`` keys are still accepted
+by the parser for backward compatibility.
 
 Deterministic enforcement of §IV.C mirrors the prompt instructions:
 
@@ -233,10 +242,9 @@ def build_expansion_prompt(
     lines.extend(
         [
             "",
-            "Return only a JSON object with this shape:",
-            '{"terms": [{"concept": "...", "source_node": "...",',
-            '            "relation_type": "...", "rationale": "...",',
-            '            "anchor_id": "b0001"}]}',
+            "Return only a JSON object with this compact shape:",
+            '{"terms": [["concept", "source_node", "relation_type", "short rationale", "b0001"]]}',
+            "Keep each rationale to one short sentence (under 40 characters).",
         ]
     )
     return "\n".join(lines) + "\n"
@@ -246,6 +254,26 @@ def _optional_text(value: Any) -> str | None:
     if isinstance(value, str) and value.strip():
         return value.strip()
     return None
+
+
+def _parse_expansion_term_array(
+    entry: Sequence[Any],
+) -> tuple[str, str | None, str | None, str, str | None] | None:
+    if len(entry) < 4:
+        return None
+    concept = entry[0]
+    rationale = entry[3]
+    if not (
+        isinstance(concept, str)
+        and concept.strip()
+        and isinstance(rationale, str)
+        and rationale.strip()
+    ):
+        return None
+    source_node = _optional_text(entry[1])
+    relation_type = normalize_relation_type(entry[2])
+    anchor_id = _optional_text(entry[4]) if len(entry) > 4 else None
+    return concept.strip(), source_node, relation_type, rationale.strip(), anchor_id
 
 
 def _parse_expansion_payload(
@@ -262,6 +290,11 @@ def _parse_expansion_payload(
         return None, "invalid_payload", "'terms' must be an array"
     terms: list[tuple[str, str | None, str | None, str, str | None]] = []
     for entry in raw_terms:
+        if isinstance(entry, (list, tuple)):
+            parsed_array = _parse_expansion_term_array(entry)
+            if parsed_array is not None:
+                terms.append(parsed_array)
+            continue
         if not isinstance(entry, dict):
             continue
         concept = entry.get("concept", entry.get("name", entry.get("term")))

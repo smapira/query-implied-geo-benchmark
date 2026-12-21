@@ -1,10 +1,21 @@
-"""Stage 04 Knowledge Graph Mapping for QI-GEO (issue #9).
+"""Stage 04 Knowledge Graph Mapping for QI-GEO (issue #9, #15).
 
 The paper (§IV.B) links extracted entities and relations to identifiers in a
 knowledge graph so downstream one-hop expansion operates in a shared semantic
 space, but it names no KG, vocabulary schema, prompt, or output format. This
 stage makes one LLM call per document over the aggregated stage 03 entity and
 relation lists, following ``docs/live-validation-protocol.md`` §9.2.
+
+Output design (issue #15): input items are labelled ``E1..En`` / ``R1..Rm``
+and the LLM returns compact index tuples instead of echoing every name::
+
+    {"nodes": [["E1", "kg_id or null", "kg_type or null"]],
+     "relations": [["R1", "kg_predicate or null", "relation_type"]]}
+
+Only mapped items need to be listed (omitted items stay local), so the
+response stays well below ``max_tokens_per_call: 1024`` for a ~20,000-character
+document. Legacy object entries with ``name``/``subject`` keys are still
+accepted by the parser for backward compatibility.
 
 Vocabulary file (self-authored format, JSON or YAML; YAML is parsed with
 ``yaml.safe_load`` so JSON is accepted too)::
@@ -360,31 +371,31 @@ def build_kg_mapping_prompt(
             "No local vocabulary is provided; assign concise KG node ids and types from general "
             "knowledge. Return null for kg_id or kg_predicate when no mapping is appropriate."
         )
-    lines.extend(["", "Entities:"])
+    lines.extend(["", "Entities (reference each by its id E#):"])
     if not entities:
         lines.append("- (none)")
-    for entity in entities:
+    for index, entity in enumerate(entities, start=1):
         lines.append(
-            f"- name={entity.name} | local_type={entity.entity_type or '-'} | "
+            f"- E{index} | name={entity.name} | local_type={entity.entity_type or '-'} | "
             f"anchor_id={entity.anchor_id}"
         )
-    lines.extend(["", "Relations:"])
+    lines.extend(["", "Relations (reference each by its id R#):"])
     if not relations:
         lines.append("- (none)")
-    for relation in relations:
+    for index, relation in enumerate(relations, start=1):
         lines.append(
-            f"- subject={relation.subject} | predicate={relation.predicate} | "
+            f"- R{index} | subject={relation.subject} | predicate={relation.predicate} | "
             f"object={relation.object} | anchor_id={relation.anchor_id}"
         )
     allowed = ", ".join(RELATION_TYPES)
     lines.extend(
         [
             "",
-            "Return only a JSON object with this shape:",
-            '{"nodes": [{"name": "...", "kg_id": "... or null", "kg_type": "... or null"}],',
-            ' "relations": [{"subject": "...", "predicate": "...", "object": "...",',
-            '                "kg_predicate": "... or null", '
-            f'"relation_type": "one of {allowed}"}}]}}',
+            "List only items that map to a KG id or facet; omit unmapped items (they stay local).",
+            "Return only a JSON object with this compact shape:",
+            '{"nodes": [["E1", "kg_id or null", "kg_type or null"]],',
+            ' "relations": [["R1", "kg_predicate or null", "relation_type or null"]]}',
+            f"relation_type must be one of {allowed} or null. Keep ids and types short.",
         ]
     )
     return "\n".join(lines) + "\n"
@@ -427,8 +438,62 @@ def _parse_relation_entry(
     return subject.strip(), predicate.strip(), obj.strip(), kg_predicate, relation_type
 
 
+def _parse_node_array(
+    entry: Sequence[Any], node_index: Mapping[str, str]
+) -> tuple[str, str | None, str | None] | None:
+    if len(entry) < 2:
+        return None
+    raw_id = entry[0]
+    if not isinstance(raw_id, str) or not raw_id.strip():
+        return None
+    raw_id = raw_id.strip()
+    name = node_index.get(raw_id.upper(), node_index.get(raw_id, raw_id))
+    kg_id = _optional_text(entry[1])
+    kg_type = _optional_text(entry[2]) if len(entry) > 2 else None
+    if kg_id is None and kg_type is None:
+        return None
+    return name, kg_id, kg_type
+
+
+def _parse_relation_array(
+    entry: Sequence[Any], relation_index: Mapping[str, tuple[str, str, str]]
+) -> tuple[str, str, str, str | None, str | None] | None:
+    if len(entry) == 3:
+        raw_id = entry[0]
+        if not isinstance(raw_id, str) or not raw_id.strip():
+            return None
+        raw_id = raw_id.strip()
+        triple = relation_index.get(raw_id.upper(), relation_index.get(raw_id))
+        if triple is None:
+            return None
+        kg_predicate = _optional_text(entry[1])
+        relation_type = normalize_relation_type(entry[2])
+    elif len(entry) == 5:
+        subject, predicate, obj = entry[0], entry[1], entry[2]
+        if not (
+            isinstance(subject, str)
+            and subject.strip()
+            and isinstance(predicate, str)
+            and predicate.strip()
+            and isinstance(obj, str)
+            and obj.strip()
+        ):
+            return None
+        triple = (subject.strip(), predicate.strip(), obj.strip())
+        kg_predicate = _optional_text(entry[3])
+        relation_type = normalize_relation_type(entry[4])
+    else:
+        return None
+    if kg_predicate is None and relation_type is None:
+        return None
+    return triple[0], triple[1], triple[2], kg_predicate, relation_type
+
+
 def _parse_mapping_payload(
     payload: Any,
+    *,
+    node_index: Mapping[str, str] | None = None,
+    relation_index: Mapping[str, tuple[str, str, str]] | None = None,
 ) -> tuple[
     tuple[
         list[tuple[str, str | None, str | None]],
@@ -438,6 +503,8 @@ def _parse_mapping_payload(
     str | None,
     str | None,
 ]:
+    node_map = node_index or {}
+    relation_map = relation_index or {}
     if not isinstance(payload, dict):
         return None, "invalid_payload", "KG mapping response must be a JSON object"
     raw_nodes = payload.get("nodes", [])
@@ -450,16 +517,22 @@ def _parse_mapping_payload(
         return None, "invalid_payload", "'nodes' and 'relations' must be arrays"
     nodes: list[tuple[str, str | None, str | None]] = []
     for entry in raw_nodes:
-        if not isinstance(entry, dict):
+        if isinstance(entry, dict):
+            parsed_node = _parse_node_entry(entry)
+        elif isinstance(entry, (list, tuple)):
+            parsed_node = _parse_node_array(entry, node_map)
+        else:
             continue
-        parsed_node = _parse_node_entry(entry)
         if parsed_node is not None:
             nodes.append(parsed_node)
     parsed_relations: list[tuple[str, str, str, str | None, str | None]] = []
     for entry in raw_relations:
-        if not isinstance(entry, dict):
+        if isinstance(entry, dict):
+            parsed_relation = _parse_relation_entry(entry)
+        elif isinstance(entry, (list, tuple)):
+            parsed_relation = _parse_relation_array(entry, relation_map)
+        else:
             continue
-        parsed_relation = _parse_relation_entry(entry)
         if parsed_relation is not None:
             parsed_relations.append(parsed_relation)
     if not nodes and not parsed_relations:
@@ -547,6 +620,11 @@ def map_knowledge_graph(
             )
 
     prompt = build_kg_mapping_prompt(unique_entities, unique_relations, vocabulary=vocabulary)
+    node_index = {f"E{index + 1}": entity.name for index, entity in enumerate(unique_entities)}
+    relation_index = {
+        f"R{index + 1}": (relation.subject, relation.predicate, relation.object)
+        for index, relation in enumerate(unique_relations)
+    }
     raw_text, call_error = call_llm_once(
         llm,
         prompt=prompt,
@@ -575,7 +653,9 @@ def map_knowledge_graph(
             call_records=(record,),
         )
 
-    parsed, payload_error, payload_detail = _parse_mapping_payload(payload)
+    parsed, payload_error, payload_detail = _parse_mapping_payload(
+        payload, node_index=node_index, relation_index=relation_index
+    )
     if payload_error is not None or parsed is None:
         record = StageCallRecord(
             unit_index=0,

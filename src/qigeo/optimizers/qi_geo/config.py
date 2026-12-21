@@ -1,4 +1,4 @@
-"""Configuration for the QI-GEO optimizer (issue #8).
+"""Configuration for the QI-GEO optimizer (issue #8, #15).
 
 The default keys mirror the ``qi_geo:`` section proposed in
 ``docs/live-validation-protocol.md`` §9.3. Validation follows the existing
@@ -7,6 +7,28 @@ runner configuration style: unknown keys and invalid value types raise
 is a separate optimizer argument (not part of this model) because diagnostics
 are written by :class:`~qigeo.optimizers.qi_geo.optimizer.QiGeoOptimizer` when
 configured and never by configuration parsing.
+
+``max_tokens_per_call`` (default 1024) is the output-token cap passed to each
+single LLM call. Per stage:
+
+* 02 coreference: mention→entity directives only (no full-text echo), capped
+  by ``MAX_COREF_MENTIONS_PER_CHUNK`` and short string limits in
+  :mod:`qigeo.optimizers.qi_geo.coref` (worst-case 806 characters).
+* 03 relation extraction: entity and relation JSON for one ``chunk_chars``
+  window.
+* 04 KG mapping / 05 graph expansion: compact index/tuple JSON schemas
+  (``[["E1", "kg_id", "kg_type"]]`` / short term arrays) so the response
+  stays concise for the whole document.
+* 06 gap detection: at most ``max_gaps`` gaps with one-sentence explanations
+  and rationales per chunk.
+* 08 anchored edits: the replacement text follows the anchor block length,
+  so each edit call uses
+  ``max(max_tokens_per_call, ceil(anchor_block_chars * 1.0) + 256)``
+  (:func:`qigeo.optimizers.qi_geo.edits.edit_max_tokens`). Stage 01 splits
+  long paragraphs to at most ``MAX_BLOCK_CHARS`` characters, which keeps
+  prose edit calls at the base cap with margin. The stage 08 claim-check
+  call uses ``max_tokens_per_call`` because its JSON verdict is short.
+* 07 ranking makes no LLM call.
 """
 
 from __future__ import annotations

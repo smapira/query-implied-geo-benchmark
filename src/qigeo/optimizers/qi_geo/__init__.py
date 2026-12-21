@@ -1,7 +1,8 @@
-"""QI-GEO optimizer package (stages 01-08 implemented in issues #8-#10)."""
+"""QI-GEO optimizer package (stages 01-08 implemented in issues #8-#10, #15)."""
 
-from qigeo.optimizers.qi_geo._common import LLMCallTotals
+from qigeo.optimizers.qi_geo._common import LLMCallTotals, estimate_token_count
 from qigeo.optimizers.qi_geo.blocks import (
+    MAX_BLOCK_CHARS,
     Block,
     BlockKind,
     DocumentExtraction,
@@ -21,9 +22,12 @@ from qigeo.optimizers.qi_geo.config import (
     parse_config,
 )
 from qigeo.optimizers.qi_geo.coref import (
+    MAX_COREF_MENTIONS_PER_CHUNK,
     CoreferenceResult,
     MentionResolution,
     ResolvedBlock,
+    apply_mention_resolutions,
+    estimate_coref_output_chars,
     resolve_coreferences,
 )
 from qigeo.optimizers.qi_geo.diagnostics import (
@@ -36,6 +40,7 @@ from qigeo.optimizers.qi_geo.edits import (
     AnchoredEditResult,
     EditAttempt,
     build_edit_prompt,
+    edit_max_tokens,
     perform_anchored_edits,
 )
 from qigeo.optimizers.qi_geo.expansion import (
@@ -105,6 +110,8 @@ __all__ = [
     "KgVocabularyError",
     "KnowledgeGraphMappingResult",
     "LLMCallTotals",
+    "MAX_BLOCK_CHARS",
+    "MAX_COREF_MENTIONS_PER_CHUNK",
     "MIN_REPLACEMENT_LENGTH_RATIO",
     "MentionResolution",
     "PROTECTED_SECTION_KEYWORDS",
@@ -118,6 +125,7 @@ __all__ = [
     "RelationExtractionResult",
     "ResolvedBlock",
     "VocabularyEntry",
+    "apply_mention_resolutions",
     "build_coverage_map",
     "build_edit_prompt",
     "check_preserve_citations",
@@ -126,6 +134,9 @@ __all__ = [
     "chunk_text",
     "detect_information_gaps",
     "diagnostics_path",
+    "edit_max_tokens",
+    "estimate_coref_output_chars",
+    "estimate_token_count",
     "expand_graph",
     "extract_blocks",
     "extract_relations",

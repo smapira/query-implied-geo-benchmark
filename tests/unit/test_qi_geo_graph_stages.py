@@ -28,6 +28,7 @@ from qigeo.optimizers.qi_geo import (
     Relation,
     RelationExtractionResult,
     detect_information_gaps,
+    estimate_token_count,
     expand_graph,
     extract_blocks,
     load_kg_vocabulary,
@@ -493,6 +494,54 @@ def test_stage04_no_input_makes_no_llm_call() -> None:
     assert result.call_records == ()
 
 
+def test_stage04_accepts_indexed_tuple_schema_and_fits_output_limit() -> None:
+    """04 新スキーマ: 入力 id 参照のタプル配列で応答し、1024 トークン以内に収まる。"""
+    entities = tuple(
+        Entity(
+            name=f"合成エンティティ{index}",
+            entity_type="concept",
+            anchor_id=f"b{index + 1:04d}",
+            chunk_index=0,
+        )
+        for index in range(20)
+    )
+    relations = tuple(
+        Relation(
+            subject=f"合成エンティティ{index % 20}",
+            predicate="関連する",
+            object=f"合成エンティティ{(index + 1) % 20}",
+            anchor_id=f"b{index + 1:04d}",
+            chunk_index=0,
+        )
+        for index in range(30)
+    )
+    nodes_payload = [
+        [f"E{index + 1}", f"kg:concept:example-{index}", "concept"] for index in range(20)
+    ]
+    relations_payload = [
+        [f"R{index + 1}", f"kg:relation:example-{index}", "explanatory"] for index in range(30)
+    ]
+    response = json.dumps({"nodes": nodes_payload, "relations": relations_payload})
+    assert estimate_token_count(response) <= QiGeoConfig().max_tokens_per_call
+    llm = _ScriptedLLMClient([response])
+
+    result = map_knowledge_graph(
+        entities, relations, llm=llm, config=QiGeoConfig(), context=_context()
+    )
+
+    prompt = llm.calls[0]["prompt"]
+    assert "- E1 | name=合成エンティティ0" in prompt
+    assert "- R1 | subject=合成エンティティ0" in prompt
+    assert "omit unmapped items" in prompt
+    assert result.call_records[0].ok is True
+    assert result.nodes[0].mapped is True
+    assert result.nodes[0].kg_id == "kg:concept:example-0"
+    assert result.nodes[19].name == "合成エンティティ19"
+    assert result.relations[0].mapped is True
+    assert result.relations[0].relation_type == "explanatory"
+    assert all(relation.kg_predicate for relation in result.relations)
+
+
 def test_stage04_accepts_fenced_json_and_normalizes_unknown_relation_type() -> None:
     """04 ```json フェンスを解釈し、未知の関係種別は other に正規化する。"""
     entities, relations = _entities_relations()
@@ -573,6 +622,59 @@ def test_stage05_expands_one_hop_with_rationale_and_builds_coverage_map() -> Non
     assert result.filtered_relations[0].predicate == "stored at"
     assert result.filtered_relations[0].relation_type == "metadata"
     json.dumps(result.to_dict(), ensure_ascii=False)
+
+
+def test_stage05_accepts_compact_term_arrays_and_fits_output_limit() -> None:
+    """05 新スキーマ: 短い根拠付きの配列応答を解釈し、20 件でも 1024 に収まる。"""
+    payload = json.dumps(
+        {
+            "terms": [
+                [
+                    "保存条件の検討",
+                    "local:synthetic sample",
+                    "explanatory",
+                    "文書の関係から関連する",
+                    "b0001",
+                ],
+                [
+                    "乾燥した棚の素材",
+                    "kg:person:alice",
+                    "definitional",
+                    "一ホップで定義される",
+                    "b0002",
+                ],
+            ]
+        },
+        ensure_ascii=False,
+    )
+    llm = _ScriptedLLMClient([payload])
+
+    result = expand_graph(
+        _sample_mapping(),
+        llm=llm,
+        config=QiGeoConfig(),
+        context=_context(),
+    )
+
+    prompt = llm.calls[0]["prompt"]
+    assert '"short rationale", "b0001"' in prompt
+    assert "under 40 characters" in prompt
+    assert result.call_records[0].ok is True
+    assert [term.concept for term in result.terms] == ["保存条件の検討", "乾燥した棚の素材"]
+    assert result.terms[0].rationale == "文書の関係から関連する"
+    assert result.terms[0].anchor_id == "b0001"
+
+    worst_case = json.dumps(
+        {
+            "terms": [
+                ["保存条件の検討", "local:node", "definitional", "文書の関係から関連する", "b0001"]
+                for _ in range(20)
+            ]
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    assert estimate_token_count(worst_case) <= QiGeoConfig().max_tokens_per_call
 
 
 def test_stage05_filters_metadata_navigation_and_prioritizes_relation_types() -> None:

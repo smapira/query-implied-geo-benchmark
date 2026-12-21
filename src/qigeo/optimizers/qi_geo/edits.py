@@ -1,9 +1,21 @@
-"""Stage 08 Anchored Local Edit for QI-GEO (issue #10).
+"""Stage 08 Anchored Local Edit for QI-GEO (issue #10, #15).
 
 For each ranked gap selected by stage 07 (at most ``max_edits`` gaps in rank
 order), one LLM call proposes a JSON replacement for the gap's anchor block::
 
     {"anchor_id": "b0002", "replacement_text": "..."}
+
+Output token budget (issue #15): the replacement text length follows the
+anchor block length, so each edit call uses
+:func:`edit_max_tokens` = ``max(max_tokens_per_call,
+ceil(block_chars * 1.0) + 256)`` (conservative 1 token per character for
+Japanese plus JSON/label overhead). Stage 01 splits long paragraph blocks to
+``MAX_BLOCK_CHARS`` (800) characters, so prose anchors stay at the base cap
+with margin; oversized structural blocks get a proportionally larger cap
+instead of truncating the JSON. The claim-check call still uses
+``max_tokens_per_call`` because its verdict JSON is short. Failure recording
+is unchanged: an empty or truncated response is recorded as
+``empty_response`` / ``invalid_json`` and the original block is kept.
 
 Only the original stage 01 block identified by that anchor is replaced; the
 original document blocks are the source of truth (stage 02 coreference text is
@@ -37,6 +49,7 @@ resulting blocks and is re-verified so a corrupted document is never returned.
 from __future__ import annotations
 
 import difflib
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any
@@ -63,6 +76,24 @@ EDIT_SYSTEM_PROMPT = (
     "as requested by the user. Keep the block's language, structure, facts, numbers, "
     "citations, conditions, and legal meaning; do not mention or modify other blocks."
 )
+
+# Conservative output-token formula for stage 08 (issue #15): 1 token per
+# anchor block character plus fixed JSON/label overhead, never below the
+# configured base cap.
+EDIT_OUTPUT_TOKENS_PER_CHAR = 1.0
+EDIT_OUTPUT_OVERHEAD_TOKENS = 256
+
+
+def edit_max_tokens(block_chars: int, config: QiGeoConfig) -> int:
+    """Return the ``max_tokens`` value for one stage 08 edit call.
+
+    Uses ``max(config.max_tokens_per_call,
+    ceil(block_chars * EDIT_OUTPUT_TOKENS_PER_CHAR) + EDIT_OUTPUT_OVERHEAD_TOKENS)``.
+    """
+    dynamic = (
+        math.ceil(max(0, block_chars) * EDIT_OUTPUT_TOKENS_PER_CHAR) + EDIT_OUTPUT_OVERHEAD_TOKENS
+    )
+    return max(config.max_tokens_per_call, dynamic)
 
 
 def _diff_text(original: str | None, proposed: str | None) -> str | None:
@@ -390,7 +421,7 @@ def perform_anchored_edits(
             prompt=prompt,
             system=EDIT_SYSTEM_PROMPT,
             context=context,
-            max_tokens=config.max_tokens_per_call,
+            max_tokens=edit_max_tokens(len(block.text), config),
         )
         if call_error is not None:
             attempts.append(
@@ -560,10 +591,13 @@ def perform_anchored_edits(
 
 
 __all__ = [
+    "EDIT_OUTPUT_OVERHEAD_TOKENS",
+    "EDIT_OUTPUT_TOKENS_PER_CHAR",
     "EDIT_SYSTEM_PROMPT",
     "AnchoredEditResult",
     "EditAttempt",
     "build_edit_prompt",
+    "edit_max_tokens",
     "empty_edit_result",
     "parse_edit_payload",
     "perform_anchored_edits",

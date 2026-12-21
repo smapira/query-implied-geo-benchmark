@@ -13,13 +13,17 @@ This script implements ``docs/live-validation-protocol.md`` §9.5.1 (H1,
 3. Read the written diagnostics (``experiments/<run_id>/qi_geo/<source>.json``)
    for stages 01-07 (top ranked gaps, expansion terms, relations) and the
    stage 08 edits (applied/discarded reasons, diffs, ``review_required``).
-4. Evaluate the 17 real queries (``configs/live-cbx-queries.yaml``) for both
-   the QI-GEO candidate set (top ``max_gaps`` gaps) and the heading baseline
-   (article ``h2``-``h6`` headings plus JSON-LD FAQ questions):
+4. Evaluate the 17 real queries (``configs/live-cbx-queries.yaml``) for three
+   candidate conditions: the QI-GEO candidate set (top ``max_gaps`` gaps), the
+   full heading baseline (article ``h2``-``h6`` headings plus JSON-LD FAQ
+   questions), and a fair same-count heading baseline (the first ``len(gaps)``
+   heading/FAQ candidates in document order). The pre-registered H1 verdict
+   still compares QI-GEO against the full heading baseline (§9.5.1); the
+   same-count comparison is reported alongside it (issue #15).
 
    - deterministic auxiliary metric: character bigram Jaccard between the
      query and candidate texts;
-   - rubric-based LLM judgment with the same blind prompt for both conditions
+   - rubric-based LLM judgment with the same blind prompt for every condition
      (query source and the H1 hypothesis are not shown; ``covered`` and
      ``reason`` are returned as JSON; judge model and temperature are
      recorded);
@@ -148,7 +152,12 @@ SUPPORTED_LLM_PROVIDERS = frozenset({PROVIDER_OPENAI_COMPATIBLE, PROVIDER_FAKE})
 
 CONDITION_QI_GEO = "qi_geo"
 CONDITION_HEADINGS = "headings"
-CONDITIONS: tuple[str, str] = (CONDITION_QI_GEO, CONDITION_HEADINGS)
+CONDITION_HEADINGS_SAME_COUNT = "headings_same_count"
+CONDITIONS: tuple[str, ...] = (
+    CONDITION_QI_GEO,
+    CONDITION_HEADINGS,
+    CONDITION_HEADINGS_SAME_COUNT,
+)
 
 H1_MIN_COVERAGE = 0.5
 H1_MIN_IMPROVEMENT_PT = 20.0
@@ -593,9 +602,10 @@ def project_run_cost(
     1 prompt character is treated as 1 token (an upper bound for Japanese text),
     prompts for later stages are bounded from the article length, and each
     maximum stage call count (2 per chunk, mapping/expansion, chunked gaps, edits
-    plus claim checks) is included. Retries and cache misses beyond one attempt
-    are not projected; :func:`check_budget_after_call` enforces the budget on
-    observed usage after every provider call.
+    plus claim checks) is included along with three coverage conditions per
+    query (QI-GEO, all headings, same-count headings). Retries and cache misses
+    beyond one attempt are not projected; :func:`check_budget_after_call`
+    enforces the budget on observed usage after every provider call.
     """
     if pricing.lookup(model) is None or pricing.lookup(judge_model) is None:
         return None
@@ -622,10 +632,11 @@ def project_run_cost(
     optimizer_calls = 2 * chunks + 2 + chunks + 2 * qi_geo.max_edits
     gap_bound = qi_geo.max_gaps * GAP_TEXT_BOUND_CHARS
     coverage_prompt_chars = query_count * (
-        JUDGE_COVERAGE_OVERHEAD_CHARS + gap_bound
-    ) + query_count * (JUDGE_COVERAGE_OVERHEAD_CHARS + heading_chars)
+        (JUDGE_COVERAGE_OVERHEAD_CHARS + gap_bound)
+        + 2 * (JUDGE_COVERAGE_OVERHEAD_CHARS + heading_chars)
+    )
     validity_prompt_chars = qi_geo.max_gaps * (chars + VALIDITY_OVERHEAD_CHARS)
-    judge_calls = 2 * query_count + qi_geo.max_gaps
+    judge_calls = 3 * query_count + qi_geo.max_gaps
     optimizer_estimate = estimate_call_cost(
         prompt_chars=optimizer_prompt_chars,
         completion_tokens=optimizer_calls * qi_geo.max_tokens_per_call,
@@ -692,6 +703,20 @@ def heading_candidates(article: Article) -> tuple[Candidate, ...]:
                 Candidate(candidate_id=f"{kind}-{counters[kind]}", kind=kind, text=text)
             )
     return tuple(candidates)
+
+
+def heading_candidates_same_count(
+    baseline: Sequence[Candidate], count: int
+) -> tuple[Candidate, ...]:
+    """Return the first *count* baseline candidates in document order (issue #15).
+
+    The heading baseline contains every heading/FAQ candidate (50 for the CBX
+    article) while QI-GEO contributes at most ``max_gaps`` (5) gaps, so this
+    deterministic subset gives an additional same-count comparison.
+    """
+    if count <= 0:
+        return ()
+    return tuple(baseline[:count])
 
 
 def selected_gap_candidates(diagnostics: Mapping[str, Any]) -> tuple[GapCandidate, ...]:
@@ -1085,9 +1110,13 @@ def build_summary(
     }
     qi_rate = coverage[CONDITION_QI_GEO]["rate"]
     heading_rate = coverage[CONDITION_HEADINGS]["rate"]
+    same_count_rate = coverage[CONDITION_HEADINGS_SAME_COUNT]["rate"]
     improvement_pt: float | None = None
     if qi_rate is not None and heading_rate is not None:
         improvement_pt = (qi_rate - heading_rate) * 100.0
+    same_count_diff_pt: float | None = None
+    if qi_rate is not None and same_count_rate is not None:
+        same_count_diff_pt = (qi_rate - same_count_rate) * 100.0
     validity = _validity_stats(records, gap_count)
     criteria = {
         "coverage_ge_50pct": qi_rate is not None and qi_rate >= H1_MIN_COVERAGE,
@@ -1101,6 +1130,7 @@ def build_summary(
         "coverage": coverage,
         "coverage_by_source": by_source,
         "coverage_diff_pt": improvement_pt,
+        "coverage_same_count_diff_pt": same_count_diff_pt,
         "validity": validity,
         "jaccard": {condition: _jaccard_stats(records, condition) for condition in CONDITIONS},
         "candidate_counts": {
@@ -1168,6 +1198,7 @@ def run_h1(
     coverage: dict[str, Any] = {
         "qi_geo": _empty_coverage_stats(),
         "headings": _empty_coverage_stats(),
+        "headings_same_count": _empty_coverage_stats(),
     }
     validity: dict[str, Any] | None = None
     budget_info: dict[str, Any] = {
@@ -1344,6 +1375,10 @@ def run_h1(
                 "qi_geo": [gap.to_dict() for gap in gaps],
                 "expansion_terms": [term for term in expansion_terms if isinstance(term, Mapping)],
                 "baseline": [candidate.to_dict() for candidate in baseline],
+                "baseline_same_count": [
+                    candidate.to_dict()
+                    for candidate in heading_candidates_same_count(baseline, len(gaps))
+                ],
             }
 
             # Phase 3: H1 evaluation (queries are only used here).
@@ -1360,6 +1395,7 @@ def run_h1(
                     for gap in gaps
                 ),
                 CONDITION_HEADINGS: baseline,
+                CONDITION_HEADINGS_SAME_COUNT: heading_candidates_same_count(baseline, len(gaps)),
             }
             coverage_records = evaluate_coverage(
                 specs,
@@ -1440,10 +1476,14 @@ def _limitations() -> list[str]:
     return [
         "LLM 判定は 1 モデル・1 回の暫定判定であり、人手 2 名の独立判定（§9.5.1）は未実施。",
         "見出しベースラインは記事の既存見出し（h2〜h6）と JSON-LD FAQ 質問をすべて含む集合で、"
-        "QI-GEO 側の候補は上位 max_gaps 件（既定 5 件）に限られる。拡張概念は候補集合に"
+        "QI-GEO 側の候補は上位 max_gaps 件（既定 5 件）に限られる。そのため同じ件数（先頭"
+        "max_gaps 件の見出し・FAQ）のベースラインも追加で報告する。拡張概念は候補集合に"
         "加えず、ギャップの根拠として記録する。",
-        "記事本文は空白正規化済みの 1 行テキストとして渡すため、段階 01 のブロックは"
-        "1 ブロックになる（局所編集の対象は文書全体になる）。",
+        "評価設計の限界（循環性）: gsc 由来の実クエリは対象ページが既に獲得しているクエリで"
+        "あり、既存見出しがカバーしやすい。ページが今カバーしていない意図を評価するには、"
+        "類似ページや言い換えによる held-out クエリが必要（protocol §11.5 の提案）。",
+        "記事本文は空白正規化済みの 1 行テキストだが、段階 01 が文境界で最大 800 文字の段落"
+        "ブロックに分割する（元の抽出テキストと SHA-256 は変更しない）。",
         "文字 bigram Jaccard は語順・同義語・言い換えを考慮しない補助指標。",
         "実クエリは 17 本（gsc 14 / article 3）で、クエリの出所は判定プロンプトに含めない。",
         "費用は configs/pricing.yaml のトークン単価のみ。再試行と取得通信費は含まない。",
@@ -1507,6 +1547,8 @@ def build_report(manifest: Mapping[str, Any]) -> str:
         f"| QI-GEO 候補（上位ギャップ） | {optimizer.get('gaps_selected')} 件 |",
         f"| 拡張概念 | {optimizer.get('expansion_terms_count')} 件 |",
         f"| 見出しベースライン候補 | {len(candidates.get('baseline') or [])} 件 |",
+        f"| 見出しベースライン候補（同数） | "
+        f"{len(candidates.get('baseline_same_count') or [])} 件 |",
         f"| 評価クエリ数 | {manifest.get('query_count')} （{manifest.get('query_sources')}） |",
         f"| provider 呼び出し | {manifest.get('provider_calls')} 回 |",
         f"| usage 合計 (prompt / completion / total) | "
@@ -1556,6 +1598,10 @@ def build_report(manifest: Mapping[str, Any]) -> str:
         f"| ギャップ妥当性 | {_format_rate_ratio(validity)} | "
         f"{'ok' if criteria.get('validity_ge_70pct') else 'NG'} | "
         f">= {thresholds.get('min_validity')} |",
+        "",
+        f"> 同数ベースライン（見出し・FAQ の先頭 max_gaps 件）との差: "
+        f"{_format_pt(h1.get('coverage_same_count_diff_pt'))}。事前登録の判定は全見出し比較を"
+        "用い、同数比較は公平性の参考値として併記する（issue #15）。",
         "",
         "### カバレッジ（条件別）",
         "",
