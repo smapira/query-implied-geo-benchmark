@@ -17,7 +17,7 @@
 - 判定は **完了 / 一部 / 未実施** の 3 段階とする。
 - 根拠は、実際のファイル・テスト名・実行記録（`run_id`）・受け入れコマンドの結果で示す。
 - 実測値は `docs/live-validation-protocol.md` §6・§7 の記載と照合した。
-- 検証コマンド（2026-12-20、issue #6 実行。現在の件数は issue #22 時点で `uv run ruff format --check .` 101 files、`uv run pytest -q` 817 passed（unit 804 + integration 13）、`documents/qi-geo-checklist.md` §6）:
+- 検証コマンド（2026-12-20、issue #6 実行。現在の件数は issue #34 時点で `uv run ruff format --check .` 105 files、`uv run pytest -q` 910 passed（unit 893 + integration 17）、`documents/qi-geo-checklist.md` §6）:
   - `uv run ruff check .` → All checks passed!
   - `uv run ruff format --check .` → 74 files already formatted
   - `uv run pytest -q` → **463 passed**（`tests/unit/` 450 件 + `tests/integration/` 13 件）
@@ -58,7 +58,7 @@
 |---|---|---|
 | 4 コマンドが成功 | 完了 | §6 |
 | 引用 URL と `search_queries` の抽出、utm 付き URL の正規化、キー未設定の `MissingApiKeyError`、429 リトライ / 4xx 即エラー / 5xx 3 回で打ち切り、注釈なしは `citations=()` で成功 | 完了 | `tests/unit/test_web_search_client.py`（モックの responses、ネットワーク不要） |
-| 既存テストを壊さない | 完了 | 当時 300 passed、現在 817 passed（`documents/qi-geo-checklist.md` §6） |
+| 既存テストを壊さない | 完了 | 当時 300 passed、現在 910 passed（`documents/qi-geo-checklist.md` §6） |
 | 実 API の確認（任意、キーは環境変数のみ） | 完了 | 実 API での動作は #3 のベースライン計測（run `20261220T172627Z-eafbc856`）で確認した。確認内容（引用 URL・検索クエリ・usage）は protocol §6.1・§6.3 に記録 |
 
 ### 2.3 #3 ライブ引用計測ランナーと CBX ベースライン計測
@@ -182,7 +182,7 @@
 | `uv run pytest -q` | 463 passed（unit 450 + integration 13） |
 | `uv run python tools/verify_provenance.py` | OK（exit 0） |
 
-`third_party/geo_optim/LICENSE` は HEAD とバイト一致（SHA-256 `1eb85fc9…`、CRLF を保持。`.gitattributes` の `third_party/geo_optim/** -text`）。QI-GEO フェーズ（issue #13）・次期検証（issue #22）後の最終検証は `documents/qi-geo-checklist.md` §6 を参照（817 passed / 101 files / テストファイル 38 件）。
+`third_party/geo_optim/LICENSE` は HEAD とバイト一致（SHA-256 `1eb85fc9…`、CRLF を保持。`.gitattributes` の `third_party/geo_optim/** -text`）。QI-GEO フェーズ（issue #13）・次期検証（issue #22）・恒久対応フェーズ（issue #34）後の最終検証は `documents/qi-geo-checklist.md` §6 を参照（910 passed / 105 files / テストファイル 40 件）。
 
 ---
 

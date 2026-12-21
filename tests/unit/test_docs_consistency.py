@@ -1,4 +1,4 @@
-"""Tests for the documentation consistency checker (issue #31).
+"""Tests for the documentation consistency checker (issue #30).
 
 Each rule of ``tools/check_docs_consistency.py`` is exercised on a synthetic
 repository (no network), and the real repository documents are pinned to zero

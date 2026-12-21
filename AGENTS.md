@@ -49,7 +49,7 @@ flowchart TD
 | 目的の構成要素 | 状態 | 根拠 |
 |---|---|---|
 | GEO（上流）9 手法・指標の再現 | 完了 | `third_party/geo_optim/`（SHA-256 一致）、`src/qigeo/optimizers/original_geo.py`、`benchmarks/metrics/objective.py` |
-| 評価基盤（GEO-Bench ローダー・指標・派生指標・ランナー・manifest・費用・キャッシュ） | 完了 | `benchmarks/runner.py`、`benchmarks/metrics/`、908 passed |
+| 評価基盤（GEO-Bench ローダー・指標・派生指標・ランナー・manifest・費用・キャッシュ） | 完了 | `benchmarks/runner.py`、`benchmarks/metrics/`、910 passed |
 | QI-GEO 本体の実装 | 完了 | `src/qigeo/optimizers/qi_geo/`（段階 01〜08、追記型局所編集、ガードレール、診断） |
 | 自社 CBX ページのベースライン | 完了 | 17 クエリで生成AI検索の引用 0/17（`docs/live-validation-protocol.md` §6） |
 | **論文の数値の再現（GEO-Bench 上で +15.9% / +17.6% / 0.657→0.726 を確かめる）** | **実施済み（部分的一致・結論不能）** | GEO-Bench test 30 件 × 12 optimizer × n=3（run `20261221T150007Z-7c5b2dd1`、4.16297625 USD、上限 15 USD）で `qi_geo` は PAWC 0.0866→0.1067（+0.0202、+23.3%、95% CI [-0.0038, +0.0510]）、WC +0.0299、citation_rate 0.7222→0.7667（+4.44pt）、主観 G-Eval（5 件）2.9905→3.0286（+0.0381、+1.27%、95% CI [-0.2095, +0.2286]）。点推定は同方向だが CI は 0 を含み、主観 +17.6% と WTR 0.70 は再現せず。ExtendedGEOBench は非公開のため対象外（U1）。詳細は `docs/reproduction-protocol.md` §8・`docs/live-validation-protocol.md` §12 |
@@ -87,9 +87,9 @@ flowchart TD
 - #1〜#7: ライブ検証（CBX ページ取り込み、`web_search` クライアント、ベースライン計測、固定プール比較、L2 設計、QI-GEO 接続設計、ドキュメント整備）
 - #8〜#16: QI-GEO 実装（段階 01〜08・ガードレール・診断・ランナー統合・H1 パイロット・追記型局所編集）と修正（#15 ブロック分割・出力上限、#16 編集設計）。トラッキング #14
 - #17〜#22: 次期検証（`web_search` 追加課金の pricing 反映、H3 言い換えクエリ、H2 本実験、保護セクション人手レビュー、人手 H1 判定キット、最終整備）。トラッキング #23
-- #30〜#33: 恒久対応フェーズ S1〜S4（ドキュメント整合チェック、`owner_check.py` と runbook、承認済み編集を計測に反映する `review_file`、GEO-Bench 上での QI-GEO 再現実験）。トラッキング #35
+- #30〜#35: 恒久対応フェーズ S1〜S5（ドキュメント整合チェック、`owner_check.py` と runbook、承認済み編集を計測に反映する `review_file`、GEO-Bench 上での QI-GEO 再現実験、QA と最終整備）。トラッキング #35（S1〜S5 すべて完了）
 
-オープン（`human-action` ラベル、人手・承認待ち）:
+オープン（`human-action` ラベル、人手・承認待ち）のみ:
 - #24 H1 人手判定（2 名ブラインド）の実施・回収（$0）
 - #25 保護セクション編集提案の 2 名レビューと候補文書作成（$0）
 - #26 L2 公開後計測（コンテンツゲート・予算承認待ち、約 $9.18、上限 15 USD）
@@ -97,23 +97,19 @@ flowchart TD
 - #28 H3/H4 本格検証の設計と実施
 - #29 `web_search` 実請求額の確認と pricing 前提の確定（$0）
 
-オープン（`owner-ready` ラベル、恒久対応フェーズ S5、トラッキングは #35）:
-- #34 QA と最終整備（6 コマンド・チェックリスト・AGENTS.md・schedule）
-
 ### 3.5 次に優先する未実施項目
 
-1. **#34 QA と最終整備**（6 コマンド・混入チェック・各文書の最終化。恒久対応の最後の 1 タスク）
-2. 人手・承認待ち（並行可、恒久対応の後）: #25 保護セクションの実レビュー → #24 H1 人手判定 → #29 実請求額の確認 → #27 H2 独立 2 回目 → #26 L2 公開後計測 → #28 H3/H4 本格検証
-3. GEO-Bench 再現（完了済み、issue 未作成）の延長: 件数・反復・主観サンプルを増やす追試（`limit: 30` → 100、複数回実行、独立 judge）。30 件・主観 5 件・1 回実行の結果は CI が 0 を含み結論不能のまま
+1. 人手・承認待ち（並行可）: #25 保護セクションの実レビュー → #24 H1 人手判定 → #29 実請求額の確認 → #27 H2 独立 2 回目 → #26 L2 公開後計測 → #28 H3/H4 本格検証
+2. GEO-Bench 再現（完了済み、追試は issue 未作成）の延長: 件数・反復・主観サンプルを増やす追試（`limit: 30` → 100、複数回実行、独立 judge）。30 件・主観 5 件・1 回実行の結果は CI が 0 を含み結論不能のまま
 
 ## 4. 主要ドキュメント
 
 - `README.md` — セットアップ・実行方法・構成・原論文との差異
 - `documents/plan.md` — Phase 0〜6 の計画書（ミッション・DoD）
-- `documents/schedule.md` — 直列タスク計画（E1〜E21、QI-GEO Q1〜Q6・Q4.5・Q4.6、次期検証 R1〜R6）
+- `documents/schedule.md` — 直列タスク計画（E1〜E21、QI-GEO Q1〜Q6・Q4.5・Q4.6、次期検証 R1〜R6、恒久対応 S1〜S5）
 - `docs/live-validation-protocol.md` — ライブ検証プロトコル 第 7 版（§1〜§10 設計と結果、§11 実装・検証記録、§11.10 保護セクションのレビュー、§11.11 人手 H1 判定、§12 GEO-Bench QI-GEO 再現）
 - `docs/owner-runbook.md` — オーナー向けの 1 枚手引き（オフライン確認、費用の安い順の実測メニュー、人手レビュー/H1 人手判定、結果の読み方、トラブル対処）
-- `documents/qi-geo-checklist.md` — QI-GEO 実装（#8〜#16）と次期検証（#17〜#22）の完了確認・費用・混入チェック
+- `documents/qi-geo-checklist.md` — QI-GEO 実装（#8〜#16）・次期検証（#17〜#22）・恒久対応（#30〜#35）の完了確認・費用・混入チェック
 - `documents/live-validation-checklist.md` — ライブ検証（#1〜#7）の完了確認
 - `docs/reproduction-protocol.md` — 固定プール GEO-Bench の再現手順・実測記録
 - `docs/dod-checklist.md` — Definition of Done の判定と根拠
@@ -122,15 +118,15 @@ flowchart TD
 ## 5. よく使うコマンド
 
 ```sh
-# 検証（5 コマンド。すべて成功させる）
+# 検証（6 コマンド。すべて成功させる）
 uv run ruff check .
 uv run ruff format --check .
-uv run pytest -q                    # 908 passed（2026-12-21 時点、ネットワーク不要）
+uv run pytest -q                    # 910 passed（2026-12-21 時点、ネットワーク不要）
 uv run python tools/verify_provenance.py
 uv run python tools/check_docs_consistency.py   # ドキュメント整合（リンク・パス・節参照・issue 一覧）
+uv run python tools/owner_check.py  # オーナー向けワンストップ確認（オフライン・費用 0・API キー不要。手引きは docs/owner-runbook.md）
 
-# オーナー向けワンストップ確認（オフライン・費用 0・API キー不要。手引きは docs/owner-runbook.md）
-uv run python tools/owner_check.py
+# owner_check のオプション
 uv run python tools/owner_check.py --skip-tests   # pytest を省く
 uv run python tools/owner_check.py --json         # 機械可読出力
 
@@ -145,7 +141,8 @@ uv run python benchmarks/live/qi_geo_h1.py --config configs/live-cbx-qi-geo-h1.y
 uv run python benchmarks/live/qi_geo_review.py export --run-id <run_id>             # 保護セクションのレビューキュー
 uv run python benchmarks/live/qi_geo_h1_human.py export --run-id <run_id> --reviewer 1 # 人手 H1 判定シート
 uv run python benchmarks/runner.py --config configs/geobench-qi-geo.yaml --dry-run   # GEO-Bench QI-GEO 再現の設定検証
-uv run python benchmarks/runner.py --config configs/geobench-qi-geo.yaml            # 同 本実行（30 件、上限 15 USD）
+uv run python benchmarks/runner.py --config configs/geobench-qi-geo.yaml --limit 3   # 小規模確認（pilot。記録 0.8646135 USD）
+uv run python benchmarks/runner.py --config configs/geobench-qi-geo.yaml            # 同 本実行（30 件、上限 15 USD。記録 4.16297625 USD）
 ```
 
 ## 6. 運用ルール・制約（必ず守る）
@@ -173,6 +170,7 @@ uv run python benchmarks/runner.py --config configs/geobench-qi-geo.yaml        
 | QI-GEO 実装（#8〜#16、`3cd8c55`〜`5ca0d82`） | 段階 01〜08、`QiGeoConfig`、ガードレール、診断、ランナー統合（`qi_geo:` 設定）、H1 パイロット。修正 #15（単一行記事の文境界分割・出力トークン上限）、#16（追記型局所編集・段階 03 スキーマ簡潔化） | H1: 3 回とも不支持（47.1% → 41.2% → 11.8%）。#16 で採用編集 1 件（+98 文字）。論文 §IV.E に合わせて編集を置換型→追記型に変更 |
 | 次期検証（#17〜#22、`117264c`〜`19ec696`） | `web_search` 追加課金（$10/1k calls）を pricing と費用計算に反映、H3 言い換え 17 本での H1 評価、固定プール本実験、保護セクションの人手レビュー（`qi_geo_review.py`）、人手 H1 判定キット（`qi_geo_h1_human.py`）、ドキュメント最終化 | H3 言い換え: 11.8%（不支持）。H2 本実験（9 評価クエリ・回答 324 本、費用 1.308 USD）: `pawc` `identity` 0.8304 / `qi_geo` 0.8000 / `generic_llm` 0.7387、`qi_geo` mean_gain −0.0304、95% CI [−0.0776, +0.0197] → **改善の証拠なし（不支持）**。波及: `article.py` の `RecursionError` 修正、`append_addition` の改行位置修正 |
 | GEO-Bench 再現（#33、`20261221T150007Z-7c5b2dd1`） | GEO-Bench test 30 件 × 12 optimizer × n=3、主観 G-Eval は先頭 5 件。`configs/geobench-qi-geo.yaml`、`benchmarks/runner.py` の G-Eval 有効化・`subjective.max_items`・`budget_usd`・`--limit`、`benchmarks/metrics/subjective.py` の parse 修正 | pilot `20261221T144021Z-a208da72`（limit 3、0.8646135 USD）→本実行 4.16297625 USD（合計 5.02758975 USD）。`qi_geo` PAWC +0.0202（+23.3%、95% CI [-0.0038, +0.0510]）、WC +0.0299、citation_rate +4.44pt、主観（5 件）+0.0381（+1.27%）、PAWC WTR 0.60。点推定は同方向だが CI は 0 を含み、主観 +17.6% は再現せず（部分的一致・結論不能）。G-Eval の parse は pilot で `[1]` 誤認と max_tokens 切れを修正 |
-| 恒久対応フェーズ S1〜S4（#30〜#33、`83f1396`〜`e431797`） | S1 `tools/check_docs_consistency.py`（リンク・パス・節参照・issue 一覧）、S2 `tools/owner_check.py` と `docs/owner-runbook.md`、S3 `review_file`（承認済み編集を H2/H1 計測に反映、`apply_approved_edits`）、S4 は上表の GEO-Bench 再現 | テスト 817 → 908 passed、`owner_check` 22 項目すべて ✅。チェッカーの S 表ルールは完了/未完了の行ごとに §3.4 の完了/オープン一覧と突き合わせる形に更新（#33 クローズで不整合を検出したため） |
+| 恒久対応フェーズ S1〜S4（#30〜#33、`83f1396`〜`bf86c49`） | S1 `tools/check_docs_consistency.py`（リンク・パス・節参照・issue 一覧）、S2 `tools/owner_check.py` と `docs/owner-runbook.md`、S3 `review_file`（承認済み編集を H2/H1 計測に反映、`apply_approved_edits`）、S4 は上表の GEO-Bench 再現 | テスト 817 → 908 passed、`owner_check` 22 項目すべて ✅。チェッカーの S 表ルールは完了/未完了の行ごとに §3.4 の完了/オープン一覧と突き合わせる形に更新（#33 クローズで不整合を検出したため） |
+| 恒久対応フェーズ S5（#34、QA と最終整備） | 6 コマンドの完走、混入チェック、各文書の最終化（`docs/owner-runbook.md` に GEO-Bench 再現・`budget_usd`・`--limit`、`documents/qi-geo-checklist.md` に S フェーズの節と費用合計 7.58959575 USD、`documents/schedule.md` S5 完了、`README.md` §2・§12.5・§13、本書 §3.4・§3.5・§5・§7）。チェックルール・プロンプト・ガードレール・閾値は変更なし | 6 コマンドすべて成功（`pytest -q` 910 passed（unit 893 + integration 17）、`ruff format --check .` 105 files、`check_docs_consistency` 15 documents・0 violations、`owner_check` ✅ 22 / ❌ 0 / ⏭ 0）、混入チェック 163 ファイルで 0 件。テスト追加なし（908 → 910 passed は bf86c49 のチェッカーのルール更新で追加した 2 件） |
 
-最終検証（2026-12-21、issue #33 後、この worktree）: `uv run ruff check .` → All checks passed! / `uv run ruff format --check .` → 105 files already formatted / `uv run pytest -q` → **908 passed**（unit 891 + integration 17）/ `uv run python tools/verify_provenance.py` → OK / `uv run python tools/check_docs_consistency.py` → OK（15 documents、0 violations）/ `uv run python tools/owner_check.py` → 結果 ✅ 22 / ❌ 0 / ⏭ 0。追跡ファイル・混入チェックは `documents/qi-geo-checklist.md` §5 を参照（新規追跡ファイルは `configs/geobench-qi-geo.yaml` のみ、実験データ・回答・API キーはコミットしない）。
+最終検証（2026-12-21、issue #34 後、この worktree）: `uv run ruff check .` → All checks passed! / `uv run ruff format --check .` → 105 files already formatted / `uv run pytest -q` → **910 passed**（unit 893 + integration 17）/ `uv run python tools/verify_provenance.py` → OK / `uv run python tools/check_docs_consistency.py` → OK（15 documents、0 violations）/ `uv run python tools/owner_check.py` → 結果 ✅ 22 / ❌ 0 / ⏭ 0。追跡ファイル・混入チェックは `documents/qi-geo-checklist.md` §5 を参照（追跡 163 ファイル、新規追跡ファイルは S フェーズの 6 件のみ、実験データ・回答・API キーはコミットしない）。

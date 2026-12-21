@@ -1,9 +1,9 @@
 # 実装スケジュール（直列タスク計画）v1.0
 
-| 状態 | **E1〜E21 完了（2026-12-20）**、**QI-GEO 実装（Q1〜Q6、issue #8〜#13・#15・#16）完了（2026-12-21）**、**次期検証（R1〜R6、issue #17〜#22）完了（2026-12-21）**、**オーナー検証恒久対応（S1〜S5、issue #30・#31・#32・#33・#34、トラッキング #35）進行中（2026-12-21 開始）**。product manager の Phase 0/1 成果物をレビューし、v0.1 ドラフトを更新。 |
+| 状態 | **E1〜E21 完了（2026-12-20）**、**QI-GEO 実装（Q1〜Q6、issue #8〜#13・#15・#16）完了（2026-12-21）**、**次期検証（R1〜R6、issue #17〜#22）完了（2026-12-21）**、**オーナー検証恒久対応（S1〜S5、issue #30・#31・#32・#33・#34、トラッキング #35）完了（2026-12-21）**。product manager の Phase 0/1 成果物をレビューし、v0.1 ドラフトを更新。 |
 - 参照: `documents/plan.md`, `docs/upstream-audit.md`, `docs/adr/0001-upstream-integration.md`, `docs/implementation-plan.md`, `docs/dod-checklist.md`
 - タスク完了ごとに、このファイルの §2 の状態欄を更新する。
-- 最終検証（2026-12-21、次期検証フェーズ完了後）: `uv run ruff check .` / `uv run ruff format --check .`（**101 files already formatted**）/ `uv run pytest -q`（**817 passed**、unit 804 + integration 13、テストファイル 38 件（unit 36 + integration 2））/ `uv run python tools/verify_provenance.py` がすべて成功。DoD 15 項目の判定は `docs/dod-checklist.md`。QI-GEO 実装フェーズと次期検証の完了確認は `documents/qi-geo-checklist.md`（当時の件数は #13 時点で 714 passed / 97 files）。
+- 最終検証（2026-12-21、恒久対応フェーズ S5 完了後）: `uv run ruff check .` / `uv run ruff format --check .`（**105 files already formatted**）/ `uv run pytest -q`（**910 passed**、unit 893 + integration 17、テストファイル 40 件（unit 38 + integration 2））/ `uv run python tools/verify_provenance.py` / `uv run python tools/check_docs_consistency.py`（15 documents, 0 violations）/ `uv run python tools/owner_check.py`（✅ 22 / ❌ 0 / ⏭ 0）がすべて成功。DoD 15 項目の判定は `docs/dod-checklist.md`。QI-GEO 実装フェーズ・次期検証・恒久対応フェーズの完了確認は `documents/qi-geo-checklist.md`（当時の件数は #13 時点で 714 passed / 97 files、#22 時点で 817 passed / 101 files、#33 時点で 908 passed / 105 files）。
 - Git: 初回コミット `647db06`（2026-12-20）以降 `origin/main` に push 済み。ライブ検証 issue #1〜#6 はコミット `2a4d8b1`〜`bad0d6b`、ライセンスは `99e7c11`（GPL-3.0-or-later）。
 - QI-GEO 実装フェーズの設計は `docs/live-validation-protocol.md` §9（接続設計）・§9.6（ガードレール）、原論文は arXiv:2609.27845v1。
 
@@ -96,10 +96,10 @@
 | S2 | 完了 | オーナー向けワンストップ検証（#31） | `tools/owner_check.py`（オフライン確認。S4 で新設定を追加したため 22 項目）, `docs/owner-runbook.md`, `tests/unit/test_owner_check.py` |
 | S3 | 完了 | 承認済み編集を H2/H1 計測に反映（#32） | `apply_approved_edits` 共通化、`review_file` キー（`pool_runner.py` / `qi_geo_h1.py`）、manifest の `review` 記録、protocol §11.10.9 |
 | S4 | 完了 | GEO-Bench 上での QI-GEO 再現実験（#33） | `configs/geobench-qi-geo.yaml`, `benchmarks/runner.py` の G-Eval 有効化・`subjective.max_items`・`budget_usd`、`benchmarks/metrics/subjective.py` の parse 修正、`docs/reproduction-protocol.md` §8、protocol §12（pilot 0.865 + 本実行 4.163 = 5.028 USD、30 件・n=3。`qi_geo` PAWC +23.3%・主観 +1.27% で **部分的一致・結論不能**） |
-| S5 | 未着手 | QA と最終整備（#34） | 6 コマンド確認, チェックリスト・AGENTS.md・schedule 最終化 |
+| S5 | 完了 | QA と最終整備（#34） | 6 コマンドの完走（910 passed / 105 files / 0 violations / `owner_check` 22 項目）、`docs/owner-runbook.md` に GEO-Bench 再現（`--dry-run` / `--limit`、`budget_usd`）を反映、`AGENTS.md` §3.4・§3.5・§5・§7、`documents/qi-geo-checklist.md` に S フェーズの節と費用合計 7.58959575 USD、`README.md` §2・§12.5・§13、混入チェック 163 ファイル・混入 0 件 |
 
-- 全体ゴールは #35。人手待ち（`human-action`）: #24 H1 人手判定、#25 保護セクション実レビュー、#26 L2 公開後計測、#27 H2 独立 2 回目、#28 H3/H4 本格検証、#29 実請求額確認。
-- 実 API を使うのは S4（上限 15 USD、実際の記録費用は pilot + 本実行 = 5.02758975 USD）のみ。S1〜S3・S5 は Fake ・オフライン。
+- 全体ゴールは #35（S1〜S5 すべて完了）。人手待ち（`human-action`）: #24 H1 人手判定、#25 保護セクション実レビュー、#26 L2 公開後計測、#27 H2 独立 2 回目、#28 H3/H4 本格検証、#29 実請求額確認。
+- 実 API を使うのは S4（上限 15 USD、実際の記録費用は pilot + 本実行 = 5.02758975 USD）のみ。S1〜S3・S5 は Fake ・オフライン（費用 0 USD）。
 - 優先順位と issue 番号の対応は `AGENTS.md` §3.4・§3.5 と一致させ、`tools/check_docs_consistency.py`（S1）で検査する。
 
 ## 3. タスク詳細

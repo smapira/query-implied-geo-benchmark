@@ -88,6 +88,9 @@ OWNER_NEXT_STEPS: tuple[str, ...] = (
     "④ H2 パイロット（約 $0.12）→ H2 本実験（約 $1.31）: "
     "`uv run python benchmarks/live/pool_runner.py --config configs/live-cbx-qi-geo.yaml` "
     "→ `configs/live-cbx-full-pool.yaml`",
+    "⑤ GEO-Bench 上の QI-GEO 再現（約 $5.03、上限 15 USD/実行）: "
+    "`uv run python benchmarks/runner.py --config configs/geobench-qi-geo.yaml --dry-run` "
+    "→ `... --limit 3` → 本実行",
     "手順・判定基準・結果の読み方: docs/owner-runbook.md（H1 の基準は protocol §9.5.1）",
 )
 

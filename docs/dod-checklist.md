@@ -3,7 +3,7 @@
 | 項目 | 値 |
 |---|---|
 | 対象 | `documents/plan.md` §12 の Definition of Done 15 項目 |
-| 確認日 | 2026-12-20（テスト件数と QI-GEO 実装状況を 2026-12-21 に更新。次期検証 #17〜#22 の完了に伴う件数の再確認も 2026-12-21。DoD 15 項目の判定は変えない） |
+| 確認日 | 2026-12-20（テスト件数と QI-GEO 実装状況を 2026-12-21 に更新。次期検証 #17〜#22・恒久対応 #30〜#34 の完了に伴う件数の再確認も 2026-12-21。DoD 15 項目の判定は変えない） |
 | 対象スケジュール | `documents/schedule.md` E1〜E21（E21 / `docs/implementation-plan.md` T6-4） |
 | 実装計画 | `docs/implementation-plan.md` |
 | 判定結果 | 15 項目すべて達成（既知の制約・残課題は §3） |
@@ -14,11 +14,13 @@
 
 - 判定は **達成 / 一部 / 未達** の 3 段階とする。
 - 各項目の根拠は、実際のファイル・テスト名・実行記録（`run_id`）・実行コマンドの結果で示す。
-- 検証コマンド（2026-12-21 実行。QI-GEO 実装フェーズ issue #8〜#16 と次期検証 issue #17〜#22 のテスト追加後。DoD の判定は E1〜E21 完了時点のまま変えない）:
+- 検証コマンド（2026-12-21 実行。QI-GEO 実装フェーズ issue #8〜#16・次期検証 issue #17〜#22・恒久対応 issue #30〜#34 のテスト追加後。DoD の判定は E1〜E21 完了時点のまま変えない）:
   - `uv run ruff check .` → All checks passed!
-  - `uv run ruff format --check .` → **101 files already formatted**
-  - `uv run pytest -q` → **817 passed**（`tests/unit/` 804 件 + `tests/integration/` 13 件、テストファイル 38 件（unit 36 + integration 2））
+  - `uv run ruff format --check .` → **105 files already formatted**
+  - `uv run pytest -q` → **910 passed**（`tests/unit/` 893 件 + `tests/integration/` 17 件、テストファイル 40 件（unit 38 + integration 2））
   - `uv run python tools/verify_provenance.py` → `OK: vendored files under ... match ...`（exit 0）
+  - `uv run python tools/check_docs_consistency.py` → `OK: 15 documents checked, 0 violations`（exit 0）
+  - `uv run python tools/owner_check.py` → 結果 ✅ 22 / ❌ 0 / ⏭ 0（exit 0）
 
 ---
 
@@ -37,7 +39,7 @@
 | 9 | 引用率および評価指標を算出できる | 達成 | `benchmarks/evaluators/citation.py`, `benchmarks/metrics/*.py`, 各指標テスト, E19/E20 実行記録 |
 | 10 | 独自アルゴリズムを追加できる | 達成 | `src/qigeo/optimizers/base.py`, `registry.py`, `src/qigeo/optimizers/qi_geo/`, `tests/unit/test_optimizer_*.py`, `tests/unit/test_qi_geo*.py` |
 | 11 | 評価用クエリのデータリークを防止できる | 達成 | `src/qigeo/optimizers/base.py`, `tests/unit/test_optimizer_interface.py` |
-| 12 | 単体テストが通過している | 達成 | `uv run pytest -q` 817 passed（2026-12-21 時点） |
+| 12 | 単体テストが通過している | 達成 | `uv run pytest -q` 910 passed（2026-12-21 時点） |
 | 13 | 実験条件と結果を保存できる | 達成 | `src/qigeo/manifest.py`, `benchmarks/runner.py`, E19/E20 実行記録 |
 | 14 | README にセットアップと実行方法が記載されている | 達成 | `README.md` §11〜§14 |
 | 15 | 原論文・上流実装との差異が明文化されている | 達成 | `README.md` §14, `docs/upstream-integration.md`, `docs/implementation-plan.md` §3 / T4-4 |
@@ -104,7 +106,7 @@
 - 根拠:
   - `src/qigeo/optimizers/identity.py`（`identity` オプティマイザ、LLM 呼び出し 0 回）
   - `configs/smoke.yaml` / `configs/real-smoke.yaml` の `optimizers` に `identity` を含む
-  - テスト: `tests/unit/test_optimizer_registry.py::test_identity_optimizer_preserves_text_and_source_id`, `::test_identity_optimizer_makes_no_llm_calls`、`tests/integration/test_smoke.py`（5 件）、`tests/integration/test_runner.py`（8 件）
+  - テスト: `tests/unit/test_optimizer_registry.py::test_identity_optimizer_preserves_text_and_source_id`, `::test_identity_optimizer_makes_no_llm_calls`、`tests/integration/test_smoke.py`（5 件）、`tests/integration/test_runner.py`（12 件）
   - 実行記録: E19 `20261220T155222Z-37b30cd1` の `results.jsonl` step 2 に未最適化の回答 5 本を記録（API 1 回、5,535 prompt / 1,245 completion tokens）
 
 ### 2.8 既存 GEO 手法を実行できる
@@ -154,12 +156,12 @@
 ### 2.12 単体テストが通過している
 
 - 判定: **達成**
-- 根拠: `uv run pytest -q` → **817 passed**（2026-12-21、Python 3.12.13）
-  - `tests/unit/`: 804 件（36 ファイル）
-  - `tests/integration/`: 13 件（`tests/integration/test_smoke.py` 5 件、`tests/integration/test_runner.py` 8 件）
-- テストファイル一覧（`tests/unit/`、36 ファイル）:
-  - `test_answer_generator.py`, `test_citation_rate.py`, `test_citation.py`, `test_code_fence.py`, `test_cost.py`, `test_derived_metrics.py`, `test_generic_llm.py`, `test_geobench.py`, `test_live_article.py`, `test_live_pool.py`, `test_live_qi_geo_h1.py`, `test_live_qi_geo_h1_human.py`, `test_live_qi_geo_review.py`, `test_live_queries.py`, `test_live_runner.py`, `test_llm_cache.py`, `test_llm_client.py`, `test_manifest.py`, `test_objective_metrics.py`, `test_optimizer_interface.py`, `test_optimizer_registry.py`, `test_original_geo.py`, `test_provenance.py`, `test_qi_geo_blocks.py`, `test_qi_geo_config.py`, `test_qi_geo_edits.py`, `test_qi_geo_graph_stages.py`, `test_qi_geo_integration.py`, `test_qi_geo_stages.py`, `test_qi_geo.py`, `test_runner_config.py`, `test_smoke.py`, `test_subjective.py`, `test_upstream_metrics.py`, `test_upstream_prompts.py`, `test_web_search_client.py`
-  - うち `test_live_article.py` / `test_live_pool.py` / `test_live_queries.py` / `test_live_runner.py` / `test_web_search_client.py` の 5 ファイルはライブ検証（issue #1〜#4）で、`test_live_qi_geo_h1.py` / `test_qi_geo*.py` の 8 ファイルは QI-GEO 実装フェーズ（issue #8〜#16）で、`test_live_qi_geo_h1_human.py` / `test_live_qi_geo_review.py` の 2 ファイルは次期検証（issue #20・#21）で追加した。DoD の判定自体はテスト追加の前後で変わらない。
+- 根拠: `uv run pytest -q` → **910 passed**（2026-12-21、Python 3.12.13）
+  - `tests/unit/`: 893 件（38 ファイル）
+  - `tests/integration/`: 17 件（`tests/integration/test_smoke.py` 5 件、`tests/integration/test_runner.py` 12 件）
+- テストファイル一覧（`tests/unit/`、38 ファイル）:
+  - `test_answer_generator.py`, `test_citation_rate.py`, `test_citation.py`, `test_code_fence.py`, `test_cost.py`, `test_derived_metrics.py`, `test_docs_consistency.py`, `test_generic_llm.py`, `test_geobench.py`, `test_live_article.py`, `test_live_pool.py`, `test_live_qi_geo_h1.py`, `test_live_qi_geo_h1_human.py`, `test_live_qi_geo_review.py`, `test_live_queries.py`, `test_live_runner.py`, `test_llm_cache.py`, `test_llm_client.py`, `test_manifest.py`, `test_objective_metrics.py`, `test_optimizer_interface.py`, `test_optimizer_registry.py`, `test_original_geo.py`, `test_owner_check.py`, `test_provenance.py`, `test_qi_geo_blocks.py`, `test_qi_geo_config.py`, `test_qi_geo_edits.py`, `test_qi_geo_graph_stages.py`, `test_qi_geo_integration.py`, `test_qi_geo_stages.py`, `test_qi_geo.py`, `test_runner_config.py`, `test_smoke.py`, `test_subjective.py`, `test_upstream_metrics.py`, `test_upstream_prompts.py`, `test_web_search_client.py`
+  - うち `test_live_article.py` / `test_live_pool.py` / `test_live_queries.py` / `test_live_runner.py` / `test_web_search_client.py` の 5 ファイルはライブ検証（issue #1〜#4）で、`test_live_qi_geo_h1.py` / `test_qi_geo*.py` の 8 ファイルは QI-GEO 実装フェーズ（issue #8〜#16）で、`test_live_qi_geo_h1_human.py` / `test_live_qi_geo_review.py` の 2 ファイルは次期検証（issue #20・#21）で、`test_docs_consistency.py` / `test_owner_check.py` の 2 ファイルは恒久対応（issue #30・#31）で追加した。DoD の判定自体はテスト追加の前後で変わらない。
 - `tests/integration/test_smoke.py` の 5 件: `test_smoke_config_matches_t6_1_requirements`, `test_smoke_cli_creates_manifest_and_results`, `test_smoke_cli_makes_zero_external_network_requests`, `test_smoke_results_cover_all_phase6_steps`, `test_smoke_fake_llm_two_runs_produce_identical_results`
 - 補足: テストはネットワーク不要で実行できる。GEO-Bench のローカルキャッシュが無い環境では、実データを使う結合テストはスキップされる（`docs/reproduction-protocol.md` §4）。
 
@@ -168,7 +170,7 @@
 - 判定: **達成**
 - 根拠:
   - `src/qigeo/manifest.py`（`MANIFEST_FIELDS` 18 項目 + 失敗時 `error`、アトミック書き込み）、`benchmarks/runner.py`（`experiments/<run_id>/manifest.json` と `results.jsonl`、step 1〜8）
-  - テスト: `tests/unit/test_manifest.py`（7 件。`test_initial_repo_without_commit_reports_none_sha_and_dirty_true`, `test_write_manifest_writes_json_atomically` など）、`tests/integration/test_runner.py`（8 件）、`tests/integration/test_smoke.py`（5 件）
+  - テスト: `tests/unit/test_manifest.py`（7 件。`test_initial_repo_without_commit_reports_none_sha_and_dirty_true`, `test_write_manifest_writes_json_atomically` など）、`tests/integration/test_runner.py`（12 件）、`tests/integration/test_smoke.py`（5 件）
   - 実行記録: E19 `20261220T155222Z-37b30cd1`（manifest + 19 レコード）、E20 Run 1 `20261220T160029Z-8e460ee7`、Run 2 `20261220T160051Z-0aaf8cc0`、キャッシュ再実行 `20261220T160112Z-266986ef`（`docs/reproduction-protocol.md` §6, §7）
 - 補足: `experiments/` は `.gitignore` 対象であり、結果・キャッシュはコミットしない。初回コミット前のため E19/E20 の `manifest.json` は `git_sha: null`、`dirty: true` である。
 
@@ -214,11 +216,13 @@
 | コマンド | 結果 |
 |---|---|
 | `uv run ruff check .` | All checks passed! |
-| `uv run ruff format --check .` | 101 files already formatted |
-| `uv run pytest -q` | 817 passed（unit 804 + integration 13、テストファイル 38 件） |
+| `uv run ruff format --check .` | 105 files already formatted |
+| `uv run pytest -q` | 910 passed（unit 893 + integration 17、テストファイル 40 件） |
 | `uv run python tools/verify_provenance.py` | OK（exit 0） |
+| `uv run python tools/check_docs_consistency.py` | OK: 15 documents checked, 0 violations（exit 0） |
+| `uv run python tools/owner_check.py` | 結果 ✅ 22 / ❌ 0 / ⏭ 0（exit 0） |
 
-DoD 15 項目の判定は E1〜E21 完了時点（2026-12-20）のまま変えない。ライブ検証（issue #6）の完了チェックと混入チェックは `documents/live-validation-checklist.md`、QI-GEO 実装フェーズ（issue #8〜#13・#15・#16）と次期検証（issue #17〜#22）の完了確認は `documents/qi-geo-checklist.md` にある。
+DoD 15 項目の判定は E1〜E21 完了時点（2026-12-20）のまま変えない。ライブ検証（issue #6）の完了チェックと混入チェックは `documents/live-validation-checklist.md`、QI-GEO 実装フェーズ（issue #8〜#13・#15・#16）・次期検証（issue #17〜#22）・恒久対応フェーズ（issue #30〜#34）の完了確認は `documents/qi-geo-checklist.md` にある。
 
 ---
 

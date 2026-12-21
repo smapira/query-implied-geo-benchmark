@@ -19,7 +19,7 @@ Query Implied Generative Engine Optimization（QI-GEO）の再現実験および
 - H3：検索クエリの表現が変化しても、最適化による改善効果が一定程度維持される。
 - H4：本手法は日本語および実際のWebコンテンツにも適用可能である。
 
-現状（2026-12-21）: H1 は主クエリの LLM 判定パイロット 3 回（#11・#15・#16）でいずれも **不支持**（カバレッジ 47.1% → 41.2% → 11.8%、見出しベースライン 100%、妥当性 5/5。人手 2 名による独立判定は未実施）。H3 の第一歩として言い換えクエリセット（`configs/live-cbx-paraphrases.yaml`、17 本）で H1 パイロットを 1 回実施（#18、カバレッジ 2/17 = 11.8%、見出し 100%、同数 70.6%、妥当性 5/5）し、**不支持**（1 回のみの実行で非決定性が大きい）。H2 は固定プールのパイロット（#12、5 クエリ中 2 評価・回答 6 本）で `qi_geo` の `pawc` 0.9167 が `identity` 0.8500 を上回ったが **結論不能**、本実験（#19、17 クエリ × 12 optimizer、9 評価クエリ・回答 324 本）では `qi_geo` の `pawc` 0.8000 が `identity` 0.8304 を下回り（mean_gain -0.0304、95% CI [-0.0776, +0.0197]）、**改善の証拠なし（結論不能）**。保護セクション編集の人手レビュー手順（#20、`benchmarks/live/qi_geo_review.py`）と人手 H1 判定キット（#21、`benchmarks/live/qi_geo_h1_human.py`）は整備済みだが、人手 2 名による判定の実施・回収、H2 の独立 2 回目（再現性確認）、H3 の本格検証・H4、L2（公開後の効果測定）は未実施。`web_search` の追加課金（$10 / 1k calls、`gpt-5.4-mini` 固有料率は未公表のため前提値）は #17 で pricing に反映済みで、実請求額は未確認。判定基準・閾値は変更していない。詳細は `docs/live-validation-protocol.md` §11（H3 は §11.8、H2 本実験は §11.9、保護セクションのレビューは §11.10、人手判定は §11.11）と `documents/qi-geo-checklist.md`。 GEO-Bench 上での QI-GEO 再現（#33、run `20261221T150007Z-7c5b2dd1`、30 件・n=3、4.16297625 USD）では `qi_geo` の点推定は PAWC +0.0202（相対 +23.3%、95% CI [-0.0038, +0.0510]）、citation_rate 0.7222→0.7667（+4.44pt）、主観 G-Eval（5 件）2.9905→3.0286（+1.27%、95% CI [-0.2095, +0.2286]）で論文と同方向だが、CI は 0 を含み主観 +17.6% と WTR 0.70 は再現できなかった（**部分的一致・結論不能**）。詳細は `docs/reproduction-protocol.md` §8・`docs/live-validation-protocol.md` §12。
+現状（2026-12-21）: H1 は主クエリの LLM 判定パイロット 3 回（#11・#15・#16）でいずれも **不支持**（カバレッジ 47.1% → 41.2% → 11.8%、見出しベースライン 100%、妥当性 5/5。人手 2 名による独立判定は未実施）。H3 の第一歩として言い換えクエリセット（`configs/live-cbx-paraphrases.yaml`、17 本）で H1 パイロットを 1 回実施（#18、カバレッジ 2/17 = 11.8%、見出し 100%、同数 70.6%、妥当性 5/5）し、**不支持**（1 回のみの実行で非決定性が大きい）。H2 は固定プールのパイロット（#12、5 クエリ中 2 評価・回答 6 本）で `qi_geo` の `pawc` 0.9167 が `identity` 0.8500 を上回ったが **結論不能**、本実験（#19、17 クエリ × 12 optimizer、9 評価クエリ・回答 324 本）では `qi_geo` の `pawc` 0.8000 が `identity` 0.8304 を下回り（mean_gain -0.0304、95% CI [-0.0776, +0.0197]）、**改善の証拠なし（結論不能）**。保護セクション編集の人手レビュー手順（#20、`benchmarks/live/qi_geo_review.py`）と人手 H1 判定キット（#21、`benchmarks/live/qi_geo_h1_human.py`）は整備済みだが、人手 2 名による判定の実施・回収、H2 の独立 2 回目（再現性確認）、H3 の本格検証・H4、L2（公開後の効果測定）は未実施。`web_search` の追加課金（$10 / 1k calls、`gpt-5.4-mini` 固有料率は未公表のため前提値）は #17 で pricing に反映済みで、実請求額は未確認。判定基準・閾値は変更していない。詳細は `docs/live-validation-protocol.md` §11（H3 は §11.8、H2 本実験は §11.9、保護セクションのレビューは §11.10、人手判定は §11.11）と `documents/qi-geo-checklist.md`。 GEO-Bench 上での QI-GEO 再現（#33、run `20261221T150007Z-7c5b2dd1`、30 件・n=3、4.16297625 USD）では `qi_geo` の点推定は PAWC +0.0202（相対 +23.3%、95% CI [-0.0038, +0.0510]）、citation_rate 0.7222→0.7667（+4.44pt）、主観 G-Eval（5 件）2.9905→3.0286（+1.27%、95% CI [-0.2095, +0.2286]）で論文と同方向だが、CI は 0 を含み主観 +17.6% と WTR 0.70 は再現できなかった（**部分的一致・結論不能**）。詳細は `docs/reproduction-protocol.md` §8・`docs/live-validation-protocol.md` §12。恒久対応フェーズ（S1〜S5、issue #30〜#34）で、ドキュメント整合の自動検査（`tools/check_docs_consistency.py`）・オーナー向けのオフライン一括確認（`tools/owner_check.py`、22 項目）・承認済みの保護セクション編集を計測に反映する `review_file`（issue #32）・手順書 [docs/owner-runbook.md](docs/owner-runbook.md) を整備した。作業範囲と未実施事項は `documents/qi-geo-checklist.md`、タスクの直列計画は `documents/schedule.md` §2.3。オフライン確認は費用 0 で、人手が要るのは保護セクションのレビュー・H1 の人手判定・実測の追加実行だけ。判定基準・閾値・プロンプト・ガードレールは結果を見ても変更していない。
 
 ## 3. 処理パイプライン
 
@@ -199,6 +199,8 @@ uv run python tools/check_docs_consistency.py
 
 `tools/check_docs_consistency.py` はドキュメントの整合を検査する（`AGENTS.md`・`README.md`・`documents/*.md`・`docs/**/*.md` の相対リンク、バッククォート内のリポジトリパス、`docs/live-validation-protocol.md` の節参照、`AGENTS.md` §3.4 と `documents/schedule.md` の issue 一覧）。違反があれば種類・ファイル・行を列挙して exit 1、0 件なら `OK:` を出して exit 0 を返す。標準ライブラリのみ・ネットワーク不要。ドキュメントを更新したら実行する。
 
+最終確認の 6 コマンドは、この節の 4 コマンドに §12.2 の `uv run python tools/verify_provenance.py` と §11.5 の `uv run python tools/owner_check.py` を加えたもの。issue #34 時点の結果は `documents/qi-geo-checklist.md` §6 にある（`pytest -q` は 910 passed、`ruff format --check .` は 105 files）。
+
 ### 12.2 プロヴェナンス検証
 
 ```sh
@@ -239,7 +241,7 @@ uv run python benchmarks/runner.py --config configs/smoke.yaml
 
 ### 12.5 ライブ検証（自社サイト CBX ページ）
 
-公開済みの自社 CBX ページ（https://www.thch-vape.shop/guide/substance/cbx）を対象に、実際の生成 AI 検索（OpenAI Responses API の `web_search`）での引用状況と、固定候補プールでの GEO 比較を計測する。設計・手順・結果・QI-GEO 接続設計は [docs/live-validation-protocol.md](docs/live-validation-protocol.md)、issue #1〜#7 の完了状況・実測値・未実施事項・混入チェックは [documents/live-validation-checklist.md](documents/live-validation-checklist.md)、オーナー向けの 1 枚手引き（オフライン確認 → 費用の安い順の実測メニュー → 人手作業 → 結果の読み方）は [docs/owner-runbook.md](docs/owner-runbook.md) を参照。オフライン確認は §11.5 の `uv run python tools/owner_check.py`（費用 0・API キー不要）。
+公開済みの自社 CBX ページ（https://www.thch-vape.shop/guide/substance/cbx）を対象に、実際の生成 AI 検索（OpenAI Responses API の `web_search`）での引用状況と、固定候補プールでの GEO 比較を計測する。設計・手順・結果・QI-GEO 接続設計は [docs/live-validation-protocol.md](docs/live-validation-protocol.md)、issue #1〜#7 の完了状況・実測値・未実施事項・混入チェックは [documents/live-validation-checklist.md](documents/live-validation-checklist.md)、オーナー向けの 1 枚手引き（オフライン確認 → 費用の安い順の実測メニュー → 人手作業 → 結果の読み方）は [docs/owner-runbook.md](docs/owner-runbook.md) を参照。オフライン確認は §11.5 の `uv run python tools/owner_check.py`（費用 0・API キー不要、4 グループ 22 項目で、`configs/geobench-qi-geo.yaml` を含む 9 設定の `--dry-run` と 2 ファイルの読み込みも行う）。
 
 - 必要環境
   - `OPENAI_API_KEY`（§12.4 と同じく環境変数で渡す。ランナーは `.env` を自動読み込みしない）
@@ -409,7 +411,10 @@ uv run python benchmarks/runner.py --config configs/smoke.yaml
   # 設定検証のみ（API を呼ばない）:
   uv run python benchmarks/runner.py --config configs/geobench-qi-geo.yaml --dry-run
   # 小規模確認（先頭 3 件など）: --limit 3
+  uv run python benchmarks/runner.py --config configs/geobench-qi-geo.yaml --limit 3
   ```
+
+  費用の上限はトップレベル `budget_usd`（この設定は 15 USD）。累積の記録費用が上限を超えた時点で中止し、`manifest.json` に `error` と部分的な usage / 費用を残す。`--limit` と `--experiments-dir` は YAML を書き換えずに上書きできる（`docs/live-validation-protocol.md` §12.3）。
 
   2026-12-21 時点の結果（本実行 `20261221T150007Z-7c5b2dd1`、pilot `20261221T144021Z-a208da72`）:
   GEO-Bench test split 30 件（seed 42）× 12 optimizer × n=3、回答 1,170 本、主観 G-Eval
@@ -457,7 +462,7 @@ query-implied-geo-benchmark/
 主要ドキュメント:
 
 - [documents/plan.md](documents/plan.md) — 統合計画（§12 Definition of Done）
-- [documents/schedule.md](documents/schedule.md) — 実装スケジュール（E1〜E21、決定事項 U1〜U11）
+- [documents/schedule.md](documents/schedule.md) — 実装スケジュール（E1〜E21、QI-GEO 実装 Q1〜Q6、次期検証 R1〜R6、恒久対応 S1〜S5、決定事項 U1〜U11）
 - [docs/upstream-audit.md](docs/upstream-audit.md) — Phase 0 上流調査レポート
 - [docs/adr/0001-upstream-integration.md](docs/adr/0001-upstream-integration.md) — 統合方式の ADR（選択的 Vendoring + Adapter）
 - [docs/upstream-integration.md](docs/upstream-integration.md) — 上流統合の判定・除外ファイル・vendored ファイル一覧
@@ -467,7 +472,7 @@ query-implied-geo-benchmark/
 - [docs/live-validation-protocol.md](docs/live-validation-protocol.md) — ライブ検証プロトコル（CBX ページのベースライン計測・固定プール比較・公開後 L2 設計・QI-GEO 接続設計・QI-GEO 実装/検証記録 §11）
 - [docs/owner-runbook.md](docs/owner-runbook.md) — オーナー向けランブック（オフライン確認・費用の安い順の実測メニュー・人手レビュー/H1 人手判定・結果の読み方・トラブル対処）
 - [documents/live-validation-checklist.md](documents/live-validation-checklist.md) — ライブ検証（issue #1〜#7）の完了状況・実測値・未実施事項・混入チェック
-- [documents/qi-geo-checklist.md](documents/qi-geo-checklist.md) — QI-GEO 実装フェーズ（issue #8〜#13・#15・#16、トラッキング #14）と次期検証（issue #17〜#22、トラッキング #23）の完了状況・根拠・費用合計・未実施事項・混入チェック
+- [documents/qi-geo-checklist.md](documents/qi-geo-checklist.md) — QI-GEO 実装フェーズ（issue #8〜#13・#15・#16、トラッキング #14）、次期検証（issue #17〜#22、トラッキング #23）、恒久対応フェーズ（issue #30〜#34、トラッキング #35）の完了状況・根拠・費用合計（7.58959575 USD）・未実施事項・混入チェック
 - [docs/real-smoke-cost-estimate.md](docs/real-smoke-cost-estimate.md) — 実 LLM 最小スモークの費用見積りと実測
 - [docs/dod-checklist.md](docs/dod-checklist.md) — Definition of Done 15 項目の達成状況と根拠
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — 第三者帰属表示

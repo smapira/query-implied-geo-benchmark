@@ -15,7 +15,7 @@
 - Python 3.12 と `uv`（`.python-version` と `uv.lock`）。初回のみ `uv sync --locked`、GEO-Bench の取得（[README.md](../README.md) §11.4、初回約 87.6 MB）、必要なら NLTK の `punkt_tab` 取得（§11.3）を行う。
 - 実 API には `OPENAI_API_KEY` を環境変数で渡す。ランナーは `.env` を自動読み込みしないので、`set -a; . ./.env; set +a` などで export する。キーの値はファイル・ドキュメント・結果に書かない（README §10・§12.4）。
 - `experiments/` は `.gitignore` 対象。実行結果・診断・候補文書・レビュー/盲検シート・記事本文・回答本文は `experiments/<run_id>/` にのみ保存され、コミットしない。
-- 費用は `configs/pricing.yaml` の単価に基づく記録額（USD）。単価はサンプル・要確認（README §14.4）。目安: H1 約 $0.16/回（上限 1 USD）、H2 パイロット 約 $0.12（上限 1 USD）、H2 本実験 約 $1.31（上限 5 USD）、L2 は protocol §8（上限 15 USD は要承認）。
+- 費用は `configs/pricing.yaml` の単価に基づく記録額（USD）。単価はサンプル・要確認（README §14.4）。目安: H1 約 $0.16/回（上限 1 USD）、H2 パイロット 約 $0.12（上限 1 USD）、H2 本実験 約 $1.31（上限 5 USD）、GEO-Bench 再現 約 $5.03（記録 5.02758975 USD、上限 15 USD/実行）、L2 は protocol §8（上限 15 USD は要承認）。実請求額は未確認。
 - オフライン確認はネットワーク不要。実測は対象ページ取得と OpenAI API にネットワークが必要。
 
 ## ① まずオフライン確認（費用 0・API キー不要）
@@ -31,7 +31,8 @@ uv run python tools/owner_check.py --skip-tests
 uv run python tools/owner_check.py --json
 ```
 
-- 表示は 4 グループ（環境 → 設定の妥当性 → `experiments/` の状態 → 機構のオフライン演習）。各項目に ✅ / ❌ と、失敗時は「次にやること」が出る。すべて ✅ なら exit 0、❌ があれば exit 1。
+- 表示は 4 グループ（環境 → 設定の妥当性 → `experiments/` の状態 → 機構のオフライン演習）で計 22 項目。各項目に ✅ / ❌ と、失敗時は「次にやること」が出る。すべて ✅ なら exit 0、❌ があれば exit 1。
+- 環境は `uv`・Python 3.12 と検証コマンド（`ruff check .`・`ruff format --check .`・`pytest -q`・`tools/verify_provenance.py`・`tools/check_docs_consistency.py`）。設定の妥当性は `configs/smoke.yaml`・`configs/real-smoke.yaml`・`configs/geobench-qi-geo.yaml`・`configs/default.yaml`・`configs/live-cbx*.yaml` の計 9 設定の `--dry-run` と、`configs/pricing.yaml`・`configs/live-cbx-queries.yaml` の読み込みで見る。
 - 機構のオフライン演習は **一時ディレクトリのみ** を使い、リポジトリの `experiments/` を汚さない。合成データで (a) 保護セクションのレビュー（`export` → `approve` → `apply`）、(b) H1 人手判定（`export` × 2 → 合成 CSV → `score`）、(c) Fake LLM のスモーク（`benchmarks/runner.py --config configs/smoke.yaml`、費用 0）を実行する。
 - (c) には GEO-Bench のローカルキャッシュが必要（README §11.4）。無い場合は ❌ になるので、先に一度オンラインで取得する。
 - `experiments/` が無ければ「まだ実行なし」と表示する。既存の `experiments/<run_id>/` があれば、種類（smoke / live / pool / h1）、manifest の有無、`error` の有無、記録費用、開始時刻、`qi_geo` 診断の有無を一覧する。
@@ -45,8 +46,10 @@ uv run python tools/owner_check.py --json
 | 1 | QI-GEO H1 パイロット（クエリなしで意図推定） | `uv run python benchmarks/live/qi_geo_h1.py --config configs/live-cbx-qi-geo-h1.yaml` | 約 $0.16/回（上限 1 USD、実測 0.160〜0.245 USD） | 約 2〜3 分（実測 109〜127 秒） | `experiments/<run_id>/` の `manifest.json` / `results.jsonl` / `report.md` / `optimized_document.txt` / `qi_geo/` | `report.md` のカバレッジ・妥当性・見出しベースライン比較。判定基準は protocol §9.5.1（17 本のカバレッジ 50% 以上かつ見出しベースラインより +20pt 以上、ギャップ妥当性 70% 以上）。LLM 判定は補助で、人手 2 名の判定は ③ |
 | 2 | QI-GEO H2 パイロット（固定プール・5 クエリ） | `uv run python benchmarks/live/pool_runner.py --config configs/live-cbx-qi-geo.yaml` | 約 $0.12（記録額 0.123608 USD、上限 1 USD） | 約 1 分（実測 63.5 秒） | `experiments/<run_id>/` の `manifest.json` / `results.jsonl` / `report.md` / `optimized_documents/` / `qi_geo/` | `report.md` の optimizer 別 `pawc`（`qi_geo` 対 `identity`）、スキップされたクエリ。2 クエリ程度しか評価できず結論不能になりやすい（protocol §11.7.5） |
 | 3 | QI-GEO H2 本実験（固定プール・17 クエリ × 12 optimizer） | `uv run python benchmarks/live/pool_runner.py --config configs/live-cbx-full-pool.yaml` | 約 $1.31（実測 1.307671 USD、上限 5 USD） | 約 8 分（実測 451.2 秒） | 同上 | `pawc` の `qi_geo` 対 `identity` の mean_gain・95% CI・WTR・WCP・DR、`skipped_queries`。再現性確認の 2 回目は別予算（約 $1.3、上限 5 USD、issue #27） |
-| 4 | L2（公開後の効果測定、関門①＋②） | protocol §8 の手順（コンテンツゲート・公開後の前後計測） | protocol §8.6 を参照（トークン単価のみの主計画 約 9.18 USD、`web_search` 追加課金込みの再試算は §6.7・§8.6、上限 15 USD は要承認） | 最短 28 日 | protocol §8 の記録先 | protocol §8.5・§8.7（クエリ単位の前後差、対照補正、中止基準） |
+| 4 | GEO-Bench 上での QI-GEO 再現（論文の主張値の追試、30 件 × 12 optimizer × n=3、主観 G-Eval は先頭 5 件） | `uv run python benchmarks/runner.py --config configs/geobench-qi-geo.yaml` | 約 $5.03（pilot 0.8646135 + 本実行 4.16297625 USD、上限 15 USD/実行、`web_search` 不使用） | pilot 約 20 分（1,177 秒）・本実行 約 73 分（4,366 秒） | `experiments/<run_id>/` の `manifest.json` / `results.jsonl` / `qi_geo/` | `results.jsonl` の `pawc`・`word_count_impression`・`citation_rate` と主観 G-Eval（`subjective`）、`derived_metrics`（`qi_geo` 対 `identity`）、`manifest.json` の `cost_usd` / `error`。2026-12-21 の結果は **部分的一致・結論不能**（`docs/reproduction-protocol.md` §8） |
+| 5 | L2（公開後の効果測定、関門①＋②） | protocol §8 の手順（コンテンツゲート・公開後の前後計測） | protocol §8.6 を参照（トークン単価のみの主計画 約 9.18 USD、`web_search` 追加課金込みの再試算は §6.7・§8.6、上限 15 USD は要承認） | 最短 28 日 | protocol §8 の記録先 | protocol §8.5・§8.7（クエリ単位の前後差、対照補正、中止基準） |
 
+- GEO-Bench 再現はまず小規模確認（pilot）で手順と出力を確かめ、本実行はそのあとに 1 回だけ回す: `uv run python benchmarks/runner.py --config configs/geobench-qi-geo.yaml --dry-run` → `... --limit 3` → `...`（`--limit` と `--experiments-dir` は YAML を書き換えずに上書きできる）。費用の上限はトップレベルの `budget_usd`（`configs/geobench-qi-geo.yaml` は 15 USD）で、累積の記録費用が超えた時点で中止し `manifest.json` に `error` と部分的な usage / 費用を残す。主観 G-Eval は `subjective.enabled: true` と `subjective.max_items`（既定の設定は 5）で有効になる。手順と 12 optimizer の表は `docs/reproduction-protocol.md` §8、要約は `docs/live-validation-protocol.md` §12。
 - H1 の結果は LLM 判定（`results.jsonl` と `report.md`）と人手判定（③）を分けて記録する。これまでの LLM 判定は 3 回＋言い換え 1 回でいずれも不支持（README §2）。
 - **保護セクションの承認済み編集を含めて H2 を測る場合**: 先に ③ のレビューで 2 名が `approve` した `experiments/<run_id>/qi_geo_review.yaml` を用意し、H2 設定（`configs/live-cbx-qi-geo.yaml` または `configs/live-cbx-full-pool.yaml` を複製）のトップレベルに `review_file: experiments/<review_run_id>/qi_geo_review.yaml` を追記してから、`uv run python benchmarks/live/pool_runner.py --config <複製した設定>` を実行する（`--dry-run` で指定を確認できる。`optimizers` に `qi_geo` と `qi_geo.diagnostics: true` が必要）。結果は `manifest.json` / `results.jsonl` の `review` と `report.md` の「承認済み編集 (review_file)」行で確認する（protocol §11.10.9）。`qi_geo_h1.py` も同じ `review_file` を受け付ける（H1 の判定値は変わらない）。
 - H2 の `citation_rate` は固定プール条件で 1.0 の天井になりやすい。主指標は `pawc` と派生指標（§④）。
@@ -100,8 +103,8 @@ uv run python benchmarks/live/qi_geo_h1_human.py score --run-id <run_id> \
 
 | 見るもの | ファイル | 主なキー・内容 |
 |---|---|---|
-| 実行条件・費用・エラー | `experiments/<run_id>/manifest.json`（ライブ引用計測は `live_manifest.json`） | `run_id` / `started_at` / `finished_at` / `model` / `config` / `cost_usd` / `web_search_cost_usd` / `web_search_calls` / `usage_total` / `wall_time_sec` / `error`（失敗時）。H1 は `h1` / `coverage` / `validity` / `judge`、H2 は `optimizers` / `evaluated_queries` / `skipped_queries` / `pool_limits`、`review_file` 指定時は `review`（レビュー YAML のパスと SHA-256、承認・却下・未承認・ガードレール拒否の件数） |
-| クエリ・回答ごとの記録 | `experiments/<run_id>/results.jsonl` | 1 行 1 JSON。`type` / `step` ごとのレコード。H1 は条件別カバレッジと LLM 判定、H2 は optimizer 別・クエリ別の指標とスキップ理由（`skipped` / `skip_reason`） |
+| 実行条件・費用・エラー | `experiments/<run_id>/manifest.json`（ライブ引用計測は `live_manifest.json`） | `run_id` / `started_at` / `finished_at` / `model` / `config` / `cost_usd` / `web_search_cost_usd` / `web_search_calls` / `usage_total` / `wall_time_sec` / `error`（失敗時）。H1 は `h1` / `coverage` / `validity` / `judge`、H2 は `optimizers` / `evaluated_queries` / `skipped_queries` / `pool_limits`、`review_file` 指定時は `review`（レビュー YAML のパスと SHA-256、承認・却下・未承認・ガードレール拒否の件数）、GEO-Bench 再現は `config` に含まれる `subjective`（`enabled` / `max_items`）と `budget_usd` |
+| クエリ・回答ごとの記録 | `experiments/<run_id>/results.jsonl` | 1 行 1 JSON。`type` / `step` ごとのレコード。H1 は条件別カバレッジと LLM 判定、H2 は optimizer 別・クエリ別の指標とスキップ理由（`skipped` / `skip_reason`）、GEO-Bench 再現は回答ごとの `pawc` / `word_count_impression` / `citation_rate` と主観 G-Eval（step 6）、`derived_metrics`（step 7、主観は `metric: "subjective"`） |
 | 人間向けサマリ | `experiments/<run_id>/report.md`（H1 人手判定は `qi_geo_h1_human_report.md`） | 条件表、optimizer 別・クエリ別の表、派生指標、スキップ一覧、注意書き |
 | QI-GEO の段階 01〜08 | `experiments/<run_id>/qi_geo/<sanitized source_id>.json` | ブロック抽出、関係抽出、ギャップ、ランキング、編集試行（`status` / `reason` / `review_required` / `addition` / `grounding`） |
 | 最適化後の文書 | `experiments/<run_id>/optimized_documents/<optimizer>.txt`（H1 は `optimized_document.txt`） | optimizer ごとの最適化文書 |
@@ -121,6 +124,7 @@ uv run python benchmarks/live/qi_geo_h1_human.py score --run-id <run_id> \
 |---|---|
 | `OPENAI_API_KEY` が無い・認証エラー | ランナーは `.env` を自動読み込みしない。`set -a; . ./.env; set +a` などで環境変数に export してから実行する。キーをファイル・ドキュメント・結果に書かない |
 | 予算超過・見積もり超過で停止 | config の `budget_usd` が上限。`manifest.json` の `error` と `budget` を確認し、途中までの `results.jsonl` は残る。上限を承認なく上げない |
+| 主観 G-Eval のスコアが `None` になる・parse に失敗する | `benchmarks/metrics/subjective.py` の parse は `[1]` のような引用番号を無視し、最後のコロン以降の数値を採る。失敗したスコアは平均から除外される。プロンプト・評価基準は変えず、`results.jsonl` の生の応答と `max_tokens` を確認する（`docs/reproduction-protocol.md` §8.3） |
 | JSON 切り詰め（`invalid_json`）や `claim_check_failed` | LLM の出力が上限内に収まらず解釈できなかった、または主張保持の判定が通らなかった。`qi_geo/<source>.json` の段階別記録と `edits.attempts` の `reason` を確認する。プロンプト・閾値・ガードレールを結果に合わせて緩めない |
 | `protected_section` / `review_required` | 保護セクションに当たる提案は自動採用されない。③ の人手レビューで 2 名が `approve` したものだけを `apply` する |
 | クエリがスキップされる（`no_external_citations` / `no_competitors_after_fetch`） | 前者はライブ `web_search` が外部 URL を 0 件しか引用しなかった、後者は競合ページを取得できなかった。失敗ではなく `skipped_queries` / `results.jsonl` に記録される。評価済みクエリ数を確認する |
