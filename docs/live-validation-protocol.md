@@ -2144,6 +2144,11 @@ optimizer × n=3）。optimizer 別（評価クエリ 9 本の単純平均、`ta
   `cbx 指定薬物` では同値、残り 5 本で下がった）。
   編集数を増やすためのプロンプト・閾値・ガードレール調整は事前登録設計に反する
   ため行っていない。
+- **保護セクションの承認済み編集は本実験の値に未反映**: 本実験の `qi_geo` は
+  保護セクション提案を自動採用しないため、#25 で 2 名が承認した提案は H2 の値
+  に含まれていない。`pool_runner.py` のトップレベル `review_file` に承認済みの
+  レビュー YAML を渡すと、承認済み編集を適用した文書で H2 を測り直せる（#32、
+  §11.10.9）。判定基準・クエリ・ガードレールは変えない。
 - **固定プール（関門②）の限界**: 対象記事を必ず Source 1 に入れるため、
   `identity` でも引用率 1.0000 になる。検索エンジンが対象ページを候補に選ぶか
   （関門①）と、公開後の実検索での引用率変化は測っていない（L2、§8）。
@@ -2350,6 +2355,79 @@ uv run python benchmarks/live/qi_geo_review.py apply --run-id <run_id> --dry-run
   に次のブロックが直接続く（`...sentence.## 見出し`）ことがなくなった。
   原文は先頭の完全な接頭辞のまま保持される。#15〜#19 の実測は旧挙動で
   生成されているため、当時の最適化文書とは改行位置が 1 か所異なる。
+
+#### 11.10.9 承認済み編集を含めた H2 計測（issue #32）
+
+#25 のレビューで 2 名が `approve` した追記を、H2（固定プール比較）の回答生成に
+使う文書へ反映して測るための手順。`pool_runner.py` と `qi_geo_h1.py` が共通の
+適用関数 `apply_approved_edits`（`benchmarks/live/qi_geo_review.py`）を使う。
+
+- **適用関数**: 1 つの診断 document（`source_id`、`extraction.blocks`）と
+  レビュー YAML から、`approve` の項目だけを適用したテキストと、適用・却下・
+  未承認・ガードレール拒否の件数／理由を返す。`source_id` の一致、`anchor_id`
+  と `block_sha256` / `block_excerpt` の照合、段階 08 と同じガードレール再検査
+  （空追記・grounding なし・数値/引用/URL/出典の追加・局所性）を行う。CLI の
+  `apply`（§11.10.1・§11.10.4）と同じ検証で、既存の CLI の挙動・エラーメッセージ
+  は変えない。
+- **H2（`pool_runner.py`）の設定**: トップレベルの `review_file`（任意、パスの
+  文字列）にレビュー YAML を指定する。指定時は `optimizers` に `qi_geo` があり
+  `qi_geo.diagnostics: true` であることが必要（設定検証でエラー）。
+- **適用の順序と整合確認**: `qi_geo` の最適化後（診断 JSON は
+  `experiments/<run_id>/qi_geo/<sanitized source_id>.json` に書かれる）、
+  回答生成の前に、その実行の診断と `review_file` を照合して `approve` 分を適用
+  する。基準文書は `optimization_document`（`pool.max_chars` で切り詰めた対象
+  記事）で、診断の `extraction.blocks` がこの文書を再現すること、診断の自動
+  採用編集だけを適用したテキストが optimizer の出力と一致することを確認し、
+  不一致は明示エラーにする（レビュー時の古い診断や別文書のレビューを黙って
+  使わない）。
+- **エラー方針**: `source_id` 不一致、`anchor_id` / `block_sha256` /
+  `block_excerpt` 不一致、基準文書・最適化文書との不一致、同じアンカーへの
+  複数 `approve` は `ReviewError` で実行を中止し、`manifest.json` に `error` を
+  残す。一方、`approve` だがガードレール再検査で違反した項目は適用せずスキップし、
+  件数と理由を記録して続行する（CLI `apply` と同じ扱い）。
+- **記録**: `manifest.json` と `results.jsonl` の `optimized_document` レコード
+  （`review` キー）に、適用した承認済み編集の件数、レビューファイルのパスと
+  SHA-256、承認/却下/未承認/ガードレール拒否の件数（`decision_counts` と
+  `not_applied_reason_counts`）、適用した項目の一覧を記録する。診断 JSON にも
+  `review_applied` を追記する（既存キーは変えない）。`review_file` 未指定時は
+  従来どおりで、`manifest.json` の `review` は `null`。
+- **H1（`qi_geo_h1.py`）**: 同じトップレベル `review_file` を受け付ける。H1 は
+  01〜07 のギャップで評価するためカバレッジ・妥当性の値は変わらないが、
+  `optimized_document.txt` と manifest / results の記録に承認済み編集を反映する。
+- **`--dry-run`**: `pool_runner.py` / `qi_geo_h1.py` とも `review_file` の指定
+  （未指定なら `review_file=(none)`）を表示する。API は呼ばない。
+
+手順（#25 のレビュー後）:
+
+```bash
+# 1) 既存の診断からレビューキューを書き出し、2 名が判定する（§11.10.1〜§11.10.2）
+uv run python benchmarks/live/qi_geo_review.py export --run-id <review_run_id>
+uv run python benchmarks/live/qi_geo_review.py apply --run-id <review_run_id> --dry-run
+
+# 2) 承認済み編集を含めた H2 を測る設定を用意する。
+#    例: configs/live-cbx-full-pool.yaml を複製し、トップレベルに追記する:
+#    review_file: experiments/<review_run_id>/qi_geo_review.yaml
+uv run python benchmarks/live/pool_runner.py --config <new_config> --dry-run
+set -a; . ./.env; set +a
+uv run python benchmarks/live/pool_runner.py --config <new_config>
+
+# 3) 記録を確認する
+#    experiments/<new_run_id>/manifest.json の review
+#    experiments/<new_run_id>/qi_geo/<sanitized source_id>.json の review_applied
+```
+
+- レビュー YAML は別 run（#25 のレビュー元）の診断から作ったものでもよいが、
+  対象記事と `pool.max_chars` が同じで、`source_id` / `anchor_id` /
+  `block_sha256` が今回の実行の切り詰め文書のブロックと一致する必要がある
+  （一致しない場合はエラーで停止する）。
+- 候補文書（`cbx_candidate_<run_id>.txt`）をコンテンツゲートへ渡す流れは
+  §11.10.2 のままで、H2 の測定だけを `review_file` で切り替える。
+- テストは `tests/unit/test_live_qi_geo_review.py`（`apply_approved_edits` の
+  approve のみ適用・`source_id` / アンカー / 本文不一致・ガードレール拒否の記録）、
+  `tests/unit/test_live_pool.py`（`review_file` の適用、manifest / results /
+  診断への記録、`--dry-run`、後方互換、`qi_geo` 無しの設定エラー）、
+  `tests/unit/test_live_qi_geo_h1.py`（`optimized_document.txt` への反映、記録、
+  `--dry-run`）で固定する。Fake LLM と合成データのみでネットワーク不要。
 
 ### 11.11 H1 人手判定の実施手順（issue #21）
 

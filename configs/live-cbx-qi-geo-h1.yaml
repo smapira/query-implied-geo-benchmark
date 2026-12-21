@@ -40,6 +40,11 @@ qi_geo:
   require_claim_check: true
   diagnostics: true
 
+# 保護セクションの人手承認済み編集を optimized_document.txt と記録に反映する場合
+# （issue #32、protocol §11.10.9）。H1 の評価（01〜07 のギャップ）は変わらない。
+# 未指定なら従来どおり自動採用分だけを保存する。
+# review_file: experiments/<run_id>/qi_geo_review.yaml
+
 # LLM クライアント（provider: openai_compatible | fake）。
 llm:
   provider: openai_compatible

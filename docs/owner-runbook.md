@@ -48,6 +48,7 @@ uv run python tools/owner_check.py --json
 | 4 | L2（公開後の効果測定、関門①＋②） | protocol §8 の手順（コンテンツゲート・公開後の前後計測） | protocol §8.6 を参照（トークン単価のみの主計画 約 9.18 USD、`web_search` 追加課金込みの再試算は §6.7・§8.6、上限 15 USD は要承認） | 最短 28 日 | protocol §8 の記録先 | protocol §8.5・§8.7（クエリ単位の前後差、対照補正、中止基準） |
 
 - H1 の結果は LLM 判定（`results.jsonl` と `report.md`）と人手判定（③）を分けて記録する。これまでの LLM 判定は 3 回＋言い換え 1 回でいずれも不支持（README §2）。
+- **保護セクションの承認済み編集を含めて H2 を測る場合**: 先に ③ のレビューで 2 名が `approve` した `experiments/<run_id>/qi_geo_review.yaml` を用意し、H2 設定（`configs/live-cbx-qi-geo.yaml` または `configs/live-cbx-full-pool.yaml` を複製）のトップレベルに `review_file: experiments/<review_run_id>/qi_geo_review.yaml` を追記してから、`uv run python benchmarks/live/pool_runner.py --config <複製した設定>` を実行する（`--dry-run` で指定を確認できる。`optimizers` に `qi_geo` と `qi_geo.diagnostics: true` が必要）。結果は `manifest.json` / `results.jsonl` の `review` と `report.md` の「承認済み編集 (review_file)」行で確認する（protocol §11.10.9）。`qi_geo_h1.py` も同じ `review_file` を受け付ける（H1 の判定値は変わらない）。
 - H2 の `citation_rate` は固定プール条件で 1.0 の天井になりやすい。主指標は `pawc` と派生指標（§④）。
 - H2 パイロットの 0.123608 USD は #17 以前の記録（トークン単価のみ）。`web_search` 追加課金込みの換算は protocol §11.7.4 を参照。
 - 実行前に費用の見積もりと上限を確認し、上限を超える見込みなら実行しない（config の `budget_usd`）。
@@ -73,6 +74,7 @@ uv run python benchmarks/live/qi_geo_review.py apply --run-id <run_id> --dry-run
 - 出力: `experiments/<run_id>/qi_geo_review.yaml` と `experiments/<run_id>/cbx_candidate_<run_id>.txt`。
 - `apply` は `approve` だけを適用し、ガードレール（数値・引用・URL・出典の創作禁止、grounding 必須、局所性）で拒否した件数は `guardrail_blocked` に出る。保護セクションの提案は 1 名の承認で適用しない（2 名で独立に確認し、不一致は協議して `note` に残す）。
 - 候補文書はサイト側の別リポジトリのコンテンツゲートへ渡す。本番記事はこのリポジトリから編集しない。
+- 承認済み編集を含めて H2 を測り直す場合は、②のメニューの説明に従って H2 設定の `review_file` に `experiments/<run_id>/qi_geo_review.yaml` を指定する。
 
 ### H1 の人手判定（protocol §11.11）
 
@@ -98,7 +100,7 @@ uv run python benchmarks/live/qi_geo_h1_human.py score --run-id <run_id> \
 
 | 見るもの | ファイル | 主なキー・内容 |
 |---|---|---|
-| 実行条件・費用・エラー | `experiments/<run_id>/manifest.json`（ライブ引用計測は `live_manifest.json`） | `run_id` / `started_at` / `finished_at` / `model` / `config` / `cost_usd` / `web_search_cost_usd` / `web_search_calls` / `usage_total` / `wall_time_sec` / `error`（失敗時）。H1 は `h1` / `coverage` / `validity` / `judge`、H2 は `optimizers` / `evaluated_queries` / `skipped_queries` / `pool_limits` |
+| 実行条件・費用・エラー | `experiments/<run_id>/manifest.json`（ライブ引用計測は `live_manifest.json`） | `run_id` / `started_at` / `finished_at` / `model` / `config` / `cost_usd` / `web_search_cost_usd` / `web_search_calls` / `usage_total` / `wall_time_sec` / `error`（失敗時）。H1 は `h1` / `coverage` / `validity` / `judge`、H2 は `optimizers` / `evaluated_queries` / `skipped_queries` / `pool_limits`、`review_file` 指定時は `review`（レビュー YAML のパスと SHA-256、承認・却下・未承認・ガードレール拒否の件数） |
 | クエリ・回答ごとの記録 | `experiments/<run_id>/results.jsonl` | 1 行 1 JSON。`type` / `step` ごとのレコード。H1 は条件別カバレッジと LLM 判定、H2 は optimizer 別・クエリ別の指標とスキップ理由（`skipped` / `skip_reason`） |
 | 人間向けサマリ | `experiments/<run_id>/report.md`（H1 人手判定は `qi_geo_h1_human_report.md`） | 条件表、optimizer 別・クエリ別の表、派生指標、スキップ一覧、注意書き |
 | QI-GEO の段階 01〜08 | `experiments/<run_id>/qi_geo/<sanitized source_id>.json` | ブロック抽出、関係抽出、ギャップ、ランキング、編集試行（`status` / `reason` / `review_required` / `addition` / `grounding`） |

@@ -18,6 +18,7 @@ import pytest
 import yaml
 
 from benchmarks.live import pool_runner as pool_runner_module
+from benchmarks.live._common import ConfigError
 from benchmarks.live.article import Article, ArticleExtractionError, ArticleFetchError
 from benchmarks.live.pool import (
     DATASET_REVISION,
@@ -49,6 +50,7 @@ from benchmarks.live.pool_runner import (
     run_pool_benchmark,
     select_queries,
 )
+from benchmarks.live.qi_geo_review import ReviewError, excerpt_text
 from benchmarks.live.queries import load_query_set
 from qigeo.llm import (
     LLMRequestError,
@@ -61,6 +63,8 @@ from qigeo.llm import (
 from qigeo.manifest import sha256_file
 from qigeo.optimizers import QiGeoOptimizer, list_optimizers
 from qigeo.optimizers.qi_geo import QiGeoConfig
+from qigeo.optimizers.qi_geo.blocks import extract_blocks
+from qigeo.optimizers.qi_geo.edits import append_addition
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 POOL_CONFIG_PATH = REPO_ROOT / "configs" / "live-cbx-pool.yaml"
@@ -73,6 +77,13 @@ COMP_A = "https://example.com/a"
 COMP_B = "https://example.org/b"
 COMP_C = "https://example.net/c"
 MODEL = "gpt-5.4-mini"
+REVIEW_SOURCE_ID = f"{TARGET_ITEM_ID}:source:0"
+REVIEW_BODY = (
+    "Alpha block says the sample stays dry.\n\n"
+    "Beta block says the sample stays cool.\n\n"
+    "Gamma block says storage is simple.\n\n"
+    "Delta block says packaging is sealed.\n"
+)
 
 
 @pytest.fixture(autouse=True)
@@ -330,6 +341,41 @@ def _pool_outcomes() -> dict[str, list[WebCitation]]:
     }
 
 
+def _review_item(
+    item_id: str,
+    block: Any,
+    addition: str | None,
+    *,
+    decision: str = "approve",
+    grounding: list[str] | None = None,
+    source_id: str = REVIEW_SOURCE_ID,
+    anchor_id: str | None = None,
+) -> dict[str, Any]:
+    return {
+        "id": item_id,
+        "source_id": source_id,
+        "anchor_id": anchor_id or block.anchor_id,
+        "block_sha256": hashlib.sha256(block.text.encode("utf-8")).hexdigest(),
+        "block_excerpt": excerpt_text(block.text),
+        "addition": addition,
+        "grounding": grounding if grounding is not None else ["synthetic grounding"],
+        "decision": decision,
+        "reviewer": "reviewer-a",
+        "note": "synthetic decision",
+    }
+
+
+def _write_review_file(
+    tmp_path: Path, items: list[dict[str, Any]], *, name: str = "review.yaml"
+) -> Path:
+    path = tmp_path / name
+    path.write_text(
+        yaml.safe_dump({"version": 1, "items": items}, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+    return path
+
+
 # --- configuration ---------------------------------------------------------
 
 
@@ -461,6 +507,7 @@ def test_minimal_config_applies_documented_defaults() -> None:
     assert config.pricing_path == "configs/pricing.yaml"
     assert config.experiments_dir == "experiments"
     assert config.budget_usd == pytest.approx(10.0)
+    assert config.review_file is None
 
 
 @pytest.mark.parametrize(
@@ -487,6 +534,15 @@ def test_minimal_config_applies_documented_defaults() -> None:
         {"model": "m", "optimizers": ["generic_llm"]},
         {"model": "m", "optimizers": ["identity", "missing"]},
         {"model": "m", "optimizers": "identity"},
+        {"model": "m", "review_file": "experiments/run/qi_geo_review.yaml"},
+        {"model": "m", "optimizers": ["identity", "qi_geo"], "review_file": ""},
+        {"model": "m", "optimizers": ["identity", "qi_geo"], "review_file": 1},
+        {
+            "model": "m",
+            "optimizers": ["identity", "qi_geo"],
+            "qi_geo": {"diagnostics": False},
+            "review_file": "experiments/run/qi_geo_review.yaml",
+        },
         {"model": "m", "pool": "x"},
         {"model": "m", "pool": {"max_competitors": 0}},
         {"model": "m", "pool": {"max_chars": 0}},
@@ -518,6 +574,36 @@ def test_load_config_invalid_yaml_raises_config_error(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="invalid YAML"):
         load_config(path)
+
+
+def test_review_file_config_requires_qi_geo_and_serializes() -> None:
+    config = parse_config(
+        {
+            "model": "m",
+            "optimizers": ["identity", "qi_geo"],
+            "review_file": "experiments/run/qi_geo_review.yaml",
+        }
+    )
+    assert config.review_file == "experiments/run/qi_geo_review.yaml"
+    assert config.to_dict()["review_file"] == "experiments/run/qi_geo_review.yaml"
+    json.dumps(config.to_dict())
+
+
+def test_review_file_requires_qi_geo_optimizer() -> None:
+    with pytest.raises(ConfigError, match="review_file requires 'qi_geo' in optimizers"):
+        parse_config({"model": "m", "review_file": "experiments/run/review.yaml"})
+
+
+def test_review_file_requires_qi_geo_diagnostics() -> None:
+    with pytest.raises(ConfigError, match="review_file requires qi_geo.diagnostics: true"):
+        parse_config(
+            {
+                "model": "m",
+                "optimizers": ["identity", "qi_geo"],
+                "qi_geo": {"diagnostics": False},
+                "review_file": "experiments/run/review.yaml",
+            }
+        )
 
 
 def test_load_config_non_mapping_yaml_raises_config_error(tmp_path: Path) -> None:
@@ -1039,6 +1125,180 @@ def test_pool_runner_qi_geo_diagnostics_false_writes_nothing(
     assert not (outcome.run_dir / "qi_geo").exists()
 
 
+def test_pool_runner_applies_approved_review_and_records_manifest(tmp_path: Path) -> None:
+    """review_file の approve のみを適用し、件数・SHA-256・理由を記録する。"""
+    pages = _pages()
+    pages[TARGET_URL] = _article(TARGET_URL, REVIEW_BODY, title="CBX")
+    blocks = extract_blocks(REVIEW_BODY).blocks
+    assert len(blocks) == 4
+    addition = "Reviewed addition notes clean storage."
+    blocked_addition = "Reviewed addition adds 7 units."
+    review_path = _write_review_file(
+        tmp_path,
+        [
+            _review_item("r001", blocks[0], addition),
+            _review_item("r002", blocks[1], "Rejected addition.", decision="reject"),
+            _review_item("r003", blocks[2], "Pending addition.", decision="pending"),
+            _review_item("r004", blocks[3], blocked_addition),
+        ],
+    )
+    config_path = _write_config(
+        tmp_path,
+        queries_path=_write_queries(tmp_path, ["q1"]),
+        overrides={
+            "optimizers": ["identity", "qi_geo"],
+            "review_file": str(review_path),
+            "pool": {"max_competitors": 2, "max_chars": 6000, "fetch_timeout_sec": 30.0},
+        },
+    )
+
+    outcome = run_pool_benchmark(
+        config_path,
+        web_search_client=_FakeWebSearchClient(_pool_outcomes()),
+        llm=_FakeLLM(_qi_geo_non_json_handler),
+        fetcher=_FakeFetcher(pages),
+    )
+
+    expected = (
+        append_addition(blocks[0].text, addition) + blocks[1].text + blocks[2].text + blocks[3].text
+    )
+    saved = (outcome.run_dir / "optimized_documents" / "qi_geo.txt").read_text(encoding="utf-8")
+    assert saved == expected
+    assert addition in saved
+    assert "Rejected addition." not in saved
+    assert "Pending addition." not in saved
+    assert blocked_addition not in saved
+    identity_saved = (outcome.run_dir / "optimized_documents" / "identity.txt").read_text(
+        encoding="utf-8"
+    )
+    assert identity_saved == REVIEW_BODY
+
+    manifest = json.loads(outcome.manifest_path.read_text(encoding="utf-8"))
+    review = manifest["review"]
+    assert review["applied"] is True
+    assert review["review_file"] == str(review_path)
+    assert review["review_file_sha256"] == sha256_file(review_path)
+    assert review["counts"]["approved_applied"] == 1
+    assert review["counts"]["guardrail_blocked"] == 1
+    assert review["decision_counts"] == {
+        "approve": 2,
+        "approve_applied": 1,
+        "approve_guardrail_blocked": 1,
+        "reject": 1,
+        "pending": 1,
+        "invalid_decision": 0,
+    }
+    assert review["not_applied_reason_counts"] == {
+        "number_added": 1,
+        "pending": 1,
+        "reviewer_reject": 1,
+    }
+    assert [entry["item_id"] for entry in review["approved_applied"]] == ["r001"]
+
+    records = _read_records(outcome.results_path)
+    optimized = next(
+        record
+        for record in records
+        if record["type"] == "optimized_document" and record["optimizer"] == "qi_geo"
+    )
+    assert optimized["optimized_chars"] == len(expected)
+    assert optimized["optimized_sha256"] == hashlib.sha256(expected.encode("utf-8")).hexdigest()
+    assert optimized["optimizer_output_chars"] == len(REVIEW_BODY)
+    assert optimized["review"]["counts"]["approved_applied"] == 1
+    identity_record = next(
+        record
+        for record in records
+        if record["type"] == "optimized_document" and record["optimizer"] == "identity"
+    )
+    assert "review" not in identity_record
+
+    diagnostics_path = outcome.run_dir / "qi_geo" / "live-cbx_target_source_0.json"
+    diagnostics = json.loads(diagnostics_path.read_text(encoding="utf-8"))
+    assert diagnostics["review_applied"]["counts"]["approved_applied"] == 1
+    assert "extraction" in diagnostics
+
+    report = outcome.report_path.read_text(encoding="utf-8")
+    assert "承認済み編集 (review_file)" in report
+    assert "適用 1 件" in report
+
+
+def test_pool_runner_without_review_file_keeps_review_none(tmp_path: Path) -> None:
+    """review_file 未指定時は manifest の review が null で、記録は従来どおり。"""
+    config_path = _write_config(
+        tmp_path,
+        queries_path=_write_queries(tmp_path, ["q1"]),
+        overrides={
+            "optimizers": ["identity"],
+            "pool": {"max_competitors": 2, "max_chars": 6000, "fetch_timeout_sec": 30.0},
+        },
+    )
+    outcome = run_pool_benchmark(
+        config_path,
+        web_search_client=_FakeWebSearchClient(_pool_outcomes()),
+        llm=_FakeLLM(_qi_geo_non_json_handler),
+        fetcher=_FakeFetcher(_pages()),
+    )
+    manifest = json.loads(outcome.manifest_path.read_text(encoding="utf-8"))
+    assert manifest["review"] is None
+    records = _read_records(outcome.results_path)
+    optimized = [record for record in records if record["type"] == "optimized_document"]
+    assert all("review" not in record for record in optimized)
+    report = outcome.report_path.read_text(encoding="utf-8")
+    assert "承認済み編集 (review_file)" not in report
+
+
+def test_pool_runner_review_source_id_mismatch_is_error(tmp_path: Path) -> None:
+    """review_file の source_id が対象文書と違うと実行エラー。"""
+    pages = _pages()
+    blocks = extract_blocks(pages[TARGET_URL].body_text).blocks
+    review_path = _write_review_file(
+        tmp_path,
+        [_review_item("r001", blocks[0], "Approved addition.", source_id="other:source:0")],
+    )
+    config_path = _write_config(
+        tmp_path,
+        queries_path=_write_queries(tmp_path, ["q1"]),
+        overrides={
+            "optimizers": ["identity", "qi_geo"],
+            "review_file": str(review_path),
+            "pool": {"max_competitors": 2, "max_chars": 6000, "fetch_timeout_sec": 30.0},
+        },
+    )
+    with pytest.raises(ReviewError, match="does not match the target document source_id"):
+        run_pool_benchmark(
+            config_path,
+            web_search_client=_FakeWebSearchClient(_pool_outcomes()),
+            llm=_FakeLLM(_qi_geo_non_json_handler),
+            fetcher=_FakeFetcher(pages),
+        )
+
+
+def test_pool_runner_review_anchor_mismatch_is_error(tmp_path: Path) -> None:
+    """review_file の anchor_id が診断ブロックに無いと実行エラー。"""
+    pages = _pages()
+    blocks = extract_blocks(pages[TARGET_URL].body_text).blocks
+    review_path = _write_review_file(
+        tmp_path,
+        [_review_item("r001", blocks[0], "Approved addition.", anchor_id="b9999")],
+    )
+    config_path = _write_config(
+        tmp_path,
+        queries_path=_write_queries(tmp_path, ["q1"]),
+        overrides={
+            "optimizers": ["identity", "qi_geo"],
+            "review_file": str(review_path),
+            "pool": {"max_competitors": 2, "max_chars": 6000, "fetch_timeout_sec": 30.0},
+        },
+    )
+    with pytest.raises(ReviewError, match="is not in the diagnostics blocks"):
+        run_pool_benchmark(
+            config_path,
+            web_search_client=_FakeWebSearchClient(_pool_outcomes()),
+            llm=_FakeLLM(_qi_geo_non_json_handler),
+            fetcher=_FakeFetcher(pages),
+        )
+
+
 def test_mid_run_failure_records_error_manifest_and_keeps_partial_results(
     tmp_path: Path,
 ) -> None:
@@ -1465,6 +1725,8 @@ def test_cli_dry_run_does_not_call_api_or_create_experiments(
     assert "budget_usd=10" in output
     assert "qi_geo_max_gaps=5" in output
     assert "qi_geo_diagnostics=true" in output
+    assert "review_file=(none)" in output
+    assert "budget_usd=10" in output
     assert f"target_url={TARGET_URL}" in output
     assert not experiments_dir.exists()
 
@@ -1485,6 +1747,7 @@ def test_cli_dry_run_reports_committed_qi_geo_config(
     assert "max_chars=6000" in output
     assert "qi_geo_max_gaps=5" in output
     assert "qi_geo_diagnostics=true" in output
+    assert "review_file=(none)" in output
     assert "budget_usd=1" in output
     assert f"target_url={TARGET_URL}" in output
     assert f"target_site={TARGET_SITE}" in output
@@ -1507,9 +1770,28 @@ def test_cli_dry_run_reports_committed_full_pool_config(
     assert "max_chars=6000" in output
     assert "qi_geo_max_gaps=5" in output
     assert "qi_geo_diagnostics=true" in output
+    assert "review_file=(none)" in output
     assert "budget_usd=5" in output
     assert f"target_url={TARGET_URL}" in output
     assert f"target_site={TARGET_SITE}" in output
+
+
+def test_cli_dry_run_reports_review_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """--dry-run は review_file の指定を表示する（API は呼ばない）。"""
+    review_path = tmp_path / "qi_geo_review.yaml"
+    config_path = _write_config(
+        tmp_path,
+        overrides={
+            "optimizers": ["identity", "qi_geo"],
+            "review_file": str(review_path),
+        },
+    )
+    returncode = main(["--config", str(config_path), "--dry-run"])
+    output = capsys.readouterr().out
+    assert returncode == 0
+    assert f"review_file={review_path}" in output
 
 
 def test_cli_dry_run_rejects_unknown_query(

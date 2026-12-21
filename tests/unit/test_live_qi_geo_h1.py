@@ -39,7 +39,11 @@ from benchmarks.live.qi_geo_h1 import (
     run_h1,
     selected_gap_candidates,
 )
+from benchmarks.live.qi_geo_review import ReviewError, excerpt_text
 from qigeo.llm import LLMResponse, Usage
+from qigeo.manifest import sha256_file
+from qigeo.optimizers.qi_geo.blocks import extract_blocks
+from qigeo.optimizers.qi_geo.edits import append_addition
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 H1_CONFIG_PATH = REPO_ROOT / "configs" / "live-cbx-qi-geo-h1.yaml"
@@ -52,6 +56,9 @@ JUDGE_MODEL = "judge-model"
 BODY = "Alpha topic is explained here. Beta detail is mentioned."
 EDIT_ADDITION = "Its usage and safety are explained."
 EDIT_TEXT = BODY + " " + EDIT_ADDITION
+REVIEW_BODY = "Alpha topic is explained here.\n\nBeta detail is mentioned."
+REVIEW_ADDITION = "Reviewed addition stays."
+REVIEW_SOURCE_ID = "live-cbx:target:source:0"
 
 
 @pytest.fixture(autouse=True)
@@ -312,6 +319,35 @@ def _read_records(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
 
 
+def _write_review_file(
+    tmp_path: Path,
+    block: Any,
+    addition: str,
+    *,
+    source_id: str = REVIEW_SOURCE_ID,
+    decision: str = "approve",
+    anchor_id: str | None = None,
+) -> Path:
+    item = {
+        "id": "r001",
+        "source_id": source_id,
+        "anchor_id": anchor_id or block.anchor_id,
+        "block_sha256": hashlib.sha256(block.text.encode("utf-8")).hexdigest(),
+        "block_excerpt": excerpt_text(block.text),
+        "addition": addition,
+        "grounding": ["Beta detail"],
+        "decision": decision,
+        "reviewer": "reviewer-a",
+        "note": "synthetic decision",
+    }
+    path = tmp_path / "qi_geo_review.yaml"
+    path.write_text(
+        yaml.safe_dump({"version": 1, "items": [item]}, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+    return path
+
+
 # --- configuration ---------------------------------------------------------
 
 
@@ -335,6 +371,7 @@ def test_committed_config_loads_and_has_no_target_keys() -> None:
     assert config.queries_path == "configs/live-cbx-queries.yaml"
     assert config.budget_usd == pytest.approx(1.0)
     assert config.cache.enabled is True
+    assert config.review_file is None
     json.dumps(config.to_dict())
 
 
@@ -378,6 +415,8 @@ def test_minimal_config_applies_documented_defaults() -> None:
         {"model": "m", "qi_geo": {"max_gaps": 0}},
         {"model": "m", "qi_geo": {"diagnostics": False}},
         {"model": "m", "cache": {"enabled": "yes"}},
+        {"model": "m", "review_file": ""},
+        {"model": "m", "review_file": 1},
         {"model": "m", "queries_path": ""},
         {"model": "m", "pricing_path": ""},
         {"model": "m", "experiments_dir": ""},
@@ -735,6 +774,80 @@ def test_run_h1_end_to_end_optimizes_once_and_evaluates(tmp_path: Path) -> None:
     assert "`headings_same_count`" in report
 
 
+def test_run_h1_applies_approved_review_file_to_saved_document(tmp_path: Path) -> None:
+    """review_file の approve を適用後の文書を optimized_document.txt に保存する。"""
+    blocks = extract_blocks(REVIEW_BODY).blocks
+    assert len(blocks) == 2
+    review_path = _write_review_file(tmp_path, blocks[1], REVIEW_ADDITION)
+    config_path = _write_config(tmp_path, overrides={"review_file": str(review_path)})
+
+    outcome = run_h1(
+        config_path,
+        llm=_ScriptedLLM(),
+        fetcher=lambda url: _article(REVIEW_BODY),
+        repo_root=tmp_path,
+    )
+
+    optimizer_output = append_addition(blocks[0].text, EDIT_ADDITION) + blocks[1].text
+    expected = append_addition(blocks[0].text, EDIT_ADDITION) + append_addition(
+        blocks[1].text, REVIEW_ADDITION
+    )
+    saved = (outcome.run_dir / "optimized_document.txt").read_text(encoding="utf-8")
+    assert saved == expected
+    assert REVIEW_ADDITION in saved
+
+    manifest = json.loads(outcome.manifest_path.read_text(encoding="utf-8"))
+    review = manifest["review"]
+    assert review["applied"] is True
+    assert review["review_file"] == str(review_path)
+    assert review["review_file_sha256"] == sha256_file(review_path)
+    assert review["counts"]["approved_applied"] == 1
+    assert review["decision_counts"]["approve_applied"] == 1
+    optimizer = manifest["optimizer"]
+    assert optimizer["optimized_sha256"] == hashlib.sha256(expected.encode("utf-8")).hexdigest()
+    assert optimizer["optimizer_output_chars"] == len(optimizer_output)
+    assert optimizer["review"]["counts"]["approved_applied"] == 1
+
+    diagnostics_path = outcome.run_dir / "qi_geo" / "live-cbx_target_source_0.json"
+    diagnostics = json.loads(diagnostics_path.read_text(encoding="utf-8"))
+    assert diagnostics["review_applied"]["counts"]["approved_applied"] == 1
+    assert diagnostics["edits"]["attempts"]
+
+    report = outcome.report_path.read_text(encoding="utf-8")
+    assert "承認済み編集 (review_file)" in report
+    assert "適用 1 件" in report
+
+
+def test_run_h1_review_source_id_mismatch_raises(tmp_path: Path) -> None:
+    blocks = extract_blocks(REVIEW_BODY).blocks
+    review_path = _write_review_file(
+        tmp_path, blocks[1], REVIEW_ADDITION, source_id="other:source:0"
+    )
+    config_path = _write_config(tmp_path, overrides={"review_file": str(review_path)})
+
+    with pytest.raises(ReviewError, match="does not match the target document source_id"):
+        run_h1(
+            config_path,
+            llm=_ScriptedLLM(),
+            fetcher=lambda url: _article(REVIEW_BODY),
+            repo_root=tmp_path,
+        )
+
+
+def test_run_h1_review_anchor_mismatch_raises(tmp_path: Path) -> None:
+    blocks = extract_blocks(REVIEW_BODY).blocks
+    review_path = _write_review_file(tmp_path, blocks[1], REVIEW_ADDITION, anchor_id="b9999")
+    config_path = _write_config(tmp_path, overrides={"review_file": str(review_path)})
+
+    with pytest.raises(ReviewError, match="is not in the diagnostics blocks"):
+        run_h1(
+            config_path,
+            llm=_ScriptedLLM(),
+            fetcher=lambda url: _article(REVIEW_BODY),
+            repo_root=tmp_path,
+        )
+
+
 def test_run_h1_never_passes_evaluation_queries_to_optimizer(tmp_path: Path) -> None:
     """評価クエリは最適化に渡らず、プロンプトにも現れない。"""
     config_path = _write_config(tmp_path)
@@ -945,6 +1058,7 @@ def test_cli_dry_run_does_not_call_api_or_create_experiments(
     assert "queries=3" in output
     assert "qi_geo_max_gaps=2" in output
     assert "qi_geo_max_edits=3" in output
+    assert "review_file=(none)" in output
     assert "budget_usd=10" in output
     assert not (tmp_path / "experiments").exists()
 
@@ -996,4 +1110,19 @@ def test_cli_dry_run_queries_override_uses_synthetic_set(
     assert f"queries_path={paraphrase_path}" in output
     assert "queries=3" in output
     assert f"model={MODEL}" in output
+    assert not (tmp_path / "experiments").exists()
+
+
+def test_cli_dry_run_reports_review_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """--dry-run は review_file の指定を表示する（API は呼ばない）。"""
+    review_path = tmp_path / "qi_geo_review.yaml"
+    config_path = _write_config(tmp_path, overrides={"review_file": str(review_path)})
+
+    returncode = main(["--config", str(config_path), "--dry-run"])
+
+    output = capsys.readouterr().out
+    assert returncode == 0
+    assert f"review_file={review_path}" in output
     assert not (tmp_path / "experiments").exists()

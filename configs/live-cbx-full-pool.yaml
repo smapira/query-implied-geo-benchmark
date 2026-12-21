@@ -69,6 +69,12 @@ qi_geo:
   require_claim_check: true
   diagnostics: true
 
+# 保護セクションの人手承認済み編集を含めて H2 を測る場合（issue #32、
+# protocol §11.10.9）。qi_geo_review.py export → 2 名で approve → apply を済ませ、
+# そのレビュー YAML を指定する。optimizers に qi_geo があり qi_geo.diagnostics: true
+# であることが必要。未指定なら従来どおり自動採用分だけで測る。
+# review_file: experiments/<run_id>/qi_geo_review.yaml
+
 # 候補プール: 対象サイトを除いた引用 URL の上位 max_competitors 件を取得し、
 # 本文は max_chars 文字で切り詰める（§7 と同じ条件）。
 pool:

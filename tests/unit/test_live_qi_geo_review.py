@@ -18,8 +18,10 @@ import yaml
 from benchmarks.live.qi_geo_review import (
     EXCERPT_MAX_CHARS,
     ReviewError,
+    apply_approved_edits,
     apply_review,
     build_review_queue,
+    build_review_record,
     check_output_path,
     dump_review_queue,
     excerpt_text,
@@ -544,7 +546,7 @@ def test_apply_rejects_block_text_mismatch(tmp_path: Path) -> None:
         apply_review(documents, queue, run_id=RUN_ID)
 
 
-def test_apply_rejects_anchor_with_auto_applied_edit(tmp_path: Path) -> None:
+def test_apply_review_rejects_anchor_with_auto_applied_edit(tmp_path: Path) -> None:
     _write_run(tmp_path)
     documents = load_diagnostics_documents([_write_run(tmp_path)])
     assert main(_export_args(tmp_path)) == 0
@@ -558,6 +560,136 @@ def test_apply_rejects_anchor_with_auto_applied_edit(tmp_path: Path) -> None:
     item["decision"] = "approve"
     with pytest.raises(ReviewError, match="already received an auto-applied edit"):
         apply_review(documents, queue, run_id=RUN_ID)
+
+
+# --- shared single-document application (issue #32) ------------------------
+
+
+def _auto_only_text() -> str:
+    return _document_text().replace(PLAIN_BLOCK, append_addition(PLAIN_BLOCK, AUTO_ADDITION))
+
+
+def test_apply_approved_edits_applies_only_approve_and_checks_texts(tmp_path: Path) -> None:
+    _write_run(tmp_path)
+    document = load_diagnostics_document(_write_run(tmp_path))
+    queue = build_review_queue([document], run_id=RUN_ID)
+    queue["items"][0]["decision"] = "approve"
+    base_text = _document_text()
+    optimized_text = _auto_only_text()
+
+    result = apply_approved_edits(
+        document,
+        queue,
+        run_id=RUN_ID,
+        base_text=base_text,
+        optimized_text=optimized_text,
+    )
+
+    assert [entry.item_id for entry in result.applied] == ["r001"]
+    assert result.source_id == SOURCE_ID
+    assert result.original_text == base_text
+    assert result.candidate_text == optimized_text.replace(
+        SAFETY_BLOCK, append_addition(SAFETY_BLOCK, SAFETY_ADDITION)
+    )
+
+
+@pytest.mark.parametrize(
+    ("decision", "reason"),
+    [
+        ("reject", "reviewer_reject"),
+        ("pending", "pending"),
+        ("", "pending"),
+        ("approve-ish", "invalid_decision"),
+    ],
+)
+def test_apply_approved_edits_ignores_non_approve(
+    tmp_path: Path, decision: str, reason: str
+) -> None:
+    _write_run(tmp_path)
+    document = load_diagnostics_document(_write_run(tmp_path))
+    queue = build_review_queue([document], run_id=RUN_ID)
+    queue["items"][0]["decision"] = decision
+
+    result = apply_approved_edits(document, queue, run_id=RUN_ID)
+
+    assert result.applied == ()
+    assert [entry.reason for entry in result.not_applied] == [reason]
+    assert result.candidate_text == _auto_only_text()
+
+
+def test_apply_approved_edits_rejects_other_source_id(tmp_path: Path) -> None:
+    _write_run(tmp_path)
+    document = load_diagnostics_document(_write_run(tmp_path))
+    queue = build_review_queue([document], run_id=RUN_ID)
+    queue["items"][0]["source_id"] = "other_source"
+    queue["items"][0]["decision"] = "approve"
+
+    with pytest.raises(ReviewError, match="does not match the target document source_id"):
+        apply_approved_edits(document, queue, run_id=RUN_ID)
+
+
+def test_apply_approved_edits_rejects_anchor_and_block_mismatch(tmp_path: Path) -> None:
+    _write_run(tmp_path)
+    document = load_diagnostics_document(_write_run(tmp_path))
+    queue = build_review_queue([document], run_id=RUN_ID)
+    queue["items"][0]["anchor_id"] = "b9999"
+    with pytest.raises(ReviewError, match="is not in the diagnostics blocks"):
+        apply_approved_edits(document, queue, run_id=RUN_ID)
+
+    queue = build_review_queue([document], run_id=RUN_ID)
+    queue["items"][0]["decision"] = "approve"
+    queue["items"][0]["block_sha256"] = "0" * 64
+    with pytest.raises(ReviewError, match="block_sha256"):
+        apply_approved_edits(document, queue, run_id=RUN_ID)
+
+
+def test_apply_approved_edits_rejects_base_and_optimized_text_mismatch(tmp_path: Path) -> None:
+    _write_run(tmp_path)
+    document = load_diagnostics_document(_write_run(tmp_path))
+    queue = build_review_queue([document], run_id=RUN_ID)
+    with pytest.raises(ReviewError, match="do not match the target document"):
+        apply_approved_edits(document, queue, run_id=RUN_ID, base_text=_document_text() + "x")
+
+    with pytest.raises(ReviewError, match="do not match the optimized document"):
+        apply_approved_edits(
+            document,
+            queue,
+            run_id=RUN_ID,
+            base_text=_document_text(),
+            optimized_text=_auto_only_text() + "x",
+        )
+
+
+def test_apply_approved_edits_skips_guardrail_violation_and_records(tmp_path: Path) -> None:
+    _write_run(tmp_path)
+    document = load_diagnostics_document(_write_run(tmp_path))
+    queue = build_review_queue([document], run_id=RUN_ID)
+    queue["items"][0]["decision"] = "approve"
+    queue["items"][0]["addition"] = "Safety notes: use 7 ml per day."
+
+    result = apply_approved_edits(document, queue, run_id=RUN_ID)
+
+    assert result.applied == ()
+    assert [entry.reason for entry in result.not_applied] == ["number_added"]
+    record = build_review_record(
+        result,
+        review_file="experiments/run/qi_geo_review.yaml",
+        review_file_sha256="a" * 64,
+    )
+    assert record["applied"] is True
+    assert record["review_file"] == "experiments/run/qi_geo_review.yaml"
+    assert record["review_file_sha256"] == "a" * 64
+    assert record["counts"]["approved_applied"] == 0
+    assert record["counts"]["guardrail_blocked"] == 1
+    assert record["decision_counts"] == {
+        "approve": 1,
+        "approve_applied": 0,
+        "approve_guardrail_blocked": 1,
+        "reject": 0,
+        "pending": 0,
+        "invalid_decision": 0,
+    }
+    assert record["not_applied_reason_counts"] == {"number_added": 1}
 
 
 def test_apply_requires_force_outside_experiments(tmp_path: Path) -> None:

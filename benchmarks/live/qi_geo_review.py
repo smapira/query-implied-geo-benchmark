@@ -71,6 +71,18 @@ Application rules (``apply``):
   :class:`ReviewError`; run ``apply`` once per ``--source-id`` with distinct
   ``--output`` paths instead of silently dropping an approval.
 
+Shared application helper (issue #32)
+-------------------------------------
+
+:func:`apply_approved_edits` is the single-document form used by the
+measurement runners (``benchmarks/live/pool_runner.py`` and
+``benchmarks/live/qi_geo_h1.py``): it takes one
+:class:`DiagnosticsDocument`, the review queue mapping, and optionally the
+expected base and optimized texts, and returns the same :class:`ApplyResult`
+with source_id / anchor / ``block_sha256`` / ``block_excerpt`` verification and
+the stage 08 guardrail re-check. The CLI ``apply`` command keeps using
+:func:`apply_review`, which adds the multi-source selection rules below.
+
 Output policy (both subcommands): every file written here contains article text
 or proposals, so the destination must stay under the configured experiments
 directory (default ``experiments/``, Git-ignored; protocol §5.1・§5.2・§9.6).
@@ -911,17 +923,13 @@ def _candidate_blocks(
     )
 
 
-def apply_review(
-    documents: Sequence[DiagnosticsDocument],
-    queue: Mapping[str, Any],
-    *,
-    run_id: str,
-    source_id: str | None = None,
-) -> ApplyResult:
-    """Apply approved review items and return the candidate document result."""
-    indexed = _index_documents(documents)
-    validated = _validate_items(queue, indexed)
-
+def _split_decisions(
+    validated: Sequence[tuple[dict[str, Any], DiagnosticsDocument, Block]],
+) -> tuple[
+    list[tuple[dict[str, Any], DiagnosticsDocument, Block]],
+    list[NotAppliedEdit],
+]:
+    """Split validated items into approved pairs and not-applied records."""
     approved: list[tuple[dict[str, Any], DiagnosticsDocument, Block]] = []
     not_applied: list[NotAppliedEdit] = []
     for item, document, block in validated:
@@ -949,7 +957,13 @@ def apply_review(
                 detail=detail,
             )
         )
+    return approved, not_applied
 
+
+def _reject_duplicate_anchors(
+    approved: Sequence[tuple[dict[str, Any], DiagnosticsDocument, Block]],
+) -> None:
+    """Raise when two approved items target the same anchor of one source."""
     seen_anchors: dict[tuple[str, str], str] = {}
     for item, document, block in approved:
         key = (document.source_id, block.anchor_id)
@@ -961,6 +975,53 @@ def apply_review(
                 "per anchor may be applied"
             )
         seen_anchors[key] = str(item["id"])
+
+
+def _ordered_not_applied(
+    validated: Sequence[tuple[dict[str, Any], DiagnosticsDocument, Block]],
+    not_applied: Sequence[NotAppliedEdit],
+    build_not_applied: Sequence[NotAppliedEdit],
+) -> tuple[NotAppliedEdit, ...]:
+    """Return not-applied entries in the original review-queue item order."""
+    combined = tuple(not_applied) + tuple(build_not_applied)
+    order = {str(item["id"]): index for index, (item, _, _) in enumerate(validated)}
+    return tuple(sorted(combined, key=lambda entry: order.get(entry.item_id, 0)))
+
+
+def _result_for_document(
+    document: DiagnosticsDocument,
+    validated: Sequence[tuple[dict[str, Any], DiagnosticsDocument, Block]],
+    document_approved: Sequence[tuple[dict[str, Any], Block]],
+    not_applied: Sequence[NotAppliedEdit],
+    *,
+    run_id: str,
+) -> ApplyResult:
+    """Build the candidate text and result for one document."""
+    build = _candidate_blocks(document, document_approved)
+    combined = _ordered_not_applied(validated, not_applied, build.not_applied)
+    return ApplyResult(
+        run_id=run_id,
+        source_id=document.source_id,
+        original_text=build.original_text,
+        candidate_text=build.candidate_text,
+        auto_applied=build.auto_applied,
+        applied=build.applied,
+        not_applied=combined,
+    )
+
+
+def apply_review(
+    documents: Sequence[DiagnosticsDocument],
+    queue: Mapping[str, Any],
+    *,
+    run_id: str,
+    source_id: str | None = None,
+) -> ApplyResult:
+    """Apply approved review items and return the candidate document result."""
+    indexed = _index_documents(documents)
+    validated = _validate_items(queue, indexed)
+    approved, not_applied = _split_decisions(validated)
+    _reject_duplicate_anchors(approved)
 
     document = _select_document(documents, indexed, approved, source_id)
     other_sources = sorted(
@@ -981,19 +1042,130 @@ def apply_review(
     document_approved = [
         (item, block) for item, other, block in approved if other.source_id == document.source_id
     ]
-    build = _candidate_blocks(document, document_approved)
-    combined = tuple(not_applied) + build.not_applied
-    order = {str(item["id"]): index for index, (item, _, _) in enumerate(validated)}
-    combined = tuple(sorted(combined, key=lambda entry: order.get(entry.item_id, 0)))
-    return ApplyResult(
-        run_id=run_id,
-        source_id=document.source_id,
-        original_text=build.original_text,
-        candidate_text=build.candidate_text,
-        auto_applied=build.auto_applied,
-        applied=build.applied,
-        not_applied=combined,
-    )
+    return _result_for_document(document, validated, document_approved, not_applied, run_id=run_id)
+
+
+def apply_approved_edits(
+    document: DiagnosticsDocument,
+    queue: Mapping[str, Any],
+    *,
+    run_id: str,
+    base_text: str | None = None,
+    optimized_text: str | None = None,
+) -> ApplyResult:
+    """Apply the approved review items of *queue* to a single diagnostics document.
+
+    This is the shared single-document entry point for the measurement runners
+    (``benchmarks/live/pool_runner.py`` and ``benchmarks/live/qi_geo_h1.py``).
+    It applies only the ``approve`` items of *queue* to ``extraction.blocks`` of
+    *document* and returns the rebuilt text plus what was applied and skipped,
+    using the same checks as the CLI ``apply`` command (issue #32):
+
+    * every queue item's ``source_id`` must equal ``document.source_id``;
+    * ``anchor_id`` must exist in ``extraction.blocks`` and both
+      ``block_sha256`` and ``block_excerpt`` must match that block;
+    * at most one approved item may target an anchor, and an anchor that
+      already received an auto-applied edit (``status: applied``) cannot be
+      approved again;
+    * approved items are re-checked with the stage 08 guardrails. A guardrail
+      violation is **skipped and recorded** in ``not_applied`` with its reason
+      (it does not raise), matching the CLI ``apply`` behaviour; callers record
+      the skip count and continue with the accepted edits.
+
+    Optional consistency checks raise :class:`ReviewError` when the diagnostics
+    do not belong to the text the runner is about to measure:
+
+    * *base_text*: the pre-optimization document text that ``extraction.blocks``
+      must reproduce (the ``pool.max_chars``-truncated target document in
+      ``pool_runner.py``, the full article in ``qi_geo_h1.py``);
+    * *optimized_text*: the optimizer output that the blocks plus the
+      diagnostics' auto-applied edits must reproduce before review additions.
+
+    Structural mismatches (source_id, anchor, block hash/excerpt, base or
+    optimized text) raise :class:`ReviewError`; callers let that abort the run.
+    """
+    items = queue.get("items")
+    if not isinstance(items, list):
+        raise ReviewError("review queue must contain an items list")
+    for raw_item in items:
+        if not isinstance(raw_item, Mapping):
+            continue
+        item_source_id = raw_item.get("source_id")
+        if (
+            isinstance(item_source_id, str)
+            and item_source_id
+            and item_source_id != document.source_id
+        ):
+            raise ReviewError(
+                f"review item {raw_item.get('id')!r}: source_id {item_source_id!r} does not "
+                f"match the target document source_id {document.source_id!r}"
+            )
+    indexed = {document.source_id: document}
+    validated = _validate_items(queue, indexed)
+    approved, not_applied = _split_decisions(validated)
+    _reject_duplicate_anchors(approved)
+
+    auto_only = _candidate_blocks(document, ())
+    if base_text is not None and auto_only.original_text != base_text:
+        raise ReviewError(
+            f"diagnostics for source_id {document.source_id!r} do not match the target "
+            "document: extraction.blocks do not reproduce the document text "
+            f"(blocks={len(auto_only.original_text)} chars "
+            f"sha256={sha256_text(auto_only.original_text)[:12]}, "
+            f"target={len(base_text)} chars sha256={sha256_text(base_text)[:12]})"
+        )
+    if optimized_text is not None and auto_only.candidate_text != optimized_text:
+        raise ReviewError(
+            f"diagnostics for source_id {document.source_id!r} do not match the optimized "
+            "document: extraction.blocks plus auto-applied edits differ from the optimizer "
+            f"output (diagnostics={len(auto_only.candidate_text)} chars "
+            f"sha256={sha256_text(auto_only.candidate_text)[:12]}, "
+            f"optimized={len(optimized_text)} chars sha256={sha256_text(optimized_text)[:12]})"
+        )
+    document_approved = [(item, block) for item, _, block in approved]
+    return _result_for_document(document, validated, document_approved, not_applied, run_id=run_id)
+
+
+def build_review_record(
+    result: ApplyResult,
+    *,
+    review_file: str,
+    review_file_sha256: str,
+) -> dict[str, Any]:
+    """Return the manifest/results record for an applied review file.
+
+    ``counts`` mirrors :meth:`ApplyResult.summary`; ``decision_counts``
+    groups the review decisions (``approve`` includes both applied and
+    guardrail-blocked approvals, which are also split out explicitly).
+    """
+    summary = result.summary()
+    counts = dict(summary["counts"])
+    reason_counts = summary["not_applied_reason_counts"]
+    decision_counts = {
+        "approve": counts["approved_applied"] + counts["guardrail_blocked"],
+        "approve_applied": counts["approved_applied"],
+        "approve_guardrail_blocked": counts["guardrail_blocked"],
+        "reject": reason_counts.get(REASON_REVIEWER_REJECT, 0),
+        "pending": reason_counts.get(REASON_PENDING, 0),
+        "invalid_decision": reason_counts.get(REASON_INVALID_DECISION, 0),
+    }
+    return {
+        "applied": True,
+        "review_file": review_file,
+        "review_file_sha256": review_file_sha256,
+        "run_id": summary["run_id"],
+        "source_id": summary["source_id"],
+        "original_chars": summary["original_chars"],
+        "candidate_chars": summary["candidate_chars"],
+        "delta_chars": summary["delta_chars"],
+        "counts": counts,
+        "decision_counts": decision_counts,
+        "not_applied_reason_counts": summary["not_applied_reason_counts"],
+        "not_applied_decision_counts": summary["not_applied_decision_counts"],
+        "auto_applied": summary["auto_applied"],
+        "approved_applied": summary["approved_applied"],
+        "not_applied": summary["not_applied"],
+    }
 
 
 # --- output handling and summary -------------------------------------------

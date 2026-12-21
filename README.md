@@ -341,6 +341,33 @@ uv run python benchmarks/runner.py --config configs/smoke.yaml
   実データの `experiments/` が無いため、合成診断で手順を確認した（`review_items`
   1 件・候補文書 149 → 245 文字）。
 
+- 承認済み編集を含めた H2/H1 計測（issue #32）:
+
+  ```sh
+  # 1) 上記の保護セクションレビューで 2 名が approve したレビュー YAML を用意する
+  # 2) 設定 YAML のトップレベルに review_file を指定する（例）:
+  #    review_file: experiments/<run_id>/qi_geo_review.yaml
+  uv run python benchmarks/live/pool_runner.py --config <config> --dry-run
+  set -a; . ./.env; set +a
+  uv run python benchmarks/live/pool_runner.py --config <config>
+  ```
+
+  `configs/live-cbx-qi-geo.yaml`・`configs/live-cbx-full-pool.yaml`・
+  `configs/live-cbx-qi-geo-h1.yaml` にはコメントアウトした `review_file` の例が
+  ある。`pool_runner.py` では `optimizers` に `qi_geo` があり
+  `qi_geo.diagnostics: true` が必要（設定検証で拒否する）。指定時は `qi_geo` の
+  最適化後に、その実行の診断と `review_file` を照合して `approve` の追記だけを
+  適用し、その文書で回答を生成する（`--dry-run` は `review_file` の指定を表示）。
+  `source_id` / アンカー / ブロック本文 / 基準・最適化文書の不一致はエラーで
+  停止し、承認済みでもガードレール再検査で拒否した項目はスキップして記録する。
+  `manifest.json` と `results.jsonl` の `optimized_document` レコードに `review`
+  （適用件数、レビューファイルのパスと SHA-256、承認/却下/未承認/ガードレール
+  拒否の件数）、診断 JSON に `review_applied` を記録する。`review_file` 未指定
+  時は従来どおりで `manifest.json` の `review` は `null`。`qi_geo_h1.py` も同じ
+  キーを受け付け、`optimized_document.txt` と記録に反映する（H1 のカバレッジ・
+  妥当性は 01〜07 のギャップ評価なので変わらない）。手順は
+  `docs/live-validation-protocol.md` §11.10.9。
+
 - QI-GEO H1 の人手判定キット（盲検シート生成と κ 集計、issue #21）:
 
   ```sh
@@ -374,7 +401,7 @@ uv run python benchmarks/runner.py --config configs/smoke.yaml
   worktree には実データの `experiments/` が無いため、合成診断と合成 CSV で
   `export` → `score` を確認した（人手 2 名の判定結果は未回収）。
 
-- `qi_geo:` 設定（`configs/live-cbx-qi-geo-h1.yaml`・`configs/live-cbx-qi-geo.yaml`・`configs/live-cbx-full-pool.yaml`）は `chunk_chars` 8000、`chunk_overlap_chars` 500、`max_expansion_terms` 20、`max_gaps` 5、`max_edits` 5、`max_tokens_per_call` 1024、`kg_vocabulary_path` null、`preserve_numbers` true、`preserve_citations` true、`require_claim_check` true、`diagnostics` true（`benchmarks/qi_geo_config.py` で検証、未知キーは拒否）。`benchmarks/runner.py` と `benchmarks/live/pool_runner.py` の両方が受け付ける。診断は `experiments/<run_id>/qi_geo/` にのみ書き、コミットしない。
+- `qi_geo:` 設定（`configs/live-cbx-qi-geo-h1.yaml`・`configs/live-cbx-qi-geo.yaml`・`configs/live-cbx-full-pool.yaml`）は `chunk_chars` 8000、`chunk_overlap_chars` 500、`max_expansion_terms` 20、`max_gaps` 5、`max_edits` 5、`max_tokens_per_call` 1024、`kg_vocabulary_path` null、`preserve_numbers` true、`preserve_citations` true、`require_claim_check` true、`diagnostics` true（`benchmarks/qi_geo_config.py` で検証、未知キーは拒否）。`benchmarks/runner.py` と `benchmarks/live/pool_runner.py` の両方が受け付ける。診断は `experiments/<run_id>/qi_geo/` にのみ書き、コミットしない。トップレベルの任意キー `review_file`（`configs/live-cbx-qi-geo.yaml`・`configs/live-cbx-full-pool.yaml`・`configs/live-cbx-qi-geo-h1.yaml` にコメント例）を指定すると、承認済みの保護セクション編集を反映してから測る（前述の issue #32 の箇条、protocol §11.10.9）。
 
 - 出力先: `experiments/<run_id>/`（`.gitignore` 対象）。ベースラインは `live_manifest.json` / `live_results.jsonl` / `report.md`、固定プール比較は `manifest.json` / `results.jsonl` / `report.md` / `optimized_documents/`、保護セクションのレビューは `qi_geo_review.yaml` / `cbx_candidate_<run_id>.txt`、H1 人手判定は `qi_geo_h1_human_r<reviewer>.csv` / `qi_geo_h1_human_candidates.md` / `qi_geo_h1_human_score.json` / `qi_geo_h1_human_report.md`。`--dry-run` は API を呼ばず、`experiments/` にもファイルを作らない。
 - 注意: 対象ページは本番サイトの公開記事であり、このリポジトリからは編集しない（本文の修正はサイト側の別リポジトリでコンテンツゲートを通す）。回答本文・取得した第三者ページ本文・GSC の生値・API キーはコミットしない（§10）。

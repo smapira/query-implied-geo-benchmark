@@ -63,6 +63,25 @@ optimizer writes ``experiments/<run_id>/qi_geo/<sanitized source_id>.json``
 (``diagnostics: false`` writes nothing). Unknown ``qi_geo`` keys are rejected.
 Other optimizers keep the ``get_optimizer(name, llm=client)`` shape and are
 unchanged when ``qi_geo`` is omitted or absent from ``optimizers``.
+
+The optional top-level ``review_file`` key (issue #32) points to a human review
+YAML written by ``benchmarks/live/qi_geo_review.py export``. It requires
+``qi_geo`` in ``optimizers`` and ``qi_geo.diagnostics: true`` (checked in
+configuration validation). After the ``qi_geo`` optimization, the approved
+additions are applied to the optimized document (built from
+``optimization_document`` = the ``max_chars``-truncated target text) via
+:func:`benchmarks.live.qi_geo_review.apply_approved_edits`, and that text is
+used for answer generation and saved as ``optimized_documents/qi_geo.txt``.
+Verification: every item's ``source_id`` must match the target document
+(``live-cbx:target:source:0``), its ``anchor_id`` / ``block_sha256`` /
+``block_excerpt`` must match the diagnostics written for this run, and the
+diagnostics blocks and auto-applied edits must reproduce the base and optimized
+texts. Any structural mismatch raises ``ReviewError`` and aborts the run (the
+manifest records the error). Approved items that fail the stage 08 guardrail
+re-check are **skipped and recorded** (not fatal): counts and reasons go into
+``manifest.json`` / ``results.jsonl``'s ``optimized_document`` record (``review``
+key) and into the diagnostics JSON (``review_applied`` key). Without
+``review_file``, behavior is unchanged.
 """
 
 # ruff: noqa: E402
@@ -147,6 +166,13 @@ from benchmarks.live.pool import (
     optimization_document,
     replace_target_source,
 )
+from benchmarks.live.qi_geo_review import (
+    ReviewError,
+    apply_approved_edits,
+    build_review_record,
+    load_diagnostics_document,
+    load_review_queue,
+)
 from benchmarks.live.queries import QuerySet, QuerySpec, load_query_set
 from benchmarks.metrics import (
     citation_rate,
@@ -160,6 +186,7 @@ from benchmarks.metrics import (
 )
 from benchmarks.metrics.cost import PricingTable, web_search_call_cost
 from benchmarks.qi_geo_config import (
+    QI_GEO_OPTIMIZER_NAME,
     QiGeoSection,
     QiGeoSectionError,
     create_optimizers,
@@ -173,8 +200,9 @@ from qigeo.llm import (
     OpenAIWebSearchClient,
 )
 from qigeo.llm.openai_client import DEFAULT_MAX_TOKENS_PARAM, SUPPORTED_MAX_TOKENS_PARAMS
-from qigeo.manifest import collect_environment
+from qigeo.manifest import collect_environment, sha256_file
 from qigeo.optimizers import list_optimizers, make_context
+from qigeo.optimizers.qi_geo.diagnostics import diagnostics_path
 from qigeo.urls import normalize_url
 
 DEFAULT_CONFIG_PATH = "configs/live-cbx-pool.yaml"
@@ -234,6 +262,7 @@ _TOP_LEVEL_KEYS = frozenset(
         "pricing_path",
         "experiments_dir",
         "budget_usd",
+        "review_file",
     }
 )
 _LLM_KEYS = frozenset({"provider", "base_url", "timeout_sec", "max_attempts", "max_tokens_param"})
@@ -308,6 +337,7 @@ class PoolRunnerConfig:
     pricing_path: str
     experiments_dir: str
     budget_usd: float
+    review_file: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Return the effective configuration as JSON-compatible data."""
@@ -327,6 +357,7 @@ class PoolRunnerConfig:
             "pricing_path": self.pricing_path,
             "experiments_dir": self.experiments_dir,
             "budget_usd": self.budget_usd,
+            "review_file": self.review_file,
         }
 
 
@@ -469,6 +500,19 @@ def parse_config(data: Any) -> PoolRunnerConfig:
     except QiGeoSectionError as exc:
         raise ConfigError(str(exc)) from exc
 
+    optimizers = _parse_optimizers(data)
+    review_file = as_optional_str(data.get("review_file"), "review_file")
+    if review_file is not None:
+        if QI_GEO_OPTIMIZER_NAME not in optimizers:
+            raise ConfigError(
+                "review_file requires 'qi_geo' in optimizers; add qi_geo to the optimizer list"
+            )
+        if not qi_geo.diagnostics:
+            raise ConfigError(
+                "review_file requires qi_geo.diagnostics: true (the review queue is verified "
+                "against the run diagnostics)"
+            )
+
     return PoolRunnerConfig(
         model=as_str(data.get("model"), "model"),
         temperature=as_number(
@@ -478,7 +522,7 @@ def parse_config(data: Any) -> PoolRunnerConfig:
         max_tokens=as_int(data.get("max_tokens", DEFAULT_MAX_TOKENS), "max_tokens", minimum=1),
         queries_path=as_str(data.get("queries_path", DEFAULT_QUERIES_PATH), "queries_path"),
         queries=_parse_queries(data),
-        optimizers=_parse_optimizers(data),
+        optimizers=optimizers,
         qi_geo=qi_geo,
         pool=pool,
         llm=llm,
@@ -494,6 +538,7 @@ def parse_config(data: Any) -> PoolRunnerConfig:
             minimum=0.0,
             exclusive_minimum=True,
         ),
+        review_file=review_file,
     )
 
 
@@ -783,6 +828,21 @@ def _optimizer_mean(
     return mean(values)
 
 
+def _review_cell(review: Mapping[str, Any]) -> str:
+    file_cell = (
+        f"`{review.get('review_file')}` (sha256 `{_short_sha(review.get('review_file_sha256'))}…`)"
+    )
+    if not review.get("applied"):
+        return f"{file_cell}、適用なし（評価クエリなし）"
+    decisions = review.get("decision_counts") or {}
+    return (
+        f"{file_cell}、承認 {decisions.get('approve', 0)} 件のうち適用 "
+        f"{decisions.get('approve_applied', 0)} 件・ガードレール拒否 "
+        f"{decisions.get('approve_guardrail_blocked', 0)} 件、却下 "
+        f"{decisions.get('reject', 0)} 件、未承認 {decisions.get('pending', 0)} 件"
+    )
+
+
 def build_report(manifest: Mapping[str, Any], records: Sequence[Mapping[str, Any]]) -> str:
     """Render the Japanese summary report (``report.md``) from manifest and records."""
     pool_records = _records_of(records, "pool")
@@ -800,6 +860,22 @@ def build_report(manifest: Mapping[str, Any], records: Sequence[Mapping[str, Any
     target_article = manifest.get("target_article") or {}
     pool_limits = manifest.get("pool_limits") or {}
     reported_models = ", ".join(manifest.get("reported_models") or []) or "(なし)"
+    review = manifest.get("review")
+    review_rows = (
+        [f"| 承認済み編集 (review_file) | {_review_cell(review)} |"]
+        if isinstance(review, Mapping)
+        else []
+    )
+    review_limitations = (
+        [
+            "- `qi_geo` に `review_file` を指定した場合、保護セクションの人手承認済み追記を"
+            "最適化文書に適用したテキストで回答を生成する。承認済みでもガードレール再検査で"
+            "拒否した項目は適用せず、件数と理由を `manifest.json` / `results.jsonl` の `review` "
+            "と診断の `review_applied` に記録する。"
+        ]
+        if isinstance(review, Mapping)
+        else []
+    )
 
     lines = [
         "# 固定プール GEO 比較レポート（CBX 記事、関門②）",
@@ -818,6 +894,7 @@ def build_report(manifest: Mapping[str, Any], records: Sequence[Mapping[str, Any
         f"| 評価クエリ数 | {manifest.get('evaluated_query_count', len(evaluated_queries))}",
         f"| スキップクエリ数 | {len(skipped_records)}",
         f"| optimizer | {', '.join(f'`{name}`' for name in optimizers) or '(なし)'} |",
+        *review_rows,
         f"| n（回答数 / クエリ） | {manifest.get('n')} |",
         f"| 温度 | {manifest.get('temperature')} |",
         f"| 最大トークン | {manifest.get('max_tokens')} |",
@@ -1022,6 +1099,7 @@ def build_report(manifest: Mapping[str, Any], records: Sequence[Mapping[str, Any
             "- 最適化は optimizer ごとに 1 回だけ、対象 CBX 記事（切り詰め後）に適用する。"
             "評価クエリは最適化に渡さず、全クエリで同じ最適化文書を使う。"
             "`identity` は LLM を呼ばない。",
+            *review_limitations,
             "- 回答は固定プールの既存プロンプト（`### Source N:`）で生成し、"
             "回答本文は保存せず、文字数・SHA-256・引用のみを `results.jsonl` に記録する。",
             "- 指標は paper モードで `target_index = 0` の対象記事に対して計算する。"
@@ -1100,6 +1178,23 @@ def run_pool_benchmark(
         raise ConfigError(f"invalid target_site in {query_path}: {query_set.target_site!r}")
     pricing = load_pricing(resolve_repo_path(resolved.pricing_path))
 
+    review_path: Path | None = None
+    review_file_sha256: str | None = None
+    review_queue: dict[str, Any] | None = None
+    review_info: dict[str, Any] | None = None
+    if resolved.review_file is not None:
+        review_path = resolve_repo_path(resolved.review_file)
+        try:
+            review_file_sha256 = sha256_file(review_path)
+        except OSError as exc:
+            raise ConfigError(f"cannot read review_file {review_path}: {exc}") from exc
+        review_queue = load_review_queue(review_path)
+        review_info = {
+            "applied": False,
+            "review_file": str(review_path),
+            "review_file_sha256": review_file_sha256,
+        }
+
     run_id = new_run_id(started_at)
     run_dir = Path(resolved.experiments_dir) / run_id
     run_dir.mkdir(parents=True, exist_ok=False)
@@ -1174,6 +1269,7 @@ def run_pool_benchmark(
             ],
             "config": resolved.to_dict(),
             "pool_limits": resolved.pool.to_dict(),
+            "review": review_info,
             "metrics_settings": {
                 "objective_mode": OBJECTIVE_MODE,
                 "pos_index_base": POS_INDEX_BASE,
@@ -1315,30 +1411,64 @@ def run_pool_benchmark(
                     optimizer_started = time.perf_counter()
                     optimizer_before = tracker.snapshot()
                     optimized_document = optimizers[optimizer_name].optimize(base_document, context)
+                    final_text = optimized_document.text
+                    review_record: dict[str, Any] | None = None
+                    if optimizer_name == QI_GEO_OPTIMIZER_NAME and review_path is not None:
+                        assert review_queue is not None
+                        diag_path = diagnostics_path(run_dir, base_document.source_id)
+                        if not diag_path.is_file():
+                            raise ReviewError(
+                                f"qi_geo diagnostics {diag_path} not found; review_file "
+                                "requires qi_geo.diagnostics: true"
+                            )
+                        diagnostics_document = load_diagnostics_document(diag_path)
+                        review_result = apply_approved_edits(
+                            diagnostics_document,
+                            review_queue,
+                            run_id=run_id,
+                            base_text=base_document.text,
+                            optimized_text=optimized_document.text,
+                        )
+                        review_record = build_review_record(
+                            review_result,
+                            review_file=str(review_path),
+                            review_file_sha256=review_file_sha256 or "",
+                        )
+                        final_text = review_result.candidate_text
+                        review_info = review_record
+                        diag_data = dict(diagnostics_document.data)
+                        diag_data["review_applied"] = review_record
+                        write_json_atomic(diag_path, diag_data)
                     optimizer_wall = time.perf_counter() - optimizer_started
                     optimizer_delta = usage_delta(tracker.snapshot(), optimizer_before)
                     optimizer_cost = cost_for_usage(optimizer_delta, pricing)
                     optimized_dir.mkdir(parents=True, exist_ok=True)
                     text_path = optimized_dir / f"{optimizer_name}.txt"
-                    text_path.write_text(optimized_document.text, encoding="utf-8")
+                    text_path.write_text(final_text, encoding="utf-8")
                     optimized_record = {
                         "type": "optimized_document",
                         "step": 2,
                         "optimizer": optimizer_name,
                         "source_id": optimized_document.source_id,
                         "original_chars": len(base_document.text),
-                        "optimized_chars": len(optimized_document.text),
+                        "optimized_chars": len(final_text),
                         "original_sha256": sha256_text(base_document.text),
-                        "optimized_sha256": sha256_text(optimized_document.text),
-                        "changed": optimized_document.text != base_document.text,
+                        "optimized_sha256": sha256_text(final_text),
+                        "changed": final_text != base_document.text,
                         "optimized_text_path": str(text_path.relative_to(run_dir)),
                         "usage": aggregate_usage(optimizer_delta),
                         "cost_usd": optimizer_cost,
                         "wall_time_sec": optimizer_wall,
                     }
+                    if review_record is not None:
+                        optimized_record["review"] = review_record
+                        optimized_record["optimizer_output_chars"] = len(optimized_document.text)
+                        optimized_record["optimizer_output_sha256"] = sha256_text(
+                            optimized_document.text
+                        )
                     writer.write(optimized_record)
                     records.append(optimized_record)
-                    optimized_texts[optimizer_name] = optimized_document.text
+                    optimized_texts[optimizer_name] = final_text
                     check_budget_after_call(tracker, pricing, resolved.budget_usd)
 
                 answer_items: list[tuple[QueryPool, str, BenchItem]] = []
@@ -1537,6 +1667,7 @@ def _dry_run(config_path: str) -> int:
         f"max_competitors={config.pool.max_competitors} max_chars={config.pool.max_chars} "
         f"qi_geo_max_gaps={config.qi_geo.config.max_gaps} "
         f"qi_geo_diagnostics={str(config.qi_geo.diagnostics).lower()} "
+        f"review_file={config.review_file or '(none)'} "
         f"budget_usd={config.budget_usd:g} target_url={target_url} target_site={target_site}"
     )
     return 0

@@ -36,6 +36,16 @@ This script implements ``docs/live-validation-protocol.md`` §9.5.1 (H1,
    ``optimized_document.txt`` under ``<experiments_dir>/<run_id>/`` (ignored by
    Git; article text and diagnostics are never committed).
 
+When the optional top-level ``review_file`` key points to a review YAML from
+``benchmarks/live/qi_geo_review.py export`` (issue #32), the approved additions
+are applied to the optimized document through
+:func:`benchmarks.live.qi_geo_review.apply_approved_edits` before
+``optimized_document.txt`` is written; the H1 coverage/validity evaluation
+still uses the stage 01-07 gaps and is unchanged. Structural mismatches
+(source_id, anchor, block hash/excerpt, base or optimized text) abort the run;
+guardrail-blocked approvals are skipped and recorded in ``manifest.json`` /
+``results.jsonl`` (``review``) and the diagnostics (``review_applied``).
+
 The H1 thresholds are the pre-registered ones of §9.5.1: coverage >= 50% and at
 least +20 percentage points over the heading baseline, plus validity >= 70%.
 When any criterion fails the result is recorded as not supported; the
@@ -113,6 +123,12 @@ from benchmarks.live._common import (
 )
 from benchmarks.live.article import Article, fetch_article
 from benchmarks.live.pool import PoolLimits, build_target_source, optimization_document
+from benchmarks.live.qi_geo_review import (
+    apply_approved_edits,
+    build_review_record,
+    load_diagnostics_document,
+    load_review_queue,
+)
 from benchmarks.live.queries import (
     SOURCE_GSC,
     SOURCE_PARAPHRASE,
@@ -134,7 +150,7 @@ from qigeo.llm import (
     OpenAICompatibleClient,
 )
 from qigeo.llm.openai_client import DEFAULT_MAX_TOKENS_PARAM, SUPPORTED_MAX_TOKENS_PARAMS
-from qigeo.manifest import collect_environment
+from qigeo.manifest import collect_environment, sha256_file
 from qigeo.optimizers import get_optimizer, make_context
 from qigeo.optimizers.qi_geo import (
     QiGeoConfig,
@@ -232,6 +248,7 @@ _TOP_LEVEL_KEYS = frozenset(
         "experiments_dir",
         "cache",
         "budget_usd",
+        "review_file",
     }
 )
 _LLM_KEYS = frozenset({"provider", "base_url", "timeout_sec", "max_attempts", "max_tokens_param"})
@@ -304,6 +321,7 @@ class H1Config:
     experiments_dir: str
     cache: H1CacheConfig
     budget_usd: float
+    review_file: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Return the effective configuration as JSON-compatible data."""
@@ -318,6 +336,7 @@ class H1Config:
             "experiments_dir": self.experiments_dir,
             "cache": self.cache.to_dict(),
             "budget_usd": self.budget_usd,
+            "review_file": self.review_file,
         }
 
 
@@ -477,6 +496,7 @@ def parse_config(data: Any) -> H1Config:
             minimum=0.0,
             exclusive_minimum=True,
         ),
+        review_file=as_optional_str(data.get("review_file"), "review_file"),
     )
 
 
@@ -1189,6 +1209,23 @@ def run_h1(
         raise ConfigError(f"invalid target_url/target_site in {query_path}: {exc}") from exc
     pricing = load_pricing(resolve_repo_path(resolved.pricing_path))
 
+    review_path: Path | None = None
+    review_file_sha256: str | None = None
+    review_queue: dict[str, Any] | None = None
+    review_info: dict[str, Any] | None = None
+    if resolved.review_file is not None:
+        review_path = resolve_repo_path(resolved.review_file)
+        try:
+            review_file_sha256 = sha256_file(review_path)
+        except OSError as exc:
+            raise ConfigError(f"cannot read review_file {review_path}: {exc}") from exc
+        review_queue = load_review_queue(review_path)
+        review_info = {
+            "applied": False,
+            "review_file": str(review_path),
+            "review_file_sha256": review_file_sha256,
+        }
+
     run_id = new_run_id(started_at)
     run_dir = Path(resolved.experiments_dir) / run_id
     run_dir.mkdir(parents=True, exist_ok=False)
@@ -1249,6 +1286,7 @@ def run_h1(
             "optimizer": optimizer_summary,
             "candidates": candidates_summary,
             "h1": summary,
+            "review": review_info,
             "coverage": coverage,
             "validity": validity,
             "cache": {
@@ -1343,10 +1381,39 @@ def run_h1(
             optimizer_provider_calls = tracker.call_count - optimizer_calls_before
             phase_usage["optimizer"] = aggregate_usage(optimizer_delta)
             phase_cost["optimizer"] = optimizer_cost
-            optimized_text_path.write_text(optimized_document.text, encoding="utf-8")
-
             diag_path = diagnostics_path(run_dir, document.source_id)
+            final_text = optimized_document.text
+            review_record: dict[str, Any] | None = None
+            if review_path is not None:
+                assert review_queue is not None
+                if not diag_path.is_file():
+                    raise ConfigError(
+                        f"qi_geo diagnostics {diag_path} not found; review_file requires "
+                        "qi_geo.diagnostics: true"
+                    )
+                diagnostics_document = load_diagnostics_document(diag_path)
+                review_result = apply_approved_edits(
+                    diagnostics_document,
+                    review_queue,
+                    run_id=run_id,
+                    base_text=document.text,
+                    optimized_text=optimized_document.text,
+                )
+                review_record = build_review_record(
+                    review_result,
+                    review_file=str(review_path),
+                    review_file_sha256=review_file_sha256 or "",
+                )
+                final_text = review_result.candidate_text
+                review_info = review_record
+            optimized_text_path.write_text(final_text, encoding="utf-8")
+
             diagnostics = json.loads(diag_path.read_text(encoding="utf-8"))
+            if review_record is not None:
+                diag_data = dict(diagnostics)
+                diag_data["review_applied"] = review_record
+                write_json_atomic(diag_path, diag_data)
+                diagnostics = diag_data
             gaps = selected_gap_candidates(diagnostics)
             expansion = diagnostics.get("expansion") or {}
             expansion_terms = expansion.get("terms") or []
@@ -1357,10 +1424,10 @@ def run_h1(
                 "diagnostics_path": str(diag_path.relative_to(run_dir)),
                 "optimized_text_path": str(optimized_text_path.relative_to(run_dir)),
                 "original_chars": len(document.text),
-                "optimized_chars": len(optimized_document.text),
+                "optimized_chars": len(final_text),
                 "original_sha256": sha256_text(document.text),
-                "optimized_sha256": sha256_text(optimized_document.text),
-                "changed": optimized_document.text != document.text,
+                "optimized_sha256": sha256_text(final_text),
+                "changed": final_text != document.text,
                 "usage": aggregate_usage(optimizer_delta),
                 "provider_calls": optimizer_provider_calls,
                 "diagnostics_llm_usage": diagnostics.get("llm_usage"),
@@ -1376,6 +1443,10 @@ def run_h1(
                 "expansion_terms_count": len(expansion_terms),
                 "extraction_fallback": diagnostics.get("extraction_fallback"),
             }
+            if review_record is not None:
+                optimizer_summary["optimizer_output_chars"] = len(optimized_document.text)
+                optimizer_summary["optimizer_output_sha256"] = sha256_text(optimized_document.text)
+                optimizer_summary["review"] = review_record
             optimizer_record = {"type": "optimizer", "step": 2, **optimizer_summary}
             writer.write(optimizer_record)
             candidates_summary = {
@@ -1539,6 +1610,12 @@ def _format_pt(value: float | None) -> str:
     return f"{value:+.1f}pt"
 
 
+def _short_sha(value: Any) -> str:
+    if isinstance(value, str) and value:
+        return value[:12]
+    return "(なし)"
+
+
 def build_report(manifest: Mapping[str, Any]) -> str:
     """Render the Japanese H1 report from the manifest."""
     article = manifest.get("target_article") or {}
@@ -1554,6 +1631,17 @@ def build_report(manifest: Mapping[str, Any]) -> str:
     budget = manifest.get("budget") or {}
     judge = manifest.get("judge") or {}
     candidates = manifest.get("candidates") or {}
+    review = manifest.get("review")
+    review_rows: list[str] = []
+    if isinstance(review, Mapping):
+        decisions = review.get("decision_counts") or {}
+        review_rows.append(
+            f"| 承認済み編集 (review_file) | `{review.get('review_file')}` "
+            f"(sha256 `{_short_sha(review.get('review_file_sha256'))}…`)、適用 "
+            f"{decisions.get('approve_applied', 0)} 件 / ガードレール拒否 "
+            f"{decisions.get('approve_guardrail_blocked', 0)} 件 / 却下 "
+            f"{decisions.get('reject', 0)} 件 / 未承認 {decisions.get('pending', 0)} 件 |"
+        )
     lines = [
         "# QI-GEO H1 パイロットレポート（CBX 記事）",
         "",
@@ -1610,6 +1698,7 @@ def build_report(manifest: Mapping[str, Any]) -> str:
         f"| 破棄理由 | {edits.get('discard_reason_counts') or '{}'} |",
         f"| review_required アンカー | {edits.get('review_required_anchor_ids') or []} |",
         f"| review_required 試行数 | {edits.get('review_required_attempt_count', 0)} |",
+        *review_rows,
         "",
         "## H1 判定",
         "",
@@ -1756,6 +1845,7 @@ def _dry_run(config: H1Config) -> int:
         f"qi_geo_max_gaps={config.qi_geo.config.max_gaps} "
         f"qi_geo_max_edits={config.qi_geo.config.max_edits} "
         f"qi_geo_diagnostics={str(config.qi_geo.diagnostics).lower()} "
+        f"review_file={config.review_file or '(none)'} "
         f"budget_usd={config.budget_usd:g} target_url={target_url} target_site={target_site}"
     )
     return 0
