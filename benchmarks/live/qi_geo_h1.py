@@ -94,6 +94,7 @@ import yaml
 
 from benchmarks.live._common import (
     BudgetExceededError,
+    BudgetGuardLLMClient,
     ConfigError,
     JsonlWriter,
     TrackingLLMClient,
@@ -104,7 +105,6 @@ from benchmarks.live._common import (
     as_number,
     as_optional_str,
     as_str,
-    check_budget_after_call,
     cost_for_usage,
     estimate_call_cost,
     format_cost,
@@ -113,7 +113,6 @@ from benchmarks.live._common import (
     format_rate,
     mean,
     new_run_id,
-    provider_name,
     reject_unknown,
     resolve_repo_path,
     section,
@@ -146,7 +145,6 @@ from qigeo.llm import (
     CachedLLMClient,
     FakeLLMClient,
     LLMClient,
-    LLMResponse,
     OpenAICompatibleClient,
 )
 from qigeo.llm.openai_client import DEFAULT_MAX_TOKENS_PARAM, SUPPORTED_MAX_TOKENS_PARAMS
@@ -532,47 +530,6 @@ def resolve_cache_path(config: H1Config) -> Path | None:
 # --- LLM client and budget -------------------------------------------------
 
 
-class _BudgetGuardLLMClient:
-    """Check observed provider cost after every actual LLM response."""
-
-    def __init__(
-        self,
-        client: LLMClient,
-        tracker: UsageTracker,
-        pricing: PricingTable,
-        budget_usd: float,
-    ) -> None:
-        self._client = client
-        self._tracker = tracker
-        self._pricing = pricing
-        self._budget_usd = budget_usd
-        self.provider = provider_name(client)
-
-    def complete(
-        self,
-        *,
-        prompt: str,
-        system: str | None = None,
-        model: str,
-        temperature: float,
-        n: int,
-        max_tokens: int,
-    ) -> LLMResponse:
-        response = self._client.complete(
-            prompt=prompt,
-            system=system,
-            model=model,
-            temperature=temperature,
-            n=n,
-            max_tokens=max_tokens,
-        )
-        check_budget_after_call(self._tracker, self._pricing, self._budget_usd)
-        return response
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._client, name)
-
-
 def _create_provider_client(
     llm_config: H1LLMConfig, *, override: LLMClient | None = None
 ) -> LLMClient:
@@ -606,7 +563,7 @@ def create_llm_client(
     if tracker is not None:
         client = TrackingLLMClient(client, tracker)
         if pricing is not None:
-            client = _BudgetGuardLLMClient(client, tracker, pricing, config.budget_usd)
+            client = BudgetGuardLLMClient(client, tracker, pricing, config.budget_usd)
     cache_path = resolve_cache_path(config)
     if cache_path is None:
         return client

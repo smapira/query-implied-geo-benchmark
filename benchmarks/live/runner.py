@@ -71,10 +71,8 @@ if __package__ in (None, ""):
             sys.path.insert(0, _path)
 
 import argparse
-import hashlib
 import os
 import time
-from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -93,6 +91,7 @@ from benchmarks.live._common import (
     as_number,
     as_str,
     cost_for_usage,
+    create_web_search_client,
     format_cost,
     format_error,
     format_optional_float,
@@ -103,14 +102,19 @@ from benchmarks.live._common import (
     resolve_repo_path,
     write_json_atomic,
 )
+from benchmarks.live.citations import (
+    build_citation_record,
+    domain_distribution,
+    group_by_query,
+    usage_by_model,
+    web_search_summary,
+)
 from benchmarks.live.queries import QuerySpec, load_query_set
 from benchmarks.metrics.cost import (
-    PricingTable,
-    execution_cost,
     load_pricing,
     web_search_call_cost,
 )
-from qigeo.llm.web_search import OpenAIWebSearchClient, WebCitation, WebSearchAnswer
+from qigeo.llm.web_search import OpenAIWebSearchClient
 from qigeo.manifest import collect_environment
 from qigeo.urls import normalize_url
 
@@ -257,194 +261,11 @@ def _coerce_config(
 
 
 def _create_client(config: LiveRunnerConfig) -> OpenAIWebSearchClient:
-    return OpenAIWebSearchClient(
-        timeout=config.timeout_sec,
+    return create_web_search_client(
+        timeout_sec=config.timeout_sec,
         max_attempts=config.max_attempts,
+        client_class=OpenAIWebSearchClient,
     )
-
-
-def _host_of(normalized_url: str) -> str | None:
-    hostname = urlsplit(normalized_url).hostname
-    return hostname.lower() if hostname else None
-
-
-def _serialize_citation(citation: WebCitation) -> dict[str, Any]:
-    return {
-        "url": citation.url,
-        "normalized_url": citation.normalized_url,
-        "title": citation.title,
-        "start_index": citation.start_index,
-        "end_index": citation.end_index,
-    }
-
-
-def _union_length(intervals: Sequence[tuple[int, int]]) -> int:
-    ordered = sorted(intervals)
-    if not ordered:
-        return 0
-    total = 0
-    current_start, current_end = ordered[0]
-    for start, end in ordered[1:]:
-        if start <= current_end:
-            current_end = max(current_end, end)
-        else:
-            total += current_end - current_start
-            current_start, current_end = start, end
-    total += current_end - current_start
-    return total
-
-
-def _cited_share(
-    answer_text: str,
-    target_citations: Sequence[WebCitation],
-) -> tuple[int, int, float | None]:
-    """Return ``(covered_chars, excluded_citations, share)`` for target citations."""
-    excluded = sum(
-        1
-        for citation in target_citations
-        if citation.start_index is None or citation.end_index is None
-    )
-    if not answer_text:
-        return 0, excluded, None
-    intervals: list[tuple[int, int]] = []
-    for citation in target_citations:
-        if citation.start_index is None or citation.end_index is None:
-            continue
-        start = max(0, citation.start_index)
-        end = min(len(answer_text), citation.end_index)
-        if end > start:
-            intervals.append((start, end))
-    covered = _union_length(intervals)
-    return covered, excluded, covered / len(answer_text)
-
-
-def _build_record(
-    *,
-    spec: QuerySpec,
-    repetition: int,
-    answer: WebSearchAnswer,
-    model: str,
-    target_url: str,
-    target_host: str | None,
-    pricing: PricingTable,
-    wall_time_sec: float,
-) -> dict[str, Any]:
-    answer_text = answer.answer_text
-    target_indices = [
-        index
-        for index, citation in enumerate(answer.citations)
-        if citation.normalized_url == target_url
-    ]
-    target_citations = [answer.citations[index] for index in target_indices]
-    first_char_index = min(
-        (c.start_index for c in target_citations if c.start_index is not None),
-        default=None,
-    )
-    covered_chars, excluded, cited_share = _cited_share(answer_text, target_citations)
-    reported_model = answer.model or model
-    usage = answer.usage
-    token_cost = execution_cost(usage, reported_model, pricing)
-    web_search_calls = answer.web_search_calls
-    web_search_calls_source = answer.web_search_calls_source
-    if web_search_calls is None and answer.search_queries:
-        web_search_calls = len(answer.search_queries)
-        web_search_calls_source = "search_queries_proxy"
-    web_search_cost = web_search_call_cost(web_search_calls, reported_model, pricing)
-    total_cost = (
-        None if token_cost is None or web_search_cost is None else token_cost + web_search_cost
-    )
-    return {
-        "query": spec.query,
-        "source": spec.source,
-        "repetition": repetition,
-        "answer_chars": len(answer_text),
-        "answer_sha256": hashlib.sha256(answer_text.encode("utf-8")).hexdigest(),
-        "citations": [_serialize_citation(citation) for citation in answer.citations],
-        "target_cited": bool(target_indices),
-        "site_cited": any(
-            _host_of(citation.normalized_url) == target_host for citation in answer.citations
-        ),
-        "first_citation_position": target_indices[0] if target_indices else None,
-        "first_citation_char_index": first_char_index,
-        "cited_share": cited_share,
-        "cited_chars": covered_chars,
-        "cited_share_excluded_citations": excluded,
-        "search_queries": list(answer.search_queries),
-        "web_search_calls": web_search_calls,
-        "web_search_calls_source": web_search_calls_source,
-        "usage": {
-            "prompt_tokens": usage.prompt_tokens,
-            "completion_tokens": usage.completion_tokens,
-            "total_tokens": usage.total_tokens,
-        },
-        "web_search_cost_usd": web_search_cost,
-        "cost_usd": total_cost,
-        "wall_time_sec": wall_time_sec,
-        "model": model,
-        "reported_model": reported_model,
-    }
-
-
-def _usage_by_model(
-    records: Sequence[Mapping[str, Any]],
-) -> dict[str, tuple[int, int, int]]:
-    usage: dict[str, list[int]] = {}
-    for record in records:
-        totals = usage.setdefault(record["reported_model"], [0, 0, 0])
-        record_usage = record["usage"]
-        totals[0] += record_usage["prompt_tokens"]
-        totals[1] += record_usage["completion_tokens"]
-        totals[2] += record_usage["total_tokens"]
-    return {model: (values[0], values[1], values[2]) for model, values in usage.items()}
-
-
-def _web_search_summary(
-    records: Sequence[Mapping[str, Any]],
-) -> tuple[int | None, str | None]:
-    if not records:
-        return 0, None
-    total = 0
-    unknown = False
-    sources: set[str] = set()
-    for record in records:
-        calls = record.get("web_search_calls")
-        source = record.get("web_search_calls_source")
-        if calls is None:
-            unknown = True
-            sources.add(source or "unknown")
-        else:
-            total += int(calls)
-            if source:
-                sources.add(str(source))
-    calls_total: int | None = None if unknown else total
-    if not sources:
-        source_summary = None
-    elif len(sources) == 1:
-        source_summary = next(iter(sources))
-    else:
-        source_summary = "mixed"
-    return calls_total, source_summary
-
-
-def _group_by_query(records: Sequence[Mapping[str, Any]]) -> dict[str, list[Mapping[str, Any]]]:
-    groups: dict[str, list[Mapping[str, Any]]] = {}
-    for record in records:
-        groups.setdefault(record["query"], []).append(record)
-    return groups
-
-
-def _domain_distribution(
-    records: Sequence[Mapping[str, Any]],
-    *,
-    top_n: int = TOP_DOMAINS,
-) -> list[tuple[str, int]]:
-    counts: Counter[str] = Counter()
-    for record in records:
-        for citation in record["citations"]:
-            host = _host_of(citation["normalized_url"]) or "(unknown)"
-            counts[host] += 1
-    ordered = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
-    return ordered[:top_n]
 
 
 def _format_optional_calls(value: Any) -> str:
@@ -511,7 +332,7 @@ def build_report(manifest: Mapping[str, Any], records: Sequence[Mapping[str, Any
         "| 引用数平均 | 検索クエリ数平均 | 最初の対象引用位置 |",
         "|---|---|---|---|---|---|---|---|---|",
     ]
-    grouped = _group_by_query(records)
+    grouped = group_by_query(records)
     if not grouped:
         lines.append("| - | (記録なし) | - | - | - | - | - | - | - |")
     for index, (query, group) in enumerate(grouped.items(), start=1):
@@ -546,7 +367,7 @@ def build_report(manifest: Mapping[str, Any], records: Sequence[Mapping[str, Any
             "|---|---|",
         ]
     )
-    domains = _domain_distribution(records)
+    domains = domain_distribution(records, top_n=TOP_DOMAINS)
     if domains:
         lines.extend(f"| {host} | {count} |" for host, count in domains)
     else:
@@ -622,10 +443,10 @@ def run_live(
     records: list[dict[str, Any]] = []
 
     def build_manifest(error: str | None) -> dict[str, Any]:
-        usage_by_model = _usage_by_model(records)
+        usage_by_model_totals = usage_by_model(records)
         reported_models = sorted({record["reported_model"] for record in records})
-        web_search_calls, web_search_calls_source = _web_search_summary(records)
-        token_cost = cost_for_usage(usage_by_model, pricing)
+        web_search_calls, web_search_calls_source = web_search_summary(records)
+        token_cost = cost_for_usage(usage_by_model_totals, pricing)
         if web_search_calls == 0:
             web_search_cost: float | None = 0.0
         else:
@@ -650,7 +471,7 @@ def run_live(
             "target_url": target_url,
             "target_site": target_site,
             "config": resolved.to_dict(),
-            "usage_total": aggregate_usage(usage_by_model),
+            "usage_total": aggregate_usage(usage_by_model_totals),
             "web_search_calls": web_search_calls,
             "web_search_calls_source": web_search_calls_source,
             "web_search_cost_usd": web_search_cost,
@@ -673,8 +494,9 @@ def run_live(
                     call_started = time.perf_counter()
                     answer = client.answer(spec.query, model=resolved.model)
                     wall_time_sec = time.perf_counter() - call_started
-                    record = _build_record(
-                        spec=spec,
+                    record = build_citation_record(
+                        query=spec.query,
+                        source=spec.source,
                         repetition=repetition,
                         answer=answer,
                         model=resolved.model,

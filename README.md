@@ -438,9 +438,30 @@ uv run python benchmarks/runner.py --config configs/smoke.yaml
   と `subjective.max_items` でランナーから実行でき、pilot で見つかった parse の引用
   番号誤認と `max_tokens=16` 切れを実装側で修正した（プロンプト・評価基準は不変）。
 
+- 任意の URL を評価する汎用 CLI（`benchmarks/live/page_report.py`、設定 YAML 不要）:
+
+  ```sh
+  # 1) ページの基本情報だけを確認（ページ取得のみ。LLM・API は呼ばない）
+  uv run python benchmarks/live/page_report.py --url https://example.com/page
+  # 2) 生成AI検索での引用状況を測る（クエリ未指定なら QI-GEO が推定した検索意図を使う）
+  set -a; . ./.env; set +a
+  uv run python benchmarks/live/page_report.py --url https://example.com/page --live
+  # 3) QI-GEO の情報ギャップと追記案も出す（段階 01〜08）
+  uv run python benchmarks/live/page_report.py --url https://example.com/page --optimize
+  # 実クエリ（GSC など）を渡して比較する。見出しベースラインは --heading-baseline で明示したときだけ
+  uv run python benchmarks/live/page_report.py --url https://example.com/page --live \
+    --queries path/to/queries.yaml --query "実際の検索語" --heading-baseline
+  # 設定と計画だけ表示（ネットワーク・API を呼ばない）
+  uv run python benchmarks/live/page_report.py --url https://example.com/page --live --dry-run
+  ```
+
+  `--live` のクエリは、渡さなければ QI-GEO の段階 01〜07 で得た上位ギャップ概念（推定検索意図）をそのままクエリ文字列にする（新しい LLM プロンプトは追加していない）。`--query` / `--queries` を渡した場合はそれが計測対象になり、QI-GEO は走らない（`--optimize` を付けたときだけ走る）。見出し（`h2`〜`h6`）と JSON-LD FAQ からのクエリは `--heading-baseline` を明示したときだけ参考ベースラインとして加わり、レポートでは「見出し由来（参考値）」と表示する（H1 の実測では見出し由来は高く出やすい、protocol §11.8）。推定検索意図が実際のユーザー検索語と一致するかは未検証（H1 の LLM 判定は不支持、人手 2 名の判定は issue #24 未実施）で、`--live` の引用状況は「推定意図に対するもの」になる。
+
+  費用目安（`configs/pricing.yaml` の単価ベースの記録額）: QI-GEO 1 回（`--optimize` または「`--live` でクエリ未指定」）で約 0.1〜0.2 USD、`--live` は 1 クエリあたり約 0.02 USD（CBX ベースライン実測 17 クエリで 0.346 USD 換算、`web_search` $10 / 1k calls 込み）。上限は `--budget-usd`（既定 0.5 USD）で、累積の記録費用が超えた時点で中止し `page_manifest.json` に `error` と部分結果を残す。出力は `experiments/<run_id>/` の `page_manifest.json` / `page_results.jsonl` / `page_report.md`（`--optimize` 時は `optimized_document.txt`、QI-GEO 実行時は `qi_geo/` の診断）。ページ本文・回答・診断は `experiments/` にのみ保存し、コミットしない。
+
 - `qi_geo:` 設定（`configs/live-cbx-qi-geo-h1.yaml`・`configs/live-cbx-qi-geo.yaml`・`configs/live-cbx-full-pool.yaml`）は `chunk_chars` 8000、`chunk_overlap_chars` 500、`max_expansion_terms` 20、`max_gaps` 5、`max_edits` 5、`max_tokens_per_call` 1024、`kg_vocabulary_path` null、`preserve_numbers` true、`preserve_citations` true、`require_claim_check` true、`diagnostics` true（`benchmarks/qi_geo_config.py` で検証、未知キーは拒否）。`benchmarks/runner.py` と `benchmarks/live/pool_runner.py` の両方が受け付ける。診断は `experiments/<run_id>/qi_geo/` にのみ書き、コミットしない。トップレベルの任意キー `review_file`（`configs/live-cbx-qi-geo.yaml`・`configs/live-cbx-full-pool.yaml`・`configs/live-cbx-qi-geo-h1.yaml` にコメント例）を指定すると、承認済みの保護セクション編集を反映してから測る（前述の issue #32 の箇条、protocol §11.10.9）。
 
-- 出力先: `experiments/<run_id>/`（`.gitignore` 対象）。ベースラインは `live_manifest.json` / `live_results.jsonl` / `report.md`、固定プール比較は `manifest.json` / `results.jsonl` / `report.md` / `optimized_documents/`、保護セクションのレビューは `qi_geo_review.yaml` / `cbx_candidate_<run_id>.txt`、H1 人手判定は `qi_geo_h1_human_r<reviewer>.csv` / `qi_geo_h1_human_candidates.md` / `qi_geo_h1_human_score.json` / `qi_geo_h1_human_report.md`。`--dry-run` は API を呼ばず、`experiments/` にもファイルを作らない。
+- 出力先: `experiments/<run_id>/`（`.gitignore` 対象）。ベースラインは `live_manifest.json` / `live_results.jsonl` / `report.md`、固定プール比較は `manifest.json` / `results.jsonl` / `report.md` / `optimized_documents/`、保護セクションのレビューは `qi_geo_review.yaml` / `cbx_candidate_<run_id>.txt`、H1 人手判定は `qi_geo_h1_human_r<reviewer>.csv` / `qi_geo_h1_human_candidates.md` / `qi_geo_h1_human_score.json` / `qi_geo_h1_human_report.md`、汎用ページ評価は `page_manifest.json` / `page_results.jsonl` / `page_report.md`。`--dry-run` は API を呼ばず、`experiments/` にもファイルを作らない。
 - 注意: 対象ページは本番サイトの公開記事であり、このリポジトリからは編集しない（本文の修正はサイト側の別リポジトリでコンテンツゲートを通す）。回答本文・取得した第三者ページ本文・GSC の生値・API キーはコミットしない（§10）。
 
 公開後の効果測定手順（L2）は同書 §8、QI-GEO の接続設計は §9、実装・検証記録は §11（保護セクションのレビューは §11.10、H1 人手判定キットは §11.11）を参照。QI-GEO は `src/qigeo/optimizers/qi_geo/` に実装済みで、完了確認と費用合計・未実施事項は `documents/qi-geo-checklist.md` にある。本節の結果・手順はすべて `docs/live-validation-protocol.md` 第 7 版と整合させている。
@@ -455,7 +476,7 @@ query-implied-geo-benchmark/
 ├── configs/                    # default.yaml, smoke.yaml, real-smoke.yaml, geobench-qi-geo.yaml, live-cbx*.yaml, pricing.yaml
 ├── third_party/geo_optim/      # vendored 資産（Apache-2.0）, LICENSE, UPSTREAM.md
 ├── src/qigeo/                  # LLM クライアント・キャッシュ, optimizers（qi_geo/ に QI-GEO 段階 01〜08）, adapters, manifest
-├── benchmarks/                 # datasets, evaluators, metrics, runner.py, qi_geo_config.py, live/（qi_geo_h1.py 含む）
+├── benchmarks/                 # datasets, evaluators, metrics, runner.py, qi_geo_config.py, live/（runner.py, pool_runner.py, qi_geo_h1.py, page_report.py など）
 ├── tools/verify_provenance.py  # vendored ファイルの SHA-256 検証
 ├── tools/check_docs_consistency.py  # ドキュメント整合チェック
 ├── tools/owner_check.py        # オーナー向け一括確認（既定はオフライン・費用 0。--online で実 LLM 最小スモーク 1 回）

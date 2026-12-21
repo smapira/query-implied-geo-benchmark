@@ -1,11 +1,12 @@
 """Shared helpers for the live validation runners (issue #3, #4).
 
-Both ``benchmarks.live.runner`` (live citation measurement) and
-``benchmarks.live.pool_runner`` (fixed-pool GEO comparison) validate YAML
-configurations, write JSONL results with a crash-safe manifest, track token
-usage per reported model, and render Japanese Markdown reports. Keeping those
-mechanics here gives both runners one rule for configuration validation, cost
-accounting, and output files.
+``benchmarks.live.runner`` (live citation measurement),
+``benchmarks.live.pool_runner`` (fixed-pool GEO comparison) and
+``benchmarks.live.page_report`` (any page URL) validate their inputs, write
+JSONL results with a crash-safe manifest, track token usage per reported
+model, and render Japanese Markdown reports. Keeping those mechanics here
+gives the runners one rule for configuration validation, cost accounting,
+LLM/web_search client construction, and output files.
 """
 
 from __future__ import annotations
@@ -17,14 +18,14 @@ import os
 import tempfile
 import uuid
 import warnings
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol, TextIO
 
 from benchmarks.metrics.cost import PricingTable, execution_cost, web_search_call_cost
 from qigeo.llm.base import LLMClient, LLMResponse, Usage
-from qigeo.llm.web_search import WebSearchAnswer
+from qigeo.llm.web_search import OpenAIWebSearchClient, WebSearchAnswer
 from qigeo.manifest import REPO_ROOT
 
 
@@ -36,6 +37,21 @@ class WebSearchClient(Protocol):
     """Client interface for live web search answers (``OpenAIWebSearchClient``)."""
 
     def answer(self, query: str, *, model: str) -> WebSearchAnswer: ...
+
+
+def create_web_search_client(
+    *,
+    timeout_sec: float,
+    max_attempts: int,
+    client_class: Callable[..., WebSearchClient] = OpenAIWebSearchClient,
+) -> WebSearchClient:
+    """Build the hosted ``web_search`` client used by the live runners.
+
+    ``client_class`` is passed by the caller so that tests can replace the
+    class in the calling module (``runner.OpenAIWebSearchClient``) and assert
+    the timeout / retry settings without touching the network.
+    """
+    return client_class(timeout=timeout_sec, max_attempts=max_attempts)
 
 
 def reject_unknown(mapping: Mapping[str, Any], allowed: frozenset[str], context: str) -> None:
@@ -234,6 +250,65 @@ class TrackingLLMClient:
         return getattr(self._client, name)
 
 
+class BudgetGuardLLMClient:
+    """Check observed provider cost after every actual LLM response.
+
+    Only actual provider calls reach the guard: :class:`~qigeo.llm.cache.CachedLLMClient`
+    is layered around this wrapper, so cache hits bypass the budget check, as
+    they bypass the provider and the usage/cost accounting.
+
+    Once the budget is exceeded the guard stays exceeded: later ``complete``
+    calls raise :class:`BudgetExceededError` without calling the provider, so
+    a caller that catches the error per call (the QI-GEO stages record a
+    failing chunk instead of aborting the run) cannot spend more than the
+    budget.
+    """
+
+    def __init__(
+        self,
+        client: LLMClient,
+        tracker: UsageTracker,
+        pricing: PricingTable,
+        budget_usd: float,
+    ) -> None:
+        self._client = client
+        self._tracker = tracker
+        self._pricing = pricing
+        self._budget_usd = budget_usd
+        self._exceeded: BudgetExceededError | None = None
+        self.provider = provider_name(client)
+
+    def complete(
+        self,
+        *,
+        prompt: str,
+        system: str | None = None,
+        model: str,
+        temperature: float,
+        n: int,
+        max_tokens: int,
+    ) -> LLMResponse:
+        if self._exceeded is not None:
+            raise self._exceeded
+        response = self._client.complete(
+            prompt=prompt,
+            system=system,
+            model=model,
+            temperature=temperature,
+            n=n,
+            max_tokens=max_tokens,
+        )
+        try:
+            check_budget_after_call(self._tracker, self._pricing, self._budget_usd)
+        except BudgetExceededError as exc:
+            self._exceeded = exc
+            raise
+        return response
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._client, name)
+
+
 def provider_name(client: object) -> str:
     provider = getattr(client, "provider", None)
     if isinstance(provider, str) and provider:
@@ -346,6 +421,32 @@ def cost_for_usage(
     return total + search_cost
 
 
+def web_search_cost_for_tracker(
+    tracker: UsageTracker,
+    pricing: PricingTable,
+    *,
+    warn: bool = False,
+) -> float | None:
+    """Return the recorded ``web_search`` call cost of *tracker*.
+
+    Zero recorded calls cost ``0.0``. An unknown call count or a model without
+    a ``web_search`` rate yields ``None`` (with a warning when *warn* is true).
+    """
+    if tracker.web_search_calls_unknown:
+        if warn:
+            warnings.warn("web_search_calls is unknown; cost is None", UserWarning, stacklevel=2)
+        return None
+    total = 0.0
+    for model, calls in sorted(tracker.web_search_calls_by_model().items()):
+        if calls == 0:
+            continue
+        search_cost = web_search_call_cost(calls, model, pricing, warn=warn)
+        if search_cost is None:
+            return None
+        total += search_cost
+    return total
+
+
 def cost_for_tracker(
     tracker: UsageTracker,
     pricing: PricingTable,
@@ -356,18 +457,10 @@ def cost_for_tracker(
     total = cost_for_usage(tracker.snapshot(), pricing, warn=warn)
     if total is None:
         return None
-    if tracker.web_search_calls_unknown:
-        if warn:
-            warnings.warn("web_search_calls is unknown; cost is None", UserWarning, stacklevel=2)
+    search_total = web_search_cost_for_tracker(tracker, pricing, warn=warn)
+    if search_total is None:
         return None
-    for model, calls in sorted(tracker.web_search_calls_by_model().items()):
-        if calls == 0:
-            continue
-        search_cost = web_search_call_cost(calls, model, pricing, warn=warn)
-        if search_cost is None:
-            return None
-        total += search_cost
-    return total
+    return total + search_total
 
 
 def check_budget_after_call(
@@ -460,6 +553,7 @@ def format_cost(value: float | None) -> str:
 
 __all__ = [
     "BudgetExceededError",
+    "BudgetGuardLLMClient",
     "ConfigError",
     "JsonlWriter",
     "TrackingLLMClient",
@@ -474,6 +568,7 @@ __all__ = [
     "check_budget_after_call",
     "cost_for_tracker",
     "cost_for_usage",
+    "create_web_search_client",
     "estimate_call_cost",
     "format_cost",
     "format_error",
@@ -487,5 +582,6 @@ __all__ = [
     "section",
     "sha256_text",
     "usage_delta",
+    "web_search_cost_for_tracker",
     "write_json_atomic",
 ]

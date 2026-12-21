@@ -76,6 +76,36 @@ uv run python tools/owner_check.py --online --skip-tests
 - H2 パイロットの 0.123608 USD は #17 以前の記録（トークン単価のみ）。`web_search` 追加課金込みの換算は protocol §11.7.4 を参照。
 - 実行前に費用の見積もりと上限を確認し、上限を超える見込みなら実行しない（config の `budget_usd`）。
 
+### 任意の URL を評価する（汎用、`benchmarks/live/page_report.py`）
+
+CBX ページや固定クエリファイルに依存せず、任意のページ URL をそのまま渡して評価する。設定 YAML は不要で、対象サイトは URL のホストから導出する（`experiments/<run_id>/` に `page_manifest.json` / `page_results.jsonl` / `page_report.md` を書く。`.gitignore` 対象）。
+
+```sh
+# 1) ページの基本情報だけを確認（ページ取得のみ。LLM・API は呼ばない。費用 0）
+uv run python benchmarks/live/page_report.py --url https://example.com/page
+
+# 2) 生成AI検索での引用状況を測る（クエリ未指定なら QI-GEO が推定した検索意図を使う）
+set -a; . ./.env; set +a
+uv run python benchmarks/live/page_report.py --url https://example.com/page --live
+
+# 3) QI-GEO の情報ギャップと追記案も出す（段階 01〜08）
+uv run python benchmarks/live/page_report.py --url https://example.com/page --optimize
+
+# 実クエリ（GSC など）を渡して比較する。見出しベースラインは --heading-baseline で明示したときだけ
+uv run python benchmarks/live/page_report.py --url https://example.com/page --live \
+  --queries path/to/queries.yaml --query "実際の検索語" --heading-baseline
+
+# 設定と計画だけ表示（ネットワーク・API を呼ばない）
+uv run python benchmarks/live/page_report.py --url https://example.com/page --live --dry-run
+```
+
+- 費用目安（`configs/pricing.yaml` の単価ベースの記録額、2026-12-21 時点の推定）: QI-GEO 1 回（`--optimize`、または `--live` でクエリ未指定）で約 0.1〜0.2 USD/ページ（ページ長による）、`--live` は 1 クエリあたり約 0.02 USD（CBX ベースライン実測 17 クエリで 0.346 USD 換算、`web_search` $10 / 1k calls 込み）。上限は `--budget-usd`（既定 0.5 USD）で、累積の記録費用が超えた時点で中止し、`page_manifest.json` に `error` と部分結果を残す。
+- `--live` のクエリは、渡さなければ QI-GEO の段階 01〜07 で得た上位ギャップ概念（推定検索意図）をそのままクエリ文字列にする。新しい LLM プロンプトは追加していない。`--query` / `--queries` を渡した場合はそれが計測対象になり、QI-GEO は走らない（`--optimize` のときだけ走る）。`--queries` は YAML（`queries:` に文字列のリスト、または `{query, note}` のリスト）、1 行 1 クエリのテキスト、既存の `configs/live-cbx-queries.yaml` 形式（`target_url` は無視）を受ける。
+- **見出し由来のクエリは主役ではない**: 見出し（`h2`〜`h6`）と JSON-LD FAQ からのクエリは `--heading-baseline` を明示したときだけ参考のベースラインとして加わり、レポートでは「見出し由来（参考値）」と表示する。H1 の実測では見出し・FAQ 由来の候補はカバレッジが高く出やすい（QI-GEO 11.8% 対 見出しベースライン 100%、protocol §11.8）。
+- 推定検索意図が実際のユーザー検索語と一致するかは未検証（H1 の LLM 判定は不支持、人手 2 名の判定は issue #24 未実施）。`--live` の引用状況は「推定意図に対するもの」と読む。レポートの「この評価で分からないこと」にも同じ注意を書いている。
+- `--optimize` は保護セクションの追記案を自動採用しない（`review_required`）。要人手レビューの案は ③ の `benchmarks/live/qi_geo_review.py` で確認する。
+- 単一 URL では検索順位や表示順位は測れない（引用の有無と引用元ドメインだけを見る）。回答本文・ページ本文・診断は `experiments/` にのみ保存し、コミットしない。
+
 ## ③ 人手が要るもの
 
 保護セクション（規制・法律・薬機法・指定薬物・安全性・医療・用量・用法・副作用）の編集提案と、H1 の人手判定は自動化しない。どちらのツールも LLM 呼び出しなし・API キー不要・費用 0。
@@ -129,6 +159,7 @@ uv run python benchmarks/live/qi_geo_h1_human.py score --run-id <run_id> \
 | QI-GEO の段階 01〜08 | `experiments/<run_id>/qi_geo/<sanitized source_id>.json` | ブロック抽出、関係抽出、ギャップ、ランキング、編集試行（`status` / `reason` / `review_required` / `addition` / `grounding`） |
 | 最適化後の文書 | `experiments/<run_id>/optimized_documents/<optimizer>.txt`（H1 は `optimized_document.txt`） | optimizer ごとの最適化文書 |
 | 人手レビュー・人手判定 | `qi_geo_review.yaml` / `cbx_candidate_<run_id>.txt` / `qi_geo_h1_human_*` | ③ を参照 |
+| 汎用ページ評価（`benchmarks/live/page_report.py`） | `experiments/<run_id>/page_manifest.json` / `page_results.jsonl` / `page_report.md` | ページの基本情報（タイトル・`h1`・本文文字数・見出し数・FAQ 数・更新日・`fetched_at`・本文 SHA-256）、QI-GEO が推定した検索意図（上位ギャップ概念）、クエリ別の引用状況（対象 URL / 同一サイト / 引用シェア / 引用元ドメイン）、情報ギャップと編集案（適用/破棄と理由、要人手レビュー）、費用と限界 |
 
 主要な指標の意味（定義は protocol §3、式は README §5・§14.2）:
 
