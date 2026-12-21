@@ -1,4 +1,4 @@
-"""Stage 03 Relation Extraction for QI-GEO (issue #8).
+"""Stage 03 Relation Extraction for QI-GEO (issue #8, #16).
 
 The paper (§IV.B) uses a relation extraction model that converts the resolved
 document into subject-relation-object triplets and links the extracted
@@ -8,6 +8,21 @@ relations with an evidence block anchor, using the coreference-resolved block
 texts from stage 02. No prompt or schema is specified in the paper, so the
 fixed prompt and JSON contract are self-authored and contain only document
 content and instructions.
+
+Output design (issue #16): the LLM returns compact arrays instead of repeated
+entity-name objects, so an 8,000-character Japanese chunk fits
+``max_tokens_per_call: 1024``::
+
+    {"entities": [["name", "type", "b0001"]],
+     "relations": [["E1", "predicate", "E2", "b0001"]]}
+
+``E1``/``E2`` reference the 1-based entity array position. The prompt asks for
+at most :data:`MAX_RELATION_ENTITIES_PER_CHUNK` entities and
+:data:`MAX_RELATION_TRIPLES_PER_CHUNK` relations, with bounded name/type/
+predicate lengths; the worst-case serialized length is documented by
+:func:`estimate_relation_output_chars`. The caps are prompt instructions plus
+a documented bound, not hard rejections. The legacy object schema is no
+longer accepted.
 
 Chunks are cut from the coreference-resolved document text (the ordered
 concatenation of resolved block texts) with ``chunk_chars`` and
@@ -22,6 +37,8 @@ contribute entities and relations.
 
 from __future__ import annotations
 
+import json
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -30,7 +47,6 @@ from qigeo.llm.base import LLMClient
 from qigeo.optimizers.base import OptimizationContext
 from qigeo.optimizers.qi_geo._common import (
     PromptBlock,
-    anchor_from_entry,
     call_llm_once,
     parse_json_response,
     prompt_blocks_for_slices,
@@ -50,6 +66,16 @@ RELATION_SYSTEM_PROMPT = (
     "Return only valid JSON as requested by the user. Use only information stated in the "
     "provided blocks and do not add outside facts."
 )
+
+# Bounds behind the stage 03 output-token design (issue #16). The prompt asks
+# for at most these counts and string lengths; the worst-case serialized
+# response is checked by estimate_relation_output_chars().
+MAX_RELATION_ENTITIES_PER_CHUNK = 10
+MAX_RELATION_TRIPLES_PER_CHUNK = 14
+MAX_RELATION_ENTITY_CHARS = 24
+MAX_RELATION_TYPE_CHARS = 12
+MAX_RELATION_PREDICATE_CHARS = 20
+_ENTITY_ID_RE = re.compile(r"[Ee](\d+)")
 
 
 @dataclass(frozen=True)
@@ -112,6 +138,37 @@ class RelationExtractionResult:
         }
 
 
+def estimate_relation_output_chars(
+    entity_count: int = MAX_RELATION_ENTITIES_PER_CHUNK,
+    relation_count: int = MAX_RELATION_TRIPLES_PER_CHUNK,
+    *,
+    entity_chars: int = MAX_RELATION_ENTITY_CHARS,
+    type_chars: int = MAX_RELATION_TYPE_CHARS,
+    predicate_chars: int = MAX_RELATION_PREDICATE_CHARS,
+) -> int:
+    """Return the worst-case JSON length of a compact stage 03 response.
+
+    The default arguments give the documented bound for one 8,000-character
+    chunk, which fits ``max_tokens_per_call: 1024`` under
+    :func:`~qigeo.optimizers.qi_geo._common.estimate_token_count` even when
+    every name/type/predicate is Japanese (1 character = 1 token).
+    """
+    entity_total = max(0, entity_count)
+    payload = {
+        "entities": [["e" * entity_chars, "t" * type_chars, "b0001"] for _ in range(entity_total)],
+        "relations": [
+            [
+                f"E{(index % entity_total) + 1}" if entity_total else "E1",
+                "p" * predicate_chars,
+                f"E{((index + 1) % entity_total) + 1}" if entity_total else "E2",
+                "b0001",
+            ]
+            for index in range(max(0, relation_count))
+        ],
+    }
+    return len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+
+
 def build_relation_prompt(
     chunk: Chunk,
     blocks: Sequence[PromptBlock],
@@ -124,6 +181,13 @@ def build_relation_prompt(
         "Extract entities and subject-predicate-object relations from the document blocks below.",
         "Use only information stated in the blocks. Each relation must cite the anchor_id "
         "of the block that supports it.",
+        f"Return at most {MAX_RELATION_ENTITIES_PER_CHUNK} entities and at most "
+        f"{MAX_RELATION_TRIPLES_PER_CHUNK} relations.",
+        f"Keep each entity name under {MAX_RELATION_ENTITY_CHARS} characters, each entity "
+        f"type under {MAX_RELATION_TYPE_CHARS} characters, and each predicate under "
+        f"{MAX_RELATION_PREDICATE_CHARS} characters.",
+        "Refer to entities by 1-based id E1, E2, ... in entity order; use those ids as "
+        "relation subjects and objects.",
         "",
         f"Chunk {chunk.index + 1} of {total_chunks} "
         f"(characters {chunk.start}-{chunk.end}; overlap {chunk.overlap_chars}).",
@@ -144,13 +208,28 @@ def build_relation_prompt(
     lines.extend(
         [
             "",
-            "Return only a JSON object with this shape:",
-            '{"entities": [{"name": "...", "type": "...", "anchor_id": "b0001"}],',
-            ' "relations": [{"subject": "...", "predicate": "...", "object": "...",',
-            '                "anchor_id": "b0001"}]}',
+            "Return only a JSON object with this compact shape:",
+            '{"entities": [["name", "type", "b0001"]],',
+            ' "relations": [["E1", "predicate", "E2", "b0001"]]}',
         ]
     )
     return "\n".join(lines) + "\n"
+
+
+def _optional_text(value: Any) -> str | None:
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return None
+
+
+def _resolve_entity_ref(value: str, entity_names: Sequence[str]) -> str | None:
+    match = _ENTITY_ID_RE.fullmatch(value.strip())
+    if match is None:
+        return value.strip() or None
+    index = int(match.group(1)) - 1
+    if 0 <= index < len(entity_names):
+        return entity_names[index]
+    return None
 
 
 def _parse_relations_payload(
@@ -173,34 +252,32 @@ def _parse_relations_payload(
 
     entities: list[tuple[str, str | None, str | None]] = []
     for entry in raw_entities:
-        if not isinstance(entry, dict):
+        if not isinstance(entry, (list, tuple)) or not entry:
             continue
-        name = entry.get("name", entry.get("entity"))
+        name = entry[0]
         if not isinstance(name, str) or not name.strip():
             continue
-        raw_type = entry.get("type", entry.get("entity_type"))
-        entity_type = raw_type.strip() if isinstance(raw_type, str) and raw_type.strip() else None
-        entities.append((name.strip(), entity_type, anchor_from_entry(entry)))
+        entity_type = _optional_text(entry[1]) if len(entry) > 1 else None
+        anchor_id = _optional_text(entry[2]) if len(entry) > 2 else None
+        entities.append((name.strip(), entity_type, anchor_id))
 
+    entity_names = [name for name, _entity_type, _anchor in entities]
     relations: list[tuple[str, str, str, str | None]] = []
     for entry in raw_relations:
-        if not isinstance(entry, dict):
+        if not isinstance(entry, (list, tuple)) or len(entry) < 3:
             continue
-        subject = entry.get("subject")
-        predicate = entry.get("predicate")
-        obj = entry.get("object")
-        if not (
-            isinstance(subject, str)
-            and subject.strip()
-            and isinstance(predicate, str)
-            and predicate.strip()
-            and isinstance(obj, str)
-            and obj.strip()
+        raw_subject, raw_predicate, raw_object = entry[0], entry[1], entry[2]
+        if not all(
+            isinstance(value, str) and value.strip()
+            for value in (raw_subject, raw_predicate, raw_object)
         ):
             continue
-        relations.append(
-            (subject.strip(), predicate.strip(), obj.strip(), anchor_from_entry(entry))
-        )
+        subject = _resolve_entity_ref(raw_subject, entity_names)
+        obj = _resolve_entity_ref(raw_object, entity_names)
+        if subject is None or obj is None:
+            continue
+        anchor_id = _optional_text(entry[3]) if len(entry) > 3 else None
+        relations.append((subject, raw_predicate.strip(), obj, anchor_id))
 
     if not entities and not relations:
         return None, "empty_payload", "response contained no usable entities or relations"
@@ -337,10 +414,16 @@ def extract_relations(
 
 
 __all__ = [
+    "MAX_RELATION_ENTITY_CHARS",
+    "MAX_RELATION_ENTITIES_PER_CHUNK",
+    "MAX_RELATION_PREDICATE_CHARS",
+    "MAX_RELATION_TRIPLES_PER_CHUNK",
+    "MAX_RELATION_TYPE_CHARS",
     "RELATION_SYSTEM_PROMPT",
     "Entity",
     "Relation",
     "RelationExtractionResult",
     "build_relation_prompt",
+    "estimate_relation_output_chars",
     "extract_relations",
 ]

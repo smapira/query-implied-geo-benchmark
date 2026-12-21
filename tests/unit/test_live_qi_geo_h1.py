@@ -49,7 +49,8 @@ MODEL = "test-model"
 JUDGE_MODEL = "judge-model"
 
 BODY = "Alpha topic is explained here. Beta detail is mentioned."
-EDIT_TEXT = "Alpha topic is explained in detail here. Beta detail is mentioned."
+EDIT_ADDITION = "Its usage and safety are explained."
+EDIT_TEXT = BODY + " " + EDIT_ADDITION
 
 
 @pytest.fixture(autouse=True)
@@ -113,17 +114,10 @@ class _ScriptedLLM:
             return json.dumps(
                 {
                     "entities": [
-                        {"name": "Alpha topic", "type": "concept", "anchor_id": "b0001"},
-                        {"name": "Beta detail", "type": "concept", "anchor_id": "b0001"},
+                        ["Alpha topic", "concept", "b0001"],
+                        ["Beta detail", "concept", "b0001"],
                     ],
-                    "relations": [
-                        {
-                            "subject": "Alpha topic",
-                            "predicate": "is explained in",
-                            "object": "Beta detail",
-                            "anchor_id": "b0001",
-                        }
-                    ],
+                    "relations": [["E1", "is explained in", "E2", "b0001"]],
                 }
             )
         if "Map each entity to a KG node id/type" in prompt:
@@ -179,9 +173,15 @@ class _ScriptedLLM:
                     ]
                 }
             )
-        if "Propose one minimal edit" in prompt:
-            return json.dumps({"anchor_id": "b0001", "replacement_text": EDIT_TEXT})
-        if "Decide whether the proposed block preserves every claim" in prompt:
+        if "Append one short localized addition" in prompt:
+            return json.dumps(
+                {
+                    "anchor_id": "b0001",
+                    "addition": EDIT_ADDITION,
+                    "grounding": ["Alpha topic usage", "Alpha topic safety"],
+                }
+            )
+        if "Decide whether the proposed block keeps the original claims" in prompt:
             return json.dumps(
                 {"claims_preserved": True, "differences": [], "rationale": "same claims"}
             )

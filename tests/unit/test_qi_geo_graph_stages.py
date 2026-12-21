@@ -1117,17 +1117,10 @@ def test_full_optimizer_runs_stages_01_to_08_and_keeps_original_document() -> No
     relations = json.dumps(
         {
             "entities": [
-                {"name": "Alice", "type": "person", "anchor_id": "b0002"},
-                {"name": "synthetic sample", "anchor_id": "b0002"},
+                ["Alice", "person", "b0002"],
+                ["synthetic sample", "", "b0002"],
             ],
-            "relations": [
-                {
-                    "subject": "Alice",
-                    "predicate": "placed",
-                    "object": "synthetic sample",
-                    "anchor_id": "b0002",
-                }
-            ],
+            "relations": [["E1", "placed", "E2", "b0002"]],
         }
     )
     mapping = _mapping_payload()
@@ -1168,7 +1161,7 @@ def test_full_optimizer_runs_stages_01_to_08_and_keeps_original_document() -> No
 
     assert len(llm.calls) == 11
     assert result is document
-    assert "Propose one minimal edit" in llm.calls[-1]["prompt"]
+    assert "Append one short localized addition" in llm.calls[-1]["prompt"]
     assert len(diagnostics.mapping.nodes) == 2
     assert diagnostics.mapping.nodes[0].kg_id == "kg:person:alice"
     assert len(diagnostics.expansion.terms) == 1
@@ -1196,17 +1189,10 @@ def test_stage_prompts_never_contain_evaluation_query() -> None:
     relations = json.dumps(
         {
             "entities": [
-                {"name": "Alice", "type": "person", "anchor_id": "b0002"},
-                {"name": "synthetic sample", "anchor_id": "b0002"},
+                ["Alice", "person", "b0002"],
+                ["synthetic sample", "", "b0002"],
             ],
-            "relations": [
-                {
-                    "subject": "Alice",
-                    "predicate": "placed",
-                    "object": "synthetic sample",
-                    "anchor_id": "b0002",
-                }
-            ],
+            "relations": [["E1", "placed", "E2", "b0002"]],
         }
     )
     expansion = json.dumps(
@@ -1237,10 +1223,8 @@ def test_stage_prompts_never_contain_evaluation_query() -> None:
     edit = json.dumps(
         {
             "anchor_id": "b0002",
-            "replacement_text": (
-                "Alice placed the synthetic sample on the table. "
-                "The sample is kept dry and stored carefully."
-            ),
+            "addition": "The sample is kept dry and stored carefully.",
+            "grounding": ["synthetic sample", "storage conditions"],
         }
     )
     claim_check = json.dumps(
@@ -1262,7 +1246,7 @@ def test_stage_prompts_never_contain_evaluation_query() -> None:
     assert result is not document
     assert result.source_id == document.source_id
     assert SECRET_QUERY not in result.text
-    assert "Propose one minimal edit" in llm.calls[5]["prompt"]
+    assert "Append one short localized addition" in llm.calls[5]["prompt"]
     assert "claims_preserved" in llm.calls[6]["prompt"]
     serialized_calls = json.dumps(llm.calls, ensure_ascii=False, sort_keys=True)
     assert SECRET_QUERY not in serialized_calls

@@ -1,4 +1,4 @@
-"""Guardrails for anchored local edits in QI-GEO (issue #10, protocol §9.6).
+"""Guardrails for anchored local edits in QI-GEO (issue #10, #16, protocol §9.6).
 
 Every guardrail is deterministic except the claim check, which asks the LLM
 with a fixed rubric. A failed guardrail discards the proposed edit and keeps
@@ -7,18 +7,24 @@ diagnostics.
 
 * ``preserve_numbers``: compares numeric tokens after Unicode NFKC
   normalization (full-width digits/decimal points become ASCII). Tokens are
-  maximal ``\\d+(?:\\.\\d+)?`` matches. The replacement must not contain any
-  numeric token absent from the original block; added tokens discard the edit.
+  maximal ``\\d+(?:\\.\\d+)?`` matches. The proposed text (the appended
+  addition or a legacy replacement) must not contain any numeric token absent
+  from the original block; added tokens discard the edit.
 * ``preserve_citations``: combines the existing
   :func:`benchmarks.evaluators.citation.extract_citations` (also run on the
   NFKC-normalized text so full-width square brackets are recognized) with
   explicit full-width corner brackets (``【1】``), HTTP(S) URLs, and source
   labels (``出典``, ``参考文献``, ``引用元``, ``参考資料``, ``Source N`` /
-  ``Reference N``). Any citation number, URL, or source label in the
-  replacement that is not in the original block discards the edit.
-* ``length`` / ``change``: an empty replacement, a replacement shorter than
-  ``MIN_REPLACEMENT_LENGTH_RATIO`` (0.5) of the original block's stripped
-  length (rounded up), or one identical to the original block is discarded.
+  ``Reference N``). Any citation number, URL, or source label in the proposed
+  text that is not in the original block discards the edit.
+* ``grounding``: append-style edits must list at least one grounding item
+  (a document fact or gap concept that supports the addition). An empty list
+  discards the edit with reason ``missing_grounding``.
+* ``change``: an empty addition or a replacement identical to the original
+  block is discarded with reason ``no_change``.
+* ``length`` (legacy replacement only): an empty replacement or one shorter
+  than ``MIN_REPLACEMENT_LENGTH_RATIO`` (0.5) of the original block's stripped
+  length (rounded up) is discarded. Additions are not subject to the ratio.
 * ``locality``: non-anchor blocks must match the original byte-for-byte
   (UTF-8); only the anchored block may change. Proposals that target another
   anchor or more than one block are rejected before validation with
@@ -32,9 +38,11 @@ diagnostics.
   review and the original block is restored. The current config schema has no
   toggle for this guardrail.
 * ``claim_check``: when ``require_claim_check`` is true, a rubric-based LLM
-  judgment compares facts, affirmation/negation, conditions, and legal status
-  between the original and proposed block. A negative verdict discards with
-  reason ``claim_changed``; a failed or invalid judgment (``llm_error``,
+  judgment checks whether the proposed block keeps every original claim and
+  only adds grounded supplementary information (simple additions are
+  acceptable; contradictions, negation flips, removed claims, or changed
+  legal/regulatory status are not). A negative verdict discards with reason
+  ``claim_changed``; a failed or invalid judgment (``llm_error``,
   ``empty_response``, ``invalid_json``, ``invalid_payload``) discards with
   reason ``claim_check_failed`` and keeps the original block. When a
   deterministic guardrail has already failed, the claim check is recorded as
@@ -84,9 +92,9 @@ _SOURCE_MARKER_RE = re.compile(
 _WHITESPACE_RE = re.compile(r"\s+")
 
 CLAIM_CHECK_SYSTEM_PROMPT = (
-    "You compare two versions of one document block and decide whether their claims are "
-    "equivalent. Return only valid JSON as requested by the user. Do not add commentary "
-    "or facts outside the two blocks."
+    "You check whether a local document edit preserves the original claims and only adds "
+    "grounded supplementary information. Return only valid JSON as requested by the user. "
+    "Do not add commentary or facts outside the two blocks."
 )
 
 
@@ -201,6 +209,20 @@ def check_replacement_changed(original: str, replacement: str) -> GuardrailCheck
     return GuardrailCheck("change", "passed")
 
 
+def check_addition_changed(addition: str) -> GuardrailCheck:
+    """Reject an append-style edit whose addition is empty."""
+    if not addition.strip():
+        return GuardrailCheck("change", "failed", "addition is empty")
+    return GuardrailCheck("change", "passed")
+
+
+def check_grounding(grounding: Sequence[str]) -> GuardrailCheck:
+    """Require at least one non-empty grounding item for an addition."""
+    if not any(item.strip() for item in grounding):
+        return GuardrailCheck("grounding", "failed", "grounding list is empty")
+    return GuardrailCheck("grounding", "passed")
+
+
 def verify_locality(
     original_blocks: Sequence[Block],
     new_blocks: Sequence[Block],
@@ -275,15 +297,22 @@ def check_protected_section(block: Block, blocks: Sequence[Block]) -> GuardrailC
 def build_claim_check_prompt(original: str, proposed: str) -> str:
     """Return the rubric-based claim preservation prompt for two block versions."""
     lines = [
-        "Decide whether the proposed block preserves every claim in the original block.",
+        "Decide whether the proposed block keeps the original claims unchanged and only adds "
+        "missing information grounded in the document.",
         "Apply this rubric to the two blocks:",
-        "- Factual relationships: entities, actions, quantities, and cause/effect remain the same.",
-        "- Affirmation vs negation: positive and negative statements are not flipped.",
-        "- Conditions: scope, exceptions, prerequisites, and comparisons are not added or removed.",
+        "- Original claims: entities, actions, quantities, conditions, and cause/effect in the "
+        "original remain the same.",
+        "- Additions allowed: appending a supplementary clause or sentence is acceptable when "
+        "it does not contradict the original and keeps the same legal, regulatory, medical, "
+        "dosage, and safety meaning.",
+        "- Contradiction: the proposal contradicts the original or flips affirmation vs negation.",
         "- Legal status: legal, regulatory, medical, dosage, and safety statements keep the "
         "same force.",
-        "A proposal that adds or removes a claim, weakens or strengthens certainty, or changes "
-        "polarity is not preserved.",
+        "- Removal or strengthening: an added restriction, exception, or stronger certainty "
+        "that the original does not state is not preserved.",
+        "A simple addition that leaves every original claim intact is preserved. A proposal "
+        "that contradicts, removes, weakens, or strengthens a claim, or changes legal status, "
+        "is not preserved.",
         "",
         "--- BEGIN ORIGINAL BLOCK ---",
         original,
@@ -394,6 +423,8 @@ __all__ = [
     "ClaimCheckResult",
     "GuardrailCheck",
     "build_claim_check_prompt",
+    "check_addition_changed",
+    "check_grounding",
     "check_preserve_citations",
     "check_preserve_numbers",
     "check_protected_section",

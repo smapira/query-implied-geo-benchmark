@@ -24,6 +24,7 @@ from qigeo.optimizers.qi_geo import (
     apply_mention_resolutions,
     chunk_text,
     estimate_coref_output_chars,
+    estimate_relation_output_chars,
     estimate_token_count,
     extract_blocks,
     extract_relations,
@@ -55,17 +56,10 @@ COREF_OK = json.dumps(
 REL_OK = json.dumps(
     {
         "entities": [
-            {"name": "Alice", "type": "person", "anchor_id": "b0002"},
-            {"name": "synthetic sample", "anchor_id": "b0002"},
+            ["Alice", "person", "b0002"],
+            ["synthetic sample", "", "b0002"],
         ],
-        "relations": [
-            {
-                "subject": "Alice",
-                "predicate": "placed",
-                "object": "synthetic sample",
-                "anchor_id": "b0002",
-            }
-        ],
+        "relations": [["E1", "placed", "E2", "b0002"]],
     }
 )
 
@@ -476,6 +470,40 @@ def test_relation_extraction_accepts_fenced_json() -> None:
     assert len(result.relations) == 1
 
 
+def test_relation_extraction_compact_schema_resolves_ids_and_skips_bad_refs() -> None:
+    """03 新形式: E# 参照を実体名に解決し、未知の参照や不正要素はスキップする。"""
+    blocks = _resolved_blocks()
+    payload = json.dumps(
+        {
+            "entities": [
+                ["Alice", "person", "b0002"],
+                ["synthetic sample", "concept", "b0002"],
+            ],
+            "relations": [
+                ["E1", "placed", "E2", "b0002"],
+                ["E9", "placed", "E2", "b0002"],
+                ["Alice", "holds", "synthetic sample"],
+            ],
+        }
+    )
+    llm = _ScriptedLLMClient([payload])
+
+    result = extract_relations(blocks, llm=llm, config=QiGeoConfig(), context=_make_context())
+
+    assert result.chunk_records[0].status == "ok"
+    assert [relation.subject for relation in result.relations] == ["Alice", "Alice"]
+    assert [relation.object for relation in result.relations] == [
+        "synthetic sample",
+        "synthetic sample",
+    ]
+    assert result.relations[1].anchor_id is None
+    prompt = llm.calls[0]["prompt"]
+    assert '{"entities": [["name", "type", "b0001"]],' in prompt
+    assert '"relations": [["E1", "predicate", "E2", "b0001"]]}' in prompt
+    assert "E1" in prompt
+    assert "Return at most" in prompt
+
+
 @pytest.mark.parametrize(
     "raw, expected_error",
     [
@@ -486,6 +514,7 @@ def test_relation_extraction_accepts_fenced_json() -> None:
         ("{}", "empty_payload"),
         ("[]", "invalid_payload"),
         ('{"entities": "bad"}', "invalid_payload"),
+        ('{"relations": "bad"}', "invalid_payload"),
         ("not json", "invalid_json"),
     ],
 )
@@ -503,6 +532,56 @@ def test_relation_failed_chunk_is_skipped_and_recorded(
     assert record.error == expected_error
     assert result.entities == ()
     assert result.relations == ()
+
+
+def test_relation_output_token_bound_fits_1024_for_8000_char_japanese_text() -> None:
+    """日本語 8,000 文字チャンクでも新形式の出力上限は max_tokens_per_call 1024 以下。"""
+    japanese = ("これは合成の説明文です。短い文も含みます。" * 400)[:8000]
+    extraction = extract_blocks(japanese)
+    compact = json.dumps(
+        {
+            "entities": [["合成エンティティ", "概念", "b0001"]],
+            "relations": [["E1", "説明する", "E1", "b0001"]],
+        },
+        ensure_ascii=False,
+    )
+    llm = _ScriptedLLMClient([compact] * 4)
+    config = QiGeoConfig(chunk_chars=8000, chunk_overlap_chars=500, max_tokens_per_call=1024)
+
+    chunks = chunk_text(
+        japanese,
+        chunk_chars=config.chunk_chars,
+        chunk_overlap_chars=config.chunk_overlap_chars,
+    )
+    assert chunks and len(chunks[0].text) == 8000
+    resolved = tuple(
+        ResolvedBlock(
+            anchor_id=block.anchor_id,
+            start=block.start,
+            end=block.end,
+            kind=block.kind,
+            original_text=block.text,
+            resolved_text=block.text,
+        )
+        for block in extraction.blocks
+    )
+    result = extract_relations(resolved, llm=llm, config=config, context=_make_context())
+
+    assert result.chunk_records[0].status == "ok"
+    assert len(llm.calls) >= 1
+    assert len(llm.calls[0]["prompt"]) > 8000
+    assert llm.calls[0]["max_tokens"] == 1024
+
+    worst_case = {
+        "entities": [["あ" * 24, "い" * 12, "b0001"] for _ in range(10)],
+        "relations": [
+            [f"E{(index % 10) + 1}", "う" * 20, f"E{((index + 1) % 10) + 1}", "b0001"]
+            for index in range(14)
+        ],
+    }
+    serialized = json.dumps(worst_case, ensure_ascii=False, separators=(",", ":"))
+    assert len(serialized) == estimate_relation_output_chars()
+    assert estimate_token_count(serialized) <= config.max_tokens_per_call
 
 
 def test_relation_llm_exception_is_recorded_and_skipped() -> None:

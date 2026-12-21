@@ -36,6 +36,7 @@ from qigeo.optimizers.qi_geo import (
     RankedGap,
     Relation,
     RelationExtractionResult,
+    append_addition,
     diagnostics_path,
     edit_max_tokens,
     extract_blocks,
@@ -59,10 +60,8 @@ DOC_TEXT = (
     "Alice placed the synthetic sample on the shelf. It is kept dry.\n\n"
     "Bob noted the shelf is cool."
 )
-DOC_REPLACEMENT = (
-    "Alice placed the synthetic sample on the shelf. "
-    "It is kept dry in clean storage conditions.\n\n"
-)
+DOC_ADDITION = "It is kept dry in clean storage conditions."
+DOC_GROUNDING = ("storage conditions", "synthetic sample")
 
 
 @pytest.fixture(autouse=True)
@@ -209,7 +208,14 @@ def _ranked_gap(
 
 
 def _edit_response(anchor_id: str, replacement: str) -> str:
+    """Return a legacy replacement response (backward-compatibility shape)."""
     return json.dumps({"anchor_id": anchor_id, "replacement_text": replacement})
+
+
+def _addition_response(
+    anchor_id: str, addition: str, grounding: tuple[str, ...] = ("synthetic fact",)
+) -> str:
+    return json.dumps({"anchor_id": anchor_id, "addition": addition, "grounding": list(grounding)})
 
 
 def _claim_response(
@@ -224,9 +230,7 @@ def _claim_response(
     )
 
 
-def _pipeline_responses(
-    replacement: str = DOC_REPLACEMENT, *, claim_preserved: bool = True
-) -> list[str]:
+def _pipeline_responses(addition: str = DOC_ADDITION, *, claim_preserved: bool = True) -> list[str]:
     coref = json.dumps(
         {
             "blocks": [],
@@ -236,17 +240,10 @@ def _pipeline_responses(
     relations = json.dumps(
         {
             "entities": [
-                {"name": "Alice", "type": "person", "anchor_id": "b0002"},
-                {"name": "synthetic sample", "anchor_id": "b0002"},
+                ["Alice", "person", "b0002"],
+                ["synthetic sample", "", "b0002"],
             ],
-            "relations": [
-                {
-                    "subject": "Alice",
-                    "predicate": "placed",
-                    "object": "synthetic sample",
-                    "anchor_id": "b0002",
-                }
-            ],
+            "relations": [["E1", "placed", "E2", "b0002"]],
         }
     )
     mapping = json.dumps(
@@ -296,7 +293,7 @@ def _pipeline_responses(
             ]
         }
     )
-    edit = _edit_response("b0002", replacement)
+    edit = _addition_response("b0002", addition, DOC_GROUNDING)
     claim = _claim_response(
         preserved=claim_preserved,
         differences=[] if claim_preserved else ["synthetic difference"],
@@ -564,9 +561,10 @@ def test_stage08_applies_local_edit_and_keeps_other_blocks_byte_identical() -> N
     )
 
     assert len(llm.calls) == 2
-    assert "Propose one minimal edit" in llm.calls[0]["prompt"]
+    assert "Append one short localized addition" in llm.calls[0]["prompt"]
     assert DEFAULT_TEXTS[1] in llm.calls[0]["prompt"]
     assert "storage details" in llm.calls[0]["prompt"]
+    assert "Additions allowed" in llm.calls[1]["prompt"]
     assert "claims_preserved" in llm.calls[1]["prompt"]
     assert DEFAULT_TEXTS[1] in llm.calls[1]["prompt"]
     assert VALID_REPLACEMENT in llm.calls[1]["prompt"]
@@ -581,6 +579,8 @@ def test_stage08_applies_local_edit_and_keeps_other_blocks_byte_identical() -> N
     assert attempt.status == "applied"
     assert attempt.reason is None
     assert attempt.applied is True
+    assert attempt.mode == "replacement"
+    assert attempt.addition is None
     assert attempt.original_text == DEFAULT_TEXTS[1]
     assert attempt.proposed_text == VALID_REPLACEMENT
     assert attempt.applied_text == VALID_REPLACEMENT
@@ -729,6 +729,252 @@ def test_stage08_skips_later_gap_on_already_edited_anchor() -> None:
     assert result.edited_text == DEFAULT_TEXTS[0] + VALID_REPLACEMENT + DEFAULT_TEXTS[2]
 
 
+def test_stage08_appends_addition_and_keeps_other_blocks_byte_identical() -> None:
+    """08 追記正常系: アンカー原文を保持して追記し、他ブロックはバイト一致のまま。"""
+    blocks = _manual_blocks(DEFAULT_TEXTS)
+    addition = "It is kept in clean storage conditions."
+    llm = _ScriptedLLMClient(
+        [
+            _addition_response("b0002", addition, ("synthetic sample", "storage conditions")),
+            _claim_response(),
+        ]
+    )
+
+    result = perform_anchored_edits(
+        (_ranked_gap(),),
+        blocks,
+        llm=llm,
+        config=QiGeoConfig(),
+        context=_context(),
+    )
+
+    prompt = llm.calls[0]["prompt"]
+    assert "Append one short localized addition" in prompt
+    assert "grounding" in prompt
+    assert "one short string each" in prompt
+    assert "Additions allowed" in llm.calls[1]["prompt"]
+    expected_block = DEFAULT_TEXTS[1] + " " + addition
+    assert result.has_edits is True
+    assert result.edited_anchor_ids == ("b0002",)
+    assert result.edited_text == DEFAULT_TEXTS[0] + expected_block + DEFAULT_TEXTS[2]
+    assert result.edited_text.startswith(DEFAULT_TEXTS[0])
+    assert result.edited_text.endswith(DEFAULT_TEXTS[2])
+    assert tuple(block.text for block in blocks) == DEFAULT_TEXTS
+    attempt = result.attempts[0]
+    assert attempt.status == "applied"
+    assert attempt.mode == "addition"
+    assert attempt.addition == addition
+    assert attempt.grounding == ("synthetic sample", "storage conditions")
+    assert attempt.original_text == DEFAULT_TEXTS[1]
+    assert attempt.proposed_text == expected_block
+    assert attempt.applied_text == expected_block
+    assert attempt.proposed_text.startswith(DEFAULT_TEXTS[1])
+    assert [check.name for check in attempt.checks] == [
+        "grounding",
+        "change",
+        "locality",
+        "preserve_citations",
+        "preserve_numbers",
+        "protected_section",
+        "claim_check",
+    ]
+    assert all(check.passed for check in attempt.checks)
+    payload = attempt.to_dict()
+    assert payload["mode"] == "addition"
+    assert payload["addition"] == addition
+    assert payload["grounding"] == ["synthetic sample", "storage conditions"]
+
+
+def test_append_addition_separator_rules_preserve_original_prefix() -> None:
+    """追記の連結: 原文を先頭に保持し、ASCII 同士のみ空白で区切る。"""
+    assert append_addition("Alpha.", "Beta.") == "Alpha. Beta."
+    assert append_addition("これは文です。", "追記します。") == "これは文です。追記します。"
+    assert append_addition("Alpha.\n\n", "Beta.") == "Alpha.\n\nBeta."
+    assert append_addition("Alpha.", "   ") == "Alpha."
+
+
+@pytest.mark.parametrize(
+    "payload, expected_reason",
+    [
+        (
+            json.dumps({"anchor_id": "b0002", "addition": "It stays dry.", "grounding": []}),
+            "missing_grounding",
+        ),
+        (
+            json.dumps({"anchor_id": "b0002", "addition": "It stays dry."}),
+            "missing_grounding",
+        ),
+        (
+            json.dumps({"anchor_id": "b0002", "addition": "   ", "grounding": ["x"]}),
+            "no_change",
+        ),
+        (
+            json.dumps({"anchor_id": "b0002", "addition": "It stays dry.", "grounding": "x"}),
+            None,
+        ),
+        (
+            json.dumps({"anchor_id": "b0002", "addition": 3, "grounding": ["x"]}),
+            "invalid_payload",
+        ),
+        (
+            json.dumps({"anchor_id": "b0002", "addition": "It stays dry.", "grounding": [1]}),
+            "invalid_payload",
+        ),
+    ],
+)
+def test_stage08_addition_requires_grounding_and_nonempty_text(
+    payload: str, expected_reason: str | None
+) -> None:
+    """08 追記: 根拠なしは missing_grounding、空追記は no_change で破棄する。"""
+    blocks = _manual_blocks(DEFAULT_TEXTS)
+    responses = [payload]
+    if expected_reason is None:
+        responses.append(_claim_response())
+    llm = _ScriptedLLMClient(responses)
+
+    result = perform_anchored_edits(
+        (_ranked_gap(),),
+        blocks,
+        llm=llm,
+        config=QiGeoConfig(),
+        context=_context(),
+    )
+
+    if expected_reason is None:
+        assert len(llm.calls) == 2
+        assert result.has_edits is True
+        assert (
+            result.edited_text
+            == DEFAULT_TEXTS[0] + DEFAULT_TEXTS[1] + " It stays dry." + DEFAULT_TEXTS[2]
+        )
+    else:
+        assert len(llm.calls) == 1
+        assert result.has_edits is False
+        assert result.edited_text is None
+        attempt = result.attempts[0]
+        assert attempt.status == "discarded"
+        assert attempt.reason == expected_reason
+        if expected_reason == "invalid_payload":
+            assert attempt.checks[-1].name == "replacement_scope"
+            assert attempt.checks[-1].status == "failed"
+        else:
+            assert attempt.checks[-1].status == "not_run"
+        assert blocks[1].text == DEFAULT_TEXTS[1]
+
+
+def test_stage08_addition_enforces_number_and_citation_guardrails() -> None:
+    """08 追記ガードレール: 追記に新しい数値・引用・URL を入れたら破棄する。"""
+    cases = [
+        ("It is kept at 45 degrees.", "number_added"),
+        ("It is kept dry [2].", "citation_added"),
+        ("It is kept dry; see https://example.invalid/ref.", "citation_added"),
+    ]
+    for addition, expected_reason in cases:
+        blocks = _manual_blocks(DEFAULT_TEXTS)
+        llm = _ScriptedLLMClient([_addition_response("b0002", addition)])
+
+        result = perform_anchored_edits(
+            (_ranked_gap(),),
+            blocks,
+            llm=llm,
+            config=QiGeoConfig(),
+            context=_context(),
+        )
+
+        assert len(llm.calls) == 1
+        assert result.has_edits is False
+        assert result.attempts[0].status == "discarded"
+        assert result.attempts[0].reason == expected_reason
+        assert blocks[1].text == DEFAULT_TEXTS[1]
+
+
+def test_stage08_addition_claim_check_allows_addition_and_rejects_contradiction() -> None:
+    """08 主張保持: 単純な追記は許容し、矛盾する追記は claim_changed で拒否する。"""
+    addition = "It is kept in clean storage conditions."
+    allowed_blocks = _manual_blocks(DEFAULT_TEXTS)
+    allowed_llm = _ScriptedLLMClient(
+        [_addition_response("b0002", addition), _claim_response(preserved=True)]
+    )
+    allowed = perform_anchored_edits(
+        (_ranked_gap(),),
+        allowed_blocks,
+        llm=allowed_llm,
+        config=QiGeoConfig(),
+        context=_context(),
+    )
+    assert len(allowed_llm.calls) == 2
+    claim_prompt = allowed_llm.calls[1]["prompt"]
+    assert "keeps the original claims unchanged" in claim_prompt
+    assert "Additions allowed" in claim_prompt
+    assert "Contradiction" in claim_prompt
+    assert allowed.has_edits is True
+    assert allowed.attempts[0].reason is None
+
+    contradictory = "The synthetic sample is not kept dry on the shelf."
+    rejected_blocks = _manual_blocks(DEFAULT_TEXTS)
+    rejected_llm = _ScriptedLLMClient(
+        [
+            _addition_response("b0002", contradictory),
+            _claim_response(
+                preserved=False,
+                differences=["negation flip"],
+                rationale="contradicts the original claim",
+            ),
+        ]
+    )
+    rejected = perform_anchored_edits(
+        (_ranked_gap(),),
+        rejected_blocks,
+        llm=rejected_llm,
+        config=QiGeoConfig(),
+        context=_context(),
+    )
+    assert len(rejected_llm.calls) == 2
+    assert rejected.has_edits is False
+    assert rejected.edited_text is None
+    attempt = rejected.attempts[0]
+    assert attempt.status == "discarded"
+    assert attempt.reason == "claim_changed"
+    assert attempt.checks[-1].name == "claim_check"
+    assert attempt.checks[-1].status == "failed"
+    assert "contradicts" in (attempt.checks[-1].detail or "")
+    assert rejected_blocks[1].text == DEFAULT_TEXTS[1]
+
+
+def test_guardrail_protected_section_addition_marks_review_and_discards() -> None:
+    """08 保護セクション: 追記型でも保護キーワード該当は自動採用しない。"""
+    blocks = _manual_blocks(
+        (
+            "# Synthetic Guide",
+            "Gamma explains the 規制 status of the sample.",
+            "Beta notes the sample stays cool.",
+        )
+    )
+    addition = "That status is explained in detail."
+    llm = _ScriptedLLMClient([_addition_response("b0002", addition)])
+
+    result = perform_anchored_edits(
+        (_ranked_gap(),),
+        blocks,
+        llm=llm,
+        config=QiGeoConfig(),
+        context=_context(),
+    )
+
+    assert len(llm.calls) == 1
+    assert result.has_edits is False
+    assert result.edited_text is None
+    assert result.review_required_anchor_ids == ("b0002",)
+    attempt = result.attempts[0]
+    assert attempt.status == "discarded"
+    assert attempt.reason == "protected_section"
+    assert attempt.review_required is True
+    assert attempt.mode == "addition"
+    assert attempt.addition == addition
+    assert attempt.proposed_text == blocks[1].text + " " + addition
+    assert blocks[1].text == "Gamma explains the 規制 status of the sample."
+
+
 def test_stage08_applies_edits_to_multiple_distinct_anchors() -> None:
     """08: 異なるアンカーへの複数編集が両方とも最終文書に反映される。"""
     blocks = _manual_blocks(DEFAULT_TEXTS)
@@ -753,6 +999,34 @@ def test_stage08_applies_edits_to_multiple_distinct_anchors() -> None:
     assert len(llm.calls) == 4
     assert result.edited_anchor_ids == ("b0002", "b0003")
     assert result.edited_text == DEFAULT_TEXTS[0] + VALID_REPLACEMENT + second_replacement
+
+
+def test_stage08_applies_addition_edits_to_multiple_distinct_anchors() -> None:
+    """08 追記: 異なるアンカーへの複数追記が両方とも最終文書に反映される。"""
+    blocks = _manual_blocks(DEFAULT_TEXTS)
+    second_addition = "It stays cool there."
+    llm = _ScriptedLLMClient(
+        [
+            _addition_response("b0002", "It is kept dry."),
+            _claim_response(),
+            _addition_response("b0003", second_addition),
+            _claim_response(),
+        ]
+    )
+
+    result = perform_anchored_edits(
+        (_ranked_gap(anchor_id="b0002", rank=1), _ranked_gap(anchor_id="b0003", rank=2)),
+        blocks,
+        llm=llm,
+        config=QiGeoConfig(),
+        context=_context(),
+    )
+
+    assert len(llm.calls) == 4
+    assert result.edited_anchor_ids == ("b0002", "b0003")
+    expected_b2 = DEFAULT_TEXTS[1] + " It is kept dry."
+    expected_b3 = DEFAULT_TEXTS[2] + " " + second_addition
+    assert result.edited_text == DEFAULT_TEXTS[0] + expected_b2 + expected_b3
 
 
 # ---------------------------------------------------------------------------
@@ -1072,7 +1346,8 @@ def test_optimizer_writes_diagnostics_with_all_keys_and_usage(tmp_path: Path) ->
     assert result.source_id == document.source_id
     extraction = extract_blocks(DOC_TEXT)
     expected = "".join(
-        DOC_REPLACEMENT if block.anchor_id == "b0002" else block.text for block in extraction.blocks
+        block.text + DOC_ADDITION if block.anchor_id == "b0002" else block.text
+        for block in extraction.blocks
     )
     assert result.text == expected
     assert result.text != DOC_TEXT
@@ -1111,8 +1386,12 @@ def test_optimizer_writes_diagnostics_with_all_keys_and_usage(tmp_path: Path) ->
     attempt = data["edits"]["attempts"][0]
     assert attempt["status"] == "applied"
     assert attempt["anchor_id"] == "b0002"
+    assert attempt["mode"] == "addition"
+    assert attempt["addition"] == DOC_ADDITION
+    assert attempt["grounding"] == list(DOC_GROUNDING)
     assert attempt["original_text"]
-    assert attempt["proposed_text"] == DOC_REPLACEMENT
+    assert attempt["proposed_text"] == extraction.blocks[1].text + DOC_ADDITION
+    assert attempt["applied_text"] == attempt["proposed_text"]
     assert attempt["diff"]
     assert attempt["checks"]
     assert {check["name"] for check in attempt["checks"]} >= {

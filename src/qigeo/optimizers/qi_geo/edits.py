@@ -1,45 +1,54 @@
-"""Stage 08 Anchored Local Edit for QI-GEO (issue #10, #15).
+"""Stage 08 Anchored Local Addition for QI-GEO (issue #10, #15, #16).
 
 For each ranked gap selected by stage 07 (at most ``max_edits`` gaps in rank
-order), one LLM call proposes a JSON replacement for the gap's anchor block::
+order), one LLM call proposes a short localized addition to the gap's anchor
+block, following the paper (§IV.E Document Rewriting): edits are localized
+additions rather than large-scale rewrites, implemented by appending a short
+clause or sentence to the selected anchor while leaving the rest of the
+document unchanged::
 
-    {"anchor_id": "b0002", "replacement_text": "..."}
+    {"anchor_id": "b0002", "addition": "...", "grounding": ["..."]}
 
-Output token budget (issue #15): the replacement text length follows the
-anchor block length, so each edit call uses
-:func:`edit_max_tokens` = ``max(max_tokens_per_call,
-ceil(block_chars * 1.0) + 256)`` (conservative 1 token per character for
-Japanese plus JSON/label overhead). Stage 01 splits long paragraph blocks to
-``MAX_BLOCK_CHARS`` (800) characters, so prose anchors stay at the base cap
-with margin; oversized structural blocks get a proportionally larger cap
-instead of truncating the JSON. The claim-check call still uses
+The anchor block's original text is kept as an exact prefix and the addition
+is concatenated after it (a separating ASCII space is inserted only when
+neither side has whitespace and both boundary characters are ASCII). Every
+other block stays byte-identical. A legacy response carrying
+``replacement_text`` is still accepted for backward compatibility and
+replaces the anchor block as before. Responses may alternatively carry
+``blocks`` (a list) or ``edits`` for multiple anchors; any proposal touching
+an anchor other than the target is rejected with ``out_of_scope_blocks`` (or
+``multiple_blocks`` when the same target is repeated), which keeps multi-block
+rewrites local. If a block already has an accepted edit, later gaps anchored
+to the same block are skipped with ``anchor_already_edited`` so edits never
+conflict.
+
+Output token budget (issue #15): the edit call uses :func:`edit_max_tokens` =
+``max(max_tokens_per_call, ceil(block_chars * 1.0) + 256)`` so a legacy
+replacement of a long structural block still fits; append additions are one or
+two sentences and always fit the base cap. Stage 01 splits long paragraph
+blocks to ``MAX_BLOCK_CHARS`` (800) characters. The claim-check call still uses
 ``max_tokens_per_call`` because its verdict JSON is short. Failure recording
 is unchanged: an empty or truncated response is recorded as
 ``empty_response`` / ``invalid_json`` and the original block is kept.
 
-Only the original stage 01 block identified by that anchor is replaced; the
-original document blocks are the source of truth (stage 02 coreference text is
-exploratory and is never written back). Non-target blocks stay byte-identical
-to the original UTF-8 text. If a block already has an accepted edit, later gaps
-anchored to the same block are skipped with ``anchor_already_edited`` so edits
-never conflict. An LLM response may alternatively carry ``blocks`` (a list) or
-``edits`` for multiple anchors; any proposal touching an anchor other than the
-target is rejected with ``out_of_scope_blocks`` (or ``multiple_blocks`` when
-the same target is repeated), which keeps multi-block rewrites local.
-
 Every proposal goes through the guardrails in
-:mod:`qigeo.optimizers.qi_geo.guardrails`: length/change, locality,
-``preserve_numbers``, ``preserve_citations``, protected sections (always
-flagged ``review_required`` and not auto-adopted), and the optional rubric-
-based ``require_claim_check`` LLM verdict. Deterministic failures skip the
-claim check call. Discard reason codes are: ``unknown_anchor``,
-``anchor_already_edited``, ``llm_error``, ``empty_response``,
-``invalid_json``, ``empty_payload``, ``invalid_payload``, ``anchor_mismatch``,
-``out_of_scope_blocks``, ``multiple_blocks``, ``empty_replacement``,
+:mod:`qigeo.optimizers.qi_geo.guardrails`: append proposals require a
+non-empty grounding list (``missing_grounding``), a non-empty addition
+(``no_change``), locality, ``preserve_numbers`` / ``preserve_citations`` on
+the addition text, protected sections (always flagged ``review_required`` and
+not auto-adopted), and the rubric-based ``require_claim_check`` LLM verdict
+(simple additions are allowed; contradictions or legal-status changes are
+rejected). Legacy replacements also keep the length check. Deterministic
+failures skip the claim check call. Discard reason codes are:
+``unknown_anchor``, ``anchor_already_edited``, ``llm_error``,
+``empty_response``, ``invalid_json``, ``empty_payload``,
+``invalid_payload``, ``anchor_mismatch``, ``out_of_scope_blocks``,
+``multiple_blocks``, ``missing_grounding``, ``empty_replacement``,
 ``replacement_too_short``, ``no_change``, ``locality_violation``,
-``number_added``, ``citation_added``, ``protected_section``, ``claim_changed``,
-and ``claim_check_failed``. Failed LLM or claim-check calls are recoverable and
-recorded; unexpected internal exceptions propagate to the runner.
+``number_added``, ``citation_added``, ``protected_section``,
+``claim_changed``, and ``claim_check_failed``. Failed LLM or claim-check
+calls are recoverable and recorded; unexpected internal exceptions propagate
+to the runner.
 
 If no edit passes, the caller returns the original ``Document`` unchanged.
 When one or more edits apply, the final text is the concatenation of the
@@ -61,6 +70,8 @@ from qigeo.optimizers.qi_geo.blocks import Block
 from qigeo.optimizers.qi_geo.config import QiGeoConfig
 from qigeo.optimizers.qi_geo.guardrails import (
     GuardrailCheck,
+    check_addition_changed,
+    check_grounding,
     check_preserve_citations,
     check_preserve_numbers,
     check_replacement_changed,
@@ -72,9 +83,10 @@ from qigeo.optimizers.qi_geo.guardrails import (
 from qigeo.optimizers.qi_geo.ranking import RankedGap
 
 EDIT_SYSTEM_PROMPT = (
-    "You propose one minimal local edit to a single document block. Return only valid JSON "
-    "as requested by the user. Keep the block's language, structure, facts, numbers, "
-    "citations, conditions, and legal meaning; do not mention or modify other blocks."
+    "You propose one short localized addition to a single document block. Return only valid "
+    "JSON as requested by the user. Preserve the anchor block's existing text, language, "
+    "structure, facts, numbers, citations, conditions, and legal meaning; only add missing "
+    "information and do not mention or modify other blocks."
 )
 
 # Conservative output-token formula for stage 08 (issue #15): 1 token per
@@ -112,6 +124,16 @@ def _diff_text(original: str | None, proposed: str | None) -> str | None:
 
 
 @dataclass(frozen=True)
+class EditProposal:
+    """One parsed stage 08 proposal (append addition or legacy replacement)."""
+
+    mode: str
+    addition: str | None = None
+    replacement_text: str | None = None
+    grounding: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class EditAttempt:
     """One stage 08 edit proposal and its validation outcome."""
 
@@ -126,6 +148,9 @@ class EditAttempt:
     proposed_text: str | None
     applied_text: str | None
     checks: tuple[GuardrailCheck, ...]
+    mode: str | None = None
+    addition: str | None = None
+    grounding: tuple[str, ...] = ()
 
     @property
     def applied(self) -> bool:
@@ -144,6 +169,9 @@ class EditAttempt:
             "reason": self.reason,
             "detail": self.detail,
             "review_required": self.review_required,
+            "mode": self.mode,
+            "addition": self.addition,
+            "grounding": list(self.grounding),
             "original_text": self.original_text,
             "proposed_text": self.proposed_text,
             "applied_text": self.applied_text,
@@ -180,43 +208,109 @@ def empty_edit_result() -> AnchoredEditResult:
     return AnchoredEditResult(attempts=(), edited_text=None)
 
 
+def append_addition(original: str, addition: str) -> str:
+    """Return *original* as an exact prefix with *addition* appended.
+
+    A single space separates the two only when neither side already starts or
+    ends with whitespace and the boundary characters are ASCII; Japanese text
+    is concatenated directly. An empty addition leaves *original* unchanged.
+    """
+    added = addition.strip()
+    if not added:
+        return original
+    if not original:
+        return added
+    last = original[-1]
+    first = added[0]
+    if last.isspace() or first.isspace():
+        separator = ""
+    elif ord(last) > 127 and ord(first) > 127:
+        separator = ""
+    else:
+        separator = " "
+    return original + separator + added
+
+
 def build_edit_prompt(ranked_gap: RankedGap, block: Block) -> str:
     """Return the stage 08 prompt for one ranked gap and its anchor block."""
     gap = ranked_gap.gap
     lines = [
-        "Propose one minimal edit to the single anchor block below to cover the informational gap.",
-        "Rewrite only this block. Keep its language, markdown structure, facts, numbers, "
+        "Append one short localized addition (1-2 sentences) to the end of the single anchor "
+        "block below to cover the informational gap.",
+        "Keep the anchor block's existing text, language, markdown structure, facts, numbers, "
         "citations, URLs, conditions, and legal meaning unchanged.",
-        "Do not add numeric values, citations, URLs, or source labels that are not already in "
-        "the block. Do not mention or modify any other block.",
+        "Do not rewrite or reorder existing text. Do not add numeric values, citations, URLs, "
+        "or source labels that are not already in the block. Do not mention or modify any "
+        "other block.",
         "",
         f"Gap rank: {ranked_gap.rank}",
         f"Gap concept: {gap.concept}",
         f"Gap explanation: {gap.explanation}",
         f"Gap rationale: {gap.rationale}",
         f"Gap confidence: {gap.confidence}",
+        f"Supporting entities: {', '.join(ranked_gap.support_entities) or '(none)'}",
+        f"Supporting blocks: {', '.join(ranked_gap.support_blocks) or '(none)'}",
         f"Anchor block: {block.anchor_id} ({block.kind.value})",
         f"--- BEGIN BLOCK {block.anchor_id} ---",
         block.text,
         f"--- END BLOCK {block.anchor_id} ---",
         "",
         "Return only a JSON object with this shape:",
-        '{"anchor_id": "' + block.anchor_id + '", "replacement_text": "..."}',
+        '{"anchor_id": "' + block.anchor_id + '", "addition": "...", "grounding": ["..."]}',
+        "Write only the new sentences in 'addition' (do not repeat the anchor block).",
+        "In 'grounding', list the document facts or gap concepts that support the addition "
+        "(one short string each). 'grounding' must not be empty.",
     ]
     return "\n".join(lines) + "\n"
 
 
-def _extract_replacement(entry: dict[str, Any]) -> tuple[str | None, str | None, str | None]:
+def _extract_grounding(
+    entry: dict[str, Any],
+) -> tuple[tuple[str, ...] | None, str | None, str | None]:
+    raw = entry.get("grounding")
+    if raw is None:
+        return (), None, None
+    if isinstance(raw, str):
+        value = raw.strip()
+        return ((value,) if value else ()), None, None
+    if not isinstance(raw, list):
+        return None, "invalid_payload", "'grounding' must be an array of strings"
+    items: list[str] = []
+    for value in raw:
+        if not isinstance(value, str):
+            return None, "invalid_payload", "'grounding' must contain only strings"
+        if value.strip():
+            items.append(value.strip())
+    return tuple(items), None, None
+
+
+def _extract_proposal(
+    entry: dict[str, Any],
+) -> tuple[EditProposal | None, str | None, str | None]:
+    if "addition" in entry:
+        addition = entry["addition"]
+        if not isinstance(addition, str):
+            return None, "invalid_payload", "'addition' must be a string"
+        grounding, grounding_error, grounding_detail = _extract_grounding(entry)
+        if grounding_error is not None or grounding is None:
+            return None, grounding_error, grounding_detail
+        return (
+            EditProposal(mode="addition", addition=addition, grounding=grounding),
+            None,
+            None,
+        )
     for key in ("replacement_text", "edited_text", "replacement", "text"):
         if key in entry:
             value = entry[key]
             if not isinstance(value, str):
                 return None, "invalid_payload", f"'{key}' must be a string"
-            return value, None, None
-    return None, "empty_payload", "response contained no replacement text"
+            return EditProposal(mode="replacement", replacement_text=value), None, None
+    return None, "empty_payload", "response contained no addition or replacement text"
 
 
-def _parse_block_entry(entry: Any, target_anchor: str) -> tuple[str | None, str | None, str | None]:
+def _parse_block_entry(
+    entry: Any, target_anchor: str
+) -> tuple[EditProposal | None, str | None, str | None]:
     if not isinstance(entry, dict):
         return None, "invalid_payload", "block entry must be a JSON object"
     anchor = entry.get("anchor_id", entry.get("anchor"))
@@ -228,13 +322,13 @@ def _parse_block_entry(entry: Any, target_anchor: str) -> tuple[str | None, str 
             "out_of_scope_blocks",
             f"response targeted {anchor.strip()!r}, expected {target_anchor!r}",
         )
-    return _extract_replacement(entry)
+    return _extract_proposal(entry)
 
 
 def parse_edit_payload(
     payload: Any, target_anchor: str
-) -> tuple[str | None, str | None, str | None]:
-    """Parse one stage 08 response into ``(replacement_text, error_code, detail)``."""
+) -> tuple[EditProposal | None, str | None, str | None]:
+    """Parse one stage 08 response into ``(proposal, error_code, detail)``."""
     if not isinstance(payload, dict):
         return None, "invalid_payload", "edit response must be a JSON object"
 
@@ -279,7 +373,7 @@ def parse_edit_payload(
                 "anchor_mismatch",
                 f"response targeted {anchor_field.strip()!r}, expected {target_anchor!r}",
             )
-    return _extract_replacement(payload)
+    return _extract_proposal(payload)
 
 
 def _replace_block_text(
@@ -323,6 +417,9 @@ def _attempt(
     proposed_text: str | None,
     applied_text: str | None,
     checks: Sequence[GuardrailCheck],
+    mode: str | None = None,
+    addition: str | None = None,
+    grounding: Sequence[str] = (),
 ) -> EditAttempt:
     return EditAttempt(
         rank=ranked_gap.rank,
@@ -336,6 +433,9 @@ def _attempt(
         proposed_text=proposed_text,
         applied_text=applied_text,
         checks=tuple(checks),
+        mode=mode,
+        addition=addition,
+        grounding=tuple(grounding),
     )
 
 
@@ -343,11 +443,13 @@ def _first_failed(checks: Sequence[GuardrailCheck]) -> GuardrailCheck | None:
     return next((check for check in checks if check.status == "failed"), None)
 
 
-def _reason_for_check(check: GuardrailCheck, replacement: str) -> str:
+def _reason_for_check(check: GuardrailCheck, proposed: str) -> str:
     if check.name == "length":
-        return "empty_replacement" if not replacement.strip() else "replacement_too_short"
+        return "empty_replacement" if not proposed.strip() else "replacement_too_short"
     if check.name == "change":
         return "no_change"
+    if check.name == "grounding":
+        return "missing_grounding"
     if check.name == "locality":
         return "locality_violation"
     if check.name == "preserve_numbers":
@@ -456,8 +558,8 @@ def perform_anchored_edits(
             )
             continue
 
-        replacement, payload_error, payload_detail = parse_edit_payload(payload, anchor_id)
-        if payload_error is not None or replacement is None:
+        proposal, payload_error, payload_detail = parse_edit_payload(payload, anchor_id)
+        if payload_error is not None or proposal is None:
             attempts.append(
                 _attempt(
                     ranked_gap,
@@ -473,18 +575,36 @@ def perform_anchored_edits(
             )
             continue
 
-        new_blocks = _replace_block_text(current_blocks, anchor_id, replacement)
-        checks: list[GuardrailCheck] = [
-            check_replacement_length(block.text, replacement),
-            check_replacement_changed(block.text, replacement),
-            verify_locality(current_blocks, new_blocks, anchor_id),
-        ]
+        if proposal.mode == "addition":
+            addition = proposal.addition or ""
+            proposed_text = append_addition(block.text, addition)
+            new_blocks = _replace_block_text(current_blocks, anchor_id, proposed_text)
+            checks: list[GuardrailCheck] = [
+                check_grounding(proposal.grounding),
+                check_addition_changed(addition),
+                verify_locality(current_blocks, new_blocks, anchor_id),
+            ]
+            check_text = addition
+            addition_value: str | None = addition.strip() or None
+            grounding_value: tuple[str, ...] = proposal.grounding
+        else:
+            replacement = proposal.replacement_text or ""
+            proposed_text = replacement
+            new_blocks = _replace_block_text(current_blocks, anchor_id, replacement)
+            checks = [
+                check_replacement_length(block.text, replacement),
+                check_replacement_changed(block.text, replacement),
+                verify_locality(current_blocks, new_blocks, anchor_id),
+            ]
+            check_text = replacement
+            addition_value = None
+            grounding_value = ()
         if config.preserve_citations:
-            checks.append(check_preserve_citations(block.text, replacement))
+            checks.append(check_preserve_citations(block.text, check_text))
         else:
             checks.append(GuardrailCheck("preserve_citations", "disabled", "disabled by config"))
         if config.preserve_numbers:
-            checks.append(check_preserve_numbers(block.text, replacement))
+            checks.append(check_preserve_numbers(block.text, check_text))
         else:
             checks.append(GuardrailCheck("preserve_numbers", "disabled", "disabled by config"))
         if protected_keywords:
@@ -513,7 +633,7 @@ def perform_anchored_edits(
         else:
             claim_result = run_claim_check(
                 block.text,
-                replacement,
+                proposed_text,
                 llm=llm,
                 config=config,
                 context=context,
@@ -546,7 +666,7 @@ def perform_anchored_edits(
             if failed_check.name == "claim_check":
                 reason = claim_check_reason or "claim_check_failed"
             else:
-                reason = _reason_for_check(failed_check, replacement)
+                reason = _reason_for_check(failed_check, check_text)
             attempts.append(
                 _attempt(
                     ranked_gap,
@@ -555,9 +675,12 @@ def perform_anchored_edits(
                     detail=failed_check.detail,
                     review_required=review_required,
                     original_text=block.text,
-                    proposed_text=replacement,
+                    proposed_text=proposed_text,
                     applied_text=None,
                     checks=checks,
+                    mode=proposal.mode,
+                    addition=addition_value,
+                    grounding=grounding_value,
                 )
             )
             continue
@@ -573,9 +696,12 @@ def perform_anchored_edits(
                 detail=None,
                 review_required=review_required,
                 original_text=block.text,
-                proposed_text=replacement,
-                applied_text=replacement,
+                proposed_text=proposed_text,
+                applied_text=proposed_text,
                 checks=checks,
+                mode=proposal.mode,
+                addition=addition_value,
+                grounding=grounding_value,
             )
         )
 
@@ -596,6 +722,8 @@ __all__ = [
     "EDIT_SYSTEM_PROMPT",
     "AnchoredEditResult",
     "EditAttempt",
+    "EditProposal",
+    "append_addition",
     "build_edit_prompt",
     "edit_max_tokens",
     "empty_edit_result",
