@@ -395,3 +395,83 @@ def test_server_error_stops_after_three_attempts() -> None:
 
     assert len(sdk.responses.calls) == 3
     assert sleeps == [1.0, 2.0]
+
+
+# --- web_search call count (issue #17) -------------------------------------
+
+
+def test_answer_counts_web_search_calls_from_web_search_items() -> None:
+    """web_search_call 項目数から呼び出し回数を数え、source=response にする。"""
+    client, _ = _make_client(
+        [
+            _response(
+                [
+                    _web_search_call_item(["cbx 大麻"]),
+                    _web_search_call_item(["cbx 規制", "cbx 成分"]),
+                    _message_item("回答"),
+                ]
+            )
+        ]
+    )
+
+    answer = client.answer("cbx とは", model="gpt-5.4-mini")
+
+    assert answer.search_queries == ("cbx 大麻", "cbx 規制", "cbx 成分")
+    assert answer.web_search_calls == 2
+    assert answer.web_search_calls_source == "response"
+
+
+def test_answer_prefers_usage_web_search_count() -> None:
+    """usage に回数があれば出力項目数より usage を優先する。"""
+    usage = SimpleNamespace(
+        prompt_tokens=10,
+        completion_tokens=5,
+        total_tokens=15,
+        web_search_calls=4,
+    )
+    client, _ = _make_client(
+        [_response([_web_search_call_item(["a"]), _message_item("回答")], usage=usage)]
+    )
+
+    answer = client.answer("q", model="gpt-5.4-mini")
+
+    assert answer.web_search_calls == 4
+    assert answer.web_search_calls_source == "response"
+
+
+def test_answer_reads_usage_details_web_search_requests() -> None:
+    """input_tokens_details.web_search_requests も回数として読む。"""
+    usage = SimpleNamespace(
+        input_tokens=12,
+        output_tokens=8,
+        total_tokens=20,
+        input_tokens_details=SimpleNamespace(web_search_requests=3),
+    )
+    client, _ = _make_client([_response([_message_item("回答")], usage=usage)])
+
+    answer = client.answer("q", model="gpt-5.4-mini")
+
+    assert answer.web_search_calls == 3
+    assert answer.web_search_calls_source == "response"
+
+
+def test_answer_without_search_falls_back_to_search_queries_proxy() -> None:
+    """ツール項目も usage 回数も無い応答は search_queries 本数を代理値にする。"""
+    client, _ = _make_client([_response([_message_item("回答")])])
+
+    answer = client.answer("q", model="gpt-5.4-mini")
+
+    assert answer.search_queries == ()
+    assert answer.web_search_calls == 0
+    assert answer.web_search_calls_source == "search_queries_proxy"
+
+
+def test_answer_without_output_or_usage_count_is_unknown() -> None:
+    """output も usage も無い壊れた応答は回数不明（None）になる。"""
+    raw = SimpleNamespace(model="gpt-5.4-mini", usage=None)
+    client, _ = _make_client([raw])
+
+    answer = client.answer("q", model="gpt-5.4-mini")
+
+    assert answer.web_search_calls is None
+    assert answer.web_search_calls_source is None

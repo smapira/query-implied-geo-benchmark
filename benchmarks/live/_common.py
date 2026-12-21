@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol, TextIO
 
-from benchmarks.metrics.cost import PricingTable, execution_cost
+from benchmarks.metrics.cost import PricingTable, execution_cost, web_search_call_cost
 from qigeo.llm.base import LLMClient, LLMResponse, Usage
 from qigeo.llm.web_search import WebSearchAnswer
 from qigeo.manifest import REPO_ROOT
@@ -135,6 +135,9 @@ class UsageTracker:
     def __init__(self) -> None:
         self._usage: dict[str, list[int]] = {}
         self._call_count = 0
+        self._web_search_calls: dict[str, int] = {}
+        self._web_search_unknown = False
+        self._web_search_sources: set[str] = set()
 
     @property
     def call_count(self) -> int:
@@ -147,6 +150,47 @@ class UsageTracker:
         totals[0] += usage.prompt_tokens
         totals[1] += usage.completion_tokens
         totals[2] += usage.total_tokens
+
+    def record_web_search(
+        self,
+        model: str,
+        calls: int | None,
+        source: str | None = None,
+    ) -> None:
+        """Record hosted ``web_search`` tool calls reported by *model*.
+
+        ``calls=None`` marks the total as unknown (cost stays ``None`` until
+        the caller resolves it, which does not happen mid-run).
+        """
+        if calls is None:
+            self._web_search_unknown = True
+            self._web_search_sources.add(source or "unknown")
+            return
+        if isinstance(calls, bool) or not isinstance(calls, int) or calls < 0:
+            raise ValueError(f"web_search_calls must be a non-negative integer or None: {calls!r}")
+        self._web_search_calls[model] = self._web_search_calls.get(model, 0) + calls
+        if source:
+            self._web_search_sources.add(source)
+
+    @property
+    def web_search_calls_unknown(self) -> bool:
+        return self._web_search_unknown
+
+    def web_search_calls(self) -> int | None:
+        """Total recorded sampled ``web_search`` calls, or ``None`` if unknown."""
+        if self._web_search_unknown:
+            return None
+        return sum(self._web_search_calls.values())
+
+    def web_search_calls_by_model(self) -> dict[str, int]:
+        return dict(self._web_search_calls)
+
+    def web_search_calls_source(self) -> str | None:
+        if not self._web_search_sources:
+            return None
+        if len(self._web_search_sources) == 1:
+            return next(iter(self._web_search_sources))
+        return "mixed"
 
     def snapshot(self) -> dict[str, tuple[int, int, int]]:
         return {model: (values[0], values[1], values[2]) for model, values in self._usage.items()}
@@ -244,8 +288,16 @@ def cost_for_usage(
     pricing: PricingTable,
     *,
     warn: bool = True,
+    web_search_calls: int | None = 0,
+    web_search_model: str | None = None,
 ) -> float | None:
-    """Sum :func:`execution_cost` over models; any unpriced model yields ``None``."""
+    """Sum :func:`execution_cost` over models plus optional web_search calls.
+
+    ``web_search_calls=0`` (the default) returns the token-only total for
+    backward compatibility. ``None`` means the count is unknown and yields
+    ``None`` with a warning. A positive count is attributed to
+    *web_search_model* (or the sole model in *usage_by_model*).
+    """
     total = 0.0
     for model in sorted(usage_by_model):
         prompt_tokens, completion_tokens, total_tokens = usage_by_model[model]
@@ -263,6 +315,58 @@ def cost_for_usage(
         if cost is None:
             return None
         total += cost
+    if web_search_calls is not None and (
+        isinstance(web_search_calls, bool) or not isinstance(web_search_calls, int)
+    ):
+        raise ValueError(f"web_search_calls must be an integer or None: {web_search_calls!r}")
+    if web_search_calls == 0:
+        return total
+    if web_search_calls is None:
+        if warn:
+            warnings.warn("web_search_calls is unknown; cost is None", UserWarning, stacklevel=2)
+        return None
+    if web_search_calls < 0:
+        raise ValueError(f"web_search_calls must be non-negative: {web_search_calls}")
+    search_model = web_search_model
+    if search_model is None:
+        models = sorted(usage_by_model)
+        if len(models) == 1:
+            search_model = models[0]
+        else:
+            if warn:
+                warnings.warn(
+                    "web_search_model is required to price web_search calls for multiple models",
+                    UserWarning,
+                    stacklevel=2,
+                )
+            return None
+    search_cost = web_search_call_cost(web_search_calls, search_model, pricing, warn=warn)
+    if search_cost is None:
+        return None
+    return total + search_cost
+
+
+def cost_for_tracker(
+    tracker: UsageTracker,
+    pricing: PricingTable,
+    *,
+    warn: bool = False,
+) -> float | None:
+    """Return token cost plus recorded web_search call cost for *tracker*."""
+    total = cost_for_usage(tracker.snapshot(), pricing, warn=warn)
+    if total is None:
+        return None
+    if tracker.web_search_calls_unknown:
+        if warn:
+            warnings.warn("web_search_calls is unknown; cost is None", UserWarning, stacklevel=2)
+        return None
+    for model, calls in sorted(tracker.web_search_calls_by_model().items()):
+        if calls == 0:
+            continue
+        search_cost = web_search_call_cost(calls, model, pricing, warn=warn)
+        if search_cost is None:
+            return None
+        total += search_cost
     return total
 
 
@@ -273,10 +377,11 @@ def check_budget_after_call(
 ) -> None:
     """Raise :class:`BudgetExceededError` when observed cost exceeds *budget_usd*.
 
-    A model without a pricing entry yields ``None`` (unknown cost), so the check
-    is skipped for that model; callers record the skipped reason in the manifest.
+    A model without a pricing entry (or unknown web_search call count) yields
+    ``None`` (unknown cost), so the check is skipped; callers record the skipped
+    reason in the manifest.
     """
-    spent = cost_for_usage(tracker.snapshot(), pricing, warn=False)
+    spent = cost_for_tracker(tracker, pricing, warn=False)
     if spent is not None and spent > budget_usd:
         raise BudgetExceededError(
             f"observed cost_usd {spent:.6f} exceeds budget_usd {budget_usd:.6f}"
@@ -367,6 +472,7 @@ __all__ = [
     "as_optional_str",
     "as_str",
     "check_budget_after_call",
+    "cost_for_tracker",
     "cost_for_usage",
     "estimate_call_cost",
     "format_cost",

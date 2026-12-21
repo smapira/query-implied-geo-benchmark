@@ -4,14 +4,18 @@
 # match the model identifier passed to LLMClient.complete(model=...).
 #
 # Schema:
+#   web_search_per_1000_calls_usd: <finite number >= 0>  # optional table default
 #   models:
 #     <model-id>:
 #       prompt_per_million: <finite number >= 0>     # USD / 1M prompt tokens
 #       completion_per_million: <finite number >= 0> # USD / 1M completion tokens
+#       web_search_per_1000_calls_usd: <finite number >= 0>  # optional override
 #
 # Models without an entry yield cost_usd = null with a UserWarning whenever
 # they consumed nonzero prompt/completion tokens. Zero-token usage (including
-# FakeLLMClient) costs 0.0 regardless of this table.
+# FakeLLMClient) costs 0.0 regardless of this table. A positive web_search call
+# count without a configured web_search rate, or an unknown call count, yields
+# cost_usd = null with a UserWarning (issue #17).
 #
 # Entries below are SAMPLE values for E19 (real-LLM minimal smoke). They are
 # not authoritative prices: confirm the current price for the exact model and
@@ -26,6 +30,22 @@
 #   standard, USD per 1M tokens: input (prompt) $0.75 / output (completion) $4.50
 #   Cached input ($0.075), batch/flex (50%), fast/priority (2x), and regional
 #   processing (+10%) have different rates and are not represented here.
+#
+# Hosted web_search tool pricing (issue #17, confirmed 2026-12-21 UTC):
+#   source: https://developers.openai.com/api/docs/pricing (Built-in tools,
+#           "Web search (incl. images)": $10.00 / 1k calls + search content
+#           tokens billed at model rates)
+#           https://developers.openai.com/api/docs/guides/tools-web-search
+#           (search actions incur a tool call cost; open_page/find_in_page are
+#           listed separately)
+#   The grouped pricing table does not list a model-specific rate for the GA
+#   web_search tool (including gpt-5.4-mini), so the $10 / 1k calls rate is used
+#   as the table default. Search content tokens are already counted in usage
+#   prompt tokens and are billed by the token rates above. Override per model
+#   with models.<model-id>.web_search_per_1000_calls_usd if OpenAI publishes a
+#   different rate for that model (要確認).
+web_search_per_1000_calls_usd: 10.00
+
 models:
   gpt-5.4-mini:
     prompt_per_million: 0.75

@@ -41,9 +41,13 @@ Git; third-party page text is never committed):
 - ``optimized_documents/<optimizer>.txt``: optimized target text for review
   (derived from the target article only).
 
-Costs use :func:`benchmarks.metrics.cost.execution_cost` with the pricing table
-from ``pricing_path`` (token prices only; the web_search tool surcharge is not
-part of the table). A model without a pricing entry yields ``cost_usd: null``
+Costs use :func:`benchmarks.metrics.cost.execution_cost` and
+``web_search_call_cost`` with the pricing table from ``pricing_path`` (token
+prices plus ``web_search_per_1000_calls_usd``). Pool-building web_search call
+counts come from each answer (``web_search_calls`` /
+``web_search_calls_source``) and are recorded in the pool record, summary, and
+manifest; ``cost_usd`` includes them. A model without a pricing entry, a
+missing web_search rate, or an unknown call count yields ``cost_usd: null``
 with a ``UserWarning``. The LLM client (optimization and answer generation) is
 wrapped in :class:`~qigeo.llm.cache.CachedLLMClient`; web search calls and page
 fetches are not cached. Before answer generation the runner projects the answer
@@ -113,6 +117,7 @@ from benchmarks.live._common import (
     as_optional_str,
     as_str,
     check_budget_after_call,
+    cost_for_tracker,
     cost_for_usage,
     estimate_call_cost,
     format_cost,
@@ -153,7 +158,7 @@ from benchmarks.metrics import (
     word_count_impression,
     worst_case_performance,
 )
-from benchmarks.metrics.cost import PricingTable
+from benchmarks.metrics.cost import PricingTable, web_search_call_cost
 from benchmarks.qi_geo_config import (
     QiGeoSection,
     QiGeoSectionError,
@@ -199,8 +204,10 @@ REPORT_FILENAME = "report.md"
 OPTIMIZED_DIRNAME = "optimized_documents"
 
 COST_NOTE = (
-    "費用は configs/pricing.yaml のトークン単価のみで計算している。"
-    "web_search ツール呼び出し自体の追加課金とページ取得の通信費は含まない。"
+    "費用は configs/pricing.yaml のトークン単価と web_search ツール呼び出し単価"
+    "（web_search_per_1000_calls_usd）で計算する。呼び出し回数は応答の "
+    "web_search_call（無ければ search_queries 本数の代理値）を使い、単価未登録・"
+    "回数不明のときは null になる。ページ取得の通信費は含まない。"
 )
 BUDGET_METHOD = (
     "回答生成の前に、評価対象の全クエリ × optimizer の回答プロンプト文字数を"
@@ -685,7 +692,25 @@ def project_answer_cost(
 
 
 def _spent_cost(tracker: UsageTracker, pricing: PricingTable) -> float | None:
-    return cost_for_usage(tracker.snapshot(), pricing, warn=False)
+    return cost_for_tracker(tracker, pricing, warn=False)
+
+
+def _tracker_web_search_cost(
+    tracker: UsageTracker,
+    pricing: PricingTable,
+    fallback_model: str,
+) -> float | None:
+    if tracker.web_search_calls_unknown:
+        return web_search_call_cost(None, fallback_model, pricing)
+    total = 0.0
+    for model, calls in sorted(tracker.web_search_calls_by_model().items()):
+        if calls == 0:
+            continue
+        cost = web_search_call_cost(calls, model, pricing)
+        if cost is None:
+            return None
+        total += cost
+    return total
 
 
 def _records_of(records: Sequence[Mapping[str, Any]], record_type: str) -> list[Mapping[str, Any]]:
@@ -707,6 +732,12 @@ def _format_usage_cell(usage: Mapping[str, Any]) -> str:
         f"{usage.get('prompt_tokens', 0)} / {usage.get('completion_tokens', 0)} / "
         f"{usage.get('total_tokens', 0)}"
     )
+
+
+def _format_optional_calls(value: Any) -> str:
+    if value is None:
+        return "unknown"
+    return str(value)
 
 
 def _budget_cell(budget: Mapping[str, Any]) -> str:
@@ -798,6 +829,10 @@ def build_report(manifest: Mapping[str, Any], records: Sequence[Mapping[str, Any
         f"切り詰め {'あり' if target_article.get('truncated') else 'なし'}、"
         f"本文 sha256 `{_short_sha(target_article.get('sha256'))}`…） |",
         f"| usage (prompt / completion / total) | {_format_usage_cell(usage)} |",
+        f"| web_search 呼び出し | "
+        f"{_format_optional_calls(manifest.get('web_search_calls'))}"
+        f"（source: {manifest.get('web_search_calls_source') or 'n/a'}） |",
+        f"| web_search 費用 (USD) | {format_cost(manifest.get('web_search_cost_usd'))} |",
         f"| 費用 (USD) | {format_cost(manifest.get('cost_usd'))} |",
         f"| 予算 | {_budget_cell(budget)} |",
         f"| 実行時間 (秒) | {float(manifest.get('wall_time_sec') or 0.0):.3f} |",
@@ -1095,6 +1130,11 @@ def run_pool_benchmark(
             if record["skipped"]
         ]
         cache_path = resolve_cache_path(resolved)
+        token_cost = cost_for_usage(usage_by_model, pricing)
+        web_search_cost = _tracker_web_search_cost(tracker, pricing, resolved.model)
+        total_cost = (
+            None if token_cost is None or web_search_cost is None else token_cost + web_search_cost
+        )
         manifest: dict[str, Any] = {
             "run_id": run_id,
             "started_at": started_at.isoformat(),
@@ -1146,7 +1186,10 @@ def run_pool_benchmark(
             },
             "budget": dict(budget_info),
             "usage_total": aggregate_usage(usage_by_model),
-            "cost_usd": cost_for_usage(usage_by_model, pricing),
+            "web_search_calls": tracker.web_search_calls(),
+            "web_search_calls_source": tracker.web_search_calls_source(),
+            "web_search_cost_usd": web_search_cost,
+            "cost_usd": total_cost,
             "wall_time_sec": time.perf_counter() - started_perf,
             "cost_note": COST_NOTE,
         }
@@ -1192,10 +1235,29 @@ def run_pool_benchmark(
                 search_started = time.perf_counter()
                 search_before = tracker.snapshot()
                 answer = search_client.answer(spec.query, model=resolved.model)
-                tracker.record(answer.model or resolved.model, answer.usage)
+                reported_search_model = answer.model or resolved.model
+                web_search_calls = answer.web_search_calls
+                web_search_calls_source = answer.web_search_calls_source
+                if web_search_calls is None and answer.search_queries:
+                    web_search_calls = len(answer.search_queries)
+                    web_search_calls_source = "search_queries_proxy"
+                tracker.record(reported_search_model, answer.usage)
+                tracker.record_web_search(
+                    reported_search_model,
+                    web_search_calls,
+                    web_search_calls_source,
+                )
                 search_wall = time.perf_counter() - search_started
                 search_delta = usage_delta(tracker.snapshot(), search_before)
-                search_cost = cost_for_usage(search_delta, pricing)
+                search_token_cost = cost_for_usage(search_delta, pricing)
+                search_web_search_cost = web_search_call_cost(
+                    web_search_calls, reported_search_model, pricing
+                )
+                search_cost = (
+                    None
+                    if search_token_cost is None or search_web_search_cost is None
+                    else search_token_cost + search_web_search_cost
+                )
                 pool = build_query_pool(
                     query=spec.query,
                     query_source=spec.source,
@@ -1223,7 +1285,10 @@ def run_pool_benchmark(
                     "skipped": pool.item is None,
                     "skip_reason": pool.skip_reason,
                     "search_queries": list(answer.search_queries),
+                    "web_search_calls": web_search_calls,
+                    "web_search_calls_source": web_search_calls_source,
                     "usage": aggregate_usage(search_delta),
+                    "web_search_cost_usd": search_web_search_cost,
                     "cost_usd": search_cost,
                     "wall_time_sec": search_wall,
                 }
@@ -1402,6 +1467,13 @@ def run_pool_benchmark(
                 evaluated_queries = []
 
             total_usage_map = tracker.snapshot()
+            total_token_cost = cost_for_usage(total_usage_map, pricing)
+            total_web_search_cost = _tracker_web_search_cost(tracker, pricing, resolved.model)
+            total_summary_cost = (
+                None
+                if total_token_cost is None or total_web_search_cost is None
+                else total_token_cost + total_web_search_cost
+            )
             summary_record = {
                 "type": "summary",
                 "step": 5,
@@ -1411,7 +1483,10 @@ def run_pool_benchmark(
                 "skipped_query_count": len(specs) - len(evaluated_queries),
                 "optimizers": list(resolved.optimizers),
                 "usage_total": aggregate_usage(total_usage_map),
-                "cost_usd": cost_for_usage(total_usage_map, pricing),
+                "web_search_calls": tracker.web_search_calls(),
+                "web_search_calls_source": tracker.web_search_calls_source(),
+                "web_search_cost_usd": total_web_search_cost,
+                "cost_usd": total_summary_cost,
                 "wall_time_sec": time.perf_counter() - started_perf,
             }
             writer.write(summary_record)

@@ -239,7 +239,7 @@ uv run python benchmarks/runner.py --config configs/smoke.yaml
   uv run python benchmarks/live/runner.py --config configs/live-cbx.yaml --dry-run
   ```
 
-  2026-12-20 時点の結果: 対象ページ引用 0/17、サイト引用 0/17、費用 0.116060 USD（トークン単価のみ）。17 クエリ中 12 クエリで `web_search` が発行された。
+  2026-12-20 時点の結果: 対象ページ引用 0/17、サイト引用 0/17、費用 0.116060 USD（トークン単価のみ。`web_search` 追加課金 $10 / 1k calls を含む換算は `docs/live-validation-protocol.md` §6.7 で 23 回なら 0.346060 USD）。17 クエリ中 12 クエリで `web_search` が発行された。
 
 - 固定プール GEO 比較（関門②、2 クエリ評価 × 5 optimizer × n=3）:
 

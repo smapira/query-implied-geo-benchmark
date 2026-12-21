@@ -10,6 +10,14 @@ tools=[{"type": "web_search"}])`` and converts the response into a
 - ``search_queries``: queries the model issued through ``web_search_call``
   items, in order (duplicates are kept, see
   ``docs/live-validation-protocol.md`` §3).
+- ``web_search_calls`` / ``web_search_calls_source``: hosted ``web_search``
+  tool-call count for billing. A usage count (for example
+  ``web_search_calls`` or ``prompt_tokens_details.web_search_requests``) is
+  used first; otherwise ``web_search_call`` output items whose action is a
+  search are counted (``source = "response"``). If the response has neither,
+  the number of ``search_queries`` is used as a proxy
+  (``source = "search_queries_proxy"``). A missing output field yields
+  ``None`` / ``None`` (unknown).
 - ``usage`` and ``model``: response metadata.
 
 API keys are validated when the client is constructed, not at import time.
@@ -39,6 +47,8 @@ from qigeo.llm.base import LLMRequestError, MissingApiKeyError, Usage
 from qigeo.urls import TRACKING_QUERY_PARAMS, TRACKING_QUERY_PREFIXES, normalize_url
 
 PROVIDER_NAME = "openai_web_search"
+CALLS_SOURCE_RESPONSE = "response"
+CALLS_SOURCE_PROXY = "search_queries_proxy"
 DEFAULT_TIMEOUT = 120.0
 DEFAULT_MAX_ATTEMPTS = 3
 DEFAULT_BACKOFF_BASE = 1.0
@@ -69,6 +79,8 @@ class WebSearchAnswer:
     usage: Usage
     model: str
     provider: str = PROVIDER_NAME
+    web_search_calls: int | None = None
+    web_search_calls_source: str | None = None
 
 
 class OpenAIWebSearchClient:
@@ -148,10 +160,16 @@ def _to_web_search_answer(raw: Any, *, model: str, provider: str) -> WebSearchAn
     text_parts: list[str] = []
     citations: list[WebCitation] = []
     search_queries: list[str] = []
+    web_search_call_items = 0
+    search_action_items = 0
+    raw_output = _field(raw, "output")
 
-    for item in _field(raw, "output") or []:
+    for item in raw_output or []:
         item_type = _field(item, "type")
         if item_type == "web_search_call":
+            web_search_call_items += 1
+            if _is_search_action(item):
+                search_action_items += 1
             search_queries.extend(_search_queries(item))
         elif item_type == "message":
             for part in _field(item, "content") or []:
@@ -171,14 +189,71 @@ def _to_web_search_answer(raw: Any, *, model: str, provider: str) -> WebSearchAn
         if isinstance(fallback_text, str):
             answer_text = fallback_text
 
+    raw_usage = _field(raw, "usage")
+    web_search_calls, calls_source = _web_search_calls(
+        raw_usage=raw_usage,
+        output_present=raw_output is not None,
+        web_search_call_items=web_search_call_items,
+        search_action_items=search_action_items,
+        search_queries=search_queries,
+    )
+
     return WebSearchAnswer(
         answer_text=answer_text,
         citations=tuple(citations),
         search_queries=tuple(search_queries),
-        usage=_usage(_field(raw, "usage")),
+        usage=_usage(raw_usage),
         model=_field(raw, "model") or model,
         provider=provider,
+        web_search_calls=web_search_calls,
+        web_search_calls_source=calls_source,
     )
+
+
+def _is_search_action(item: Any) -> bool:
+    """Return True when a ``web_search_call`` item is a billable search."""
+    action = _field(item, "action")
+    if action is None:
+        return True
+    action_type = _field(action, "type")
+    return action_type is None or action_type == "search"
+
+
+def _usage_web_search_count(raw_usage: Any) -> int | None:
+    if raw_usage is None:
+        return None
+    containers = (
+        raw_usage,
+        _field(raw_usage, "server_tool_use"),
+        _field(raw_usage, "prompt_tokens_details"),
+        _field(raw_usage, "input_tokens_details"),
+    )
+    for container in containers:
+        if container is None:
+            continue
+        for name in ("web_search_calls", "web_search_requests"):
+            value = _field(container, name)
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                return value
+    return None
+
+
+def _web_search_calls(
+    *,
+    raw_usage: Any,
+    output_present: bool,
+    web_search_call_items: int,
+    search_action_items: int,
+    search_queries: list[str],
+) -> tuple[int | None, str | None]:
+    usage_count = _usage_web_search_count(raw_usage)
+    if usage_count is not None:
+        return usage_count, CALLS_SOURCE_RESPONSE
+    if web_search_call_items > 0:
+        return search_action_items, CALLS_SOURCE_RESPONSE
+    if output_present or search_queries:
+        return len(search_queries), CALLS_SOURCE_PROXY
+    return None, None
 
 
 def _search_queries(item: Any) -> list[str]:
@@ -245,6 +320,8 @@ def _token_count(obj: Any, *names: str) -> int:
 
 __all__ = [
     "API_KEY_ENV",
+    "CALLS_SOURCE_PROXY",
+    "CALLS_SOURCE_RESPONSE",
     "DEFAULT_BACKOFF_BASE",
     "DEFAULT_MAX_ATTEMPTS",
     "DEFAULT_TIMEOUT",

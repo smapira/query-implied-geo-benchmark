@@ -13,12 +13,14 @@ from typing import Any
 
 import pytest
 
+from benchmarks.live._common import UsageTracker, cost_for_tracker, cost_for_usage
 from benchmarks.metrics import (
     DEFAULT_PRICING_PATH,
     ModelPricing,
     PricingTable,
     execution_cost,
     load_pricing,
+    web_search_call_cost,
 )
 from qigeo.llm import FakeLLMClient, Usage
 
@@ -165,9 +167,160 @@ def test_invalid_usage_raises_value_error(usage: Any) -> None:
         "models:\n  m:\n    prompt_per_million: -1\n    completion_per_million: 1\n",
         "models:\n  m:\n    prompt_per_million: 1\n    completion_per_million: 1\n    extra: 2\n",
         "models:\n  m:\n    prompt_per_million: not-a-number\n    completion_per_million: 1\n",
+        "web_search_per_1000_calls_usd: -1\nmodels: {}\n",
+        "web_search_per_1000_calls_usd: not-a-number\nmodels: {}\n",
+        "models:\n  m:\n    prompt_per_million: 1\n    completion_per_million: 1\n"
+        "    web_search_per_1000_calls_usd: -2\n",
     ],
 )
 def test_invalid_pricing_file_raises_value_error(tmp_path: Path, text: str) -> None:
     """不正な pricing YAML は ValueError にする。"""
     with pytest.raises(ValueError):
         load_pricing(_write_pricing(tmp_path, text))
+
+
+# --- web_search tool pricing (issue #17) -----------------------------------
+
+
+def test_load_pricing_reads_web_search_default_and_model_override(tmp_path: Path) -> None:
+    """トップレベル既定とモデル別上書きを読み、USD/呼び出しに直す。"""
+    path = _write_pricing(
+        tmp_path,
+        "web_search_per_1000_calls_usd: 10.0\n"
+        "models:\n"
+        "  with-override:\n"
+        "    prompt_per_million: 1.0\n"
+        "    completion_per_million: 2.0\n"
+        "    web_search_per_1000_calls_usd: 25.0\n"
+        "  defaulted:\n"
+        "    prompt_per_million: 1.0\n"
+        "    completion_per_million: 2.0\n",
+    )
+
+    table = load_pricing(path)
+
+    assert table.lookup("with-override") == ModelPricing(1.0, 2.0, 25.0)
+    assert table.lookup("defaulted") == ModelPricing(1.0, 2.0)
+    assert table.web_search_per_call_usd("with-override") == pytest.approx(0.025)
+    assert table.web_search_per_call_usd("defaulted") == pytest.approx(0.01)
+    assert table.web_search_per_call_usd("unpriced-model") == pytest.approx(0.01)
+
+
+def test_repository_pricing_has_web_search_rate() -> None:
+    """リポジトリの pricing.yaml は web_search 単価 $10/1k（既定）を持つ。"""
+    table = load_pricing(DEFAULT_PRICING_PATH)
+
+    assert table.web_search_per_1000_calls_usd == pytest.approx(10.0)
+    assert table.web_search_per_call_usd("gpt-5.4-mini") == pytest.approx(0.01)
+
+
+def test_execution_cost_adds_web_search_calls() -> None:
+    """トークン費用に web_search 呼び出し単価を足す。"""
+    pricing = PricingTable(
+        models={"test-model": ModelPricing(0.15, 0.60)},
+        web_search_per_1000_calls_usd=10.0,
+    )
+    usage = Usage(prompt_tokens=1_000_000, completion_tokens=500_000, total_tokens=1_500_000)
+
+    cost = execution_cost(usage, "test-model", pricing, web_search_calls=3)
+
+    assert cost == pytest.approx(0.15 + 0.30 + 3 * 0.01)
+
+
+def test_execution_cost_default_is_backward_compatible_token_only() -> None:
+    """web_search_calls 省略時は従来どおりトークン単価のみで計算する。"""
+    pricing = PricingTable(models={"test-model": ModelPricing(0.15, 0.60)})
+    usage = Usage(prompt_tokens=1_000_000, completion_tokens=0, total_tokens=1_000_000)
+
+    assert execution_cost(usage, "test-model", pricing) == pytest.approx(0.15)
+    assert execution_cost(usage, "test-model", pricing, web_search_calls=0) == pytest.approx(0.15)
+
+
+def test_execution_cost_zero_tokens_bills_web_search_rate() -> None:
+    """トークン 0 でも web_search 呼び出しがあれば呼び出し単価を課金する。"""
+    pricing = PricingTable(models={}, web_search_per_1000_calls_usd=10.0)
+    usage = Usage(prompt_tokens=0, completion_tokens=0, total_tokens=0)
+
+    assert execution_cost(usage, "any-model", pricing, web_search_calls=2) == pytest.approx(0.02)
+    assert execution_cost(usage, "any-model", pricing, web_search_calls=0) == 0.0
+
+
+def test_execution_cost_missing_web_search_rate_warns_and_returns_none() -> None:
+    """web_search 単価未登録は None + 警告、0 回ならトークン費用を返す。"""
+    pricing = PricingTable(models={"test-model": ModelPricing(0.15, 0.60)})
+    usage = Usage(prompt_tokens=1_000_000, completion_tokens=0, total_tokens=1_000_000)
+
+    with pytest.warns(UserWarning, match="no web_search per-call price"):
+        cost = execution_cost(usage, "test-model", pricing, web_search_calls=2)
+
+    assert cost is None
+    assert execution_cost(usage, "test-model", pricing, web_search_calls=0) == pytest.approx(0.15)
+
+
+def test_execution_cost_unknown_web_search_calls_warns_and_returns_none() -> None:
+    """web_search 回数不明は None + 警告。"""
+    pricing = PricingTable(
+        models={"test-model": ModelPricing(0.15, 0.60)},
+        web_search_per_1000_calls_usd=10.0,
+    )
+    usage = Usage(prompt_tokens=0, completion_tokens=0, total_tokens=0)
+
+    with pytest.warns(UserWarning, match="web_search_calls is unknown"):
+        cost = execution_cost(usage, "test-model", pricing, web_search_calls=None)
+
+    assert cost is None
+
+
+@pytest.mark.parametrize("calls", [-1, True, 1.5, "2"])
+def test_execution_cost_rejects_invalid_web_search_calls(calls: Any) -> None:
+    """負数・bool・非整数の web_search_calls は ValueError。"""
+    pricing = PricingTable(models={}, web_search_per_1000_calls_usd=10.0)
+    usage = Usage(prompt_tokens=0, completion_tokens=0, total_tokens=0)
+
+    with pytest.raises(ValueError):
+        execution_cost(usage, "any-model", pricing, web_search_calls=calls)
+
+
+def test_web_search_call_cost_handles_zero_known_and_unknown() -> None:
+    """web_search_call_cost は 0 回・既知回数・不明を扱う。"""
+    pricing = PricingTable(models={}, web_search_per_1000_calls_usd=10.0)
+
+    assert web_search_call_cost(0, "m", pricing) == 0.0
+    assert web_search_call_cost(5, "m", pricing) == pytest.approx(0.05)
+    with pytest.warns(UserWarning, match="web_search_calls is unknown"):
+        assert web_search_call_cost(None, "m", pricing) is None
+
+    no_rate = PricingTable(models={})
+    with pytest.warns(UserWarning, match="no web_search per-call price"):
+        assert web_search_call_cost(1, "m", no_rate) is None
+
+
+def test_cost_for_usage_adds_web_search_calls() -> None:
+    """cost_for_usage はトークン費用に web_search 費用を足す。"""
+    pricing = PricingTable(
+        models={"m": ModelPricing(1.0, 2.0)},
+        web_search_per_1000_calls_usd=10.0,
+    )
+    usage_by_model = {"m": (1_000_000, 0, 1_000_000)}
+
+    assert cost_for_usage(usage_by_model, pricing) == pytest.approx(1.0)
+    assert cost_for_usage(usage_by_model, pricing, web_search_calls=3) == pytest.approx(1.03)
+    with pytest.warns(UserWarning, match="web_search_calls is unknown"):
+        assert cost_for_usage(usage_by_model, pricing, web_search_calls=None) is None
+
+
+def test_cost_for_tracker_includes_recorded_web_search_calls() -> None:
+    """cost_for_tracker は tracker に記録した web_search 回数も合算する。"""
+    pricing = PricingTable(
+        models={"m": ModelPricing(1.0, 2.0)},
+        web_search_per_1000_calls_usd=10.0,
+    )
+    tracker = UsageTracker()
+    tracker.record("m", Usage(prompt_tokens=1_000_000, completion_tokens=0, total_tokens=1_000_000))
+    tracker.record_web_search("m", 2, "response")
+
+    assert cost_for_tracker(tracker, pricing) == pytest.approx(1.02)
+
+    tracker.record_web_search("m", None)
+    assert tracker.web_search_calls() is None
+    assert cost_for_tracker(tracker, pricing) is None

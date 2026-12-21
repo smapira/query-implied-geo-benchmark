@@ -86,7 +86,15 @@ def _answer(
     prompt_tokens: int = 100,
     completion_tokens: int = 50,
     reported_model: str = SNAPSHOT_MODEL,
+    web_search_calls: int | None = -1,
+    web_search_calls_source: str | None = None,
 ) -> WebSearchAnswer:
+    if web_search_calls == -1:
+        calls: int | None = len(search_queries)
+        source = web_search_calls_source or ("search_queries_proxy" if calls > 0 else "response")
+    else:
+        calls = web_search_calls
+        source = web_search_calls_source or ("response" if calls is not None else None)
     return WebSearchAnswer(
         answer_text=text,
         citations=tuple(citations),
@@ -97,6 +105,8 @@ def _answer(
             total_tokens=prompt_tokens + completion_tokens,
         ),
         model=reported_model,
+        web_search_calls=calls,
+        web_search_calls_source=source,
     )
 
 
@@ -116,14 +126,22 @@ def _write_queries(
     return path
 
 
-def _write_pricing(tmp_path: Path, models: dict[str, Any] | None = None) -> Path:
+def _write_pricing(
+    tmp_path: Path,
+    models: dict[str, Any] | None = None,
+    *,
+    web_search_per_1000_calls_usd: float | None = 10.0,
+) -> Path:
     if models is None:
         models = {
             "gpt-5.4-mini": {"prompt_per_million": 0.75, "completion_per_million": 4.50},
             SNAPSHOT_MODEL: {"prompt_per_million": 0.75, "completion_per_million": 4.50},
         }
+    document: dict[str, Any] = {"models": models}
+    if web_search_per_1000_calls_usd is not None:
+        document["web_search_per_1000_calls_usd"] = web_search_per_1000_calls_usd
     path = tmp_path / "pricing.yaml"
-    path.write_text(yaml.safe_dump({"models": models}), encoding="utf-8")
+    path.write_text(yaml.safe_dump(document), encoding="utf-8")
     return path
 
 
@@ -300,7 +318,10 @@ def test_target_cited_records_fields_and_outputs(tmp_path: Path) -> None:
     }
     assert record["model"] == "gpt-5.4-mini"
     assert record["reported_model"] == SNAPSHOT_MODEL
-    assert record["cost_usd"] == pytest.approx(0.0003)
+    assert record["web_search_calls"] == 2
+    assert record["web_search_calls_source"] == "search_queries_proxy"
+    assert record["web_search_cost_usd"] == pytest.approx(0.02)
+    assert record["cost_usd"] == pytest.approx(0.0203)
     assert record["wall_time_sec"] >= 0.0
     assert "answer_text" not in record
 
@@ -319,7 +340,10 @@ def test_target_cited_records_fields_and_outputs(tmp_path: Path) -> None:
         "completion_tokens": 50,
         "total_tokens": 150,
     }
-    assert manifest["cost_usd"] == pytest.approx(0.0003)
+    assert manifest["web_search_calls"] == 2
+    assert manifest["web_search_calls_source"] == "search_queries_proxy"
+    assert manifest["web_search_cost_usd"] == pytest.approx(0.02)
+    assert manifest["cost_usd"] == pytest.approx(0.0203)
     assert manifest["wall_time_sec"] > 0.0
     assert manifest["uv_lock_sha256"] == sha256_file(REPO_ROOT / "uv.lock")
     assert manifest["git_sha"] is None or len(manifest["git_sha"]) == 40
@@ -734,3 +758,97 @@ def test_pricing_table_used_for_cost_matches_config_path(tmp_path: Path) -> None
     manifest = json.loads(outcome.manifest_path.read_text(encoding="utf-8"))
     assert manifest["cost_usd"] == pytest.approx(1.0)
     assert load_pricing(pricing_path).lookup(SNAPSHOT_MODEL) is not None
+
+
+def test_unknown_web_search_calls_yields_null_cost_and_warning(tmp_path: Path) -> None:
+    """web_search 回数不明は cost_usd=null と警告になる。"""
+    config_path = _write_config(tmp_path)
+    client = _FakeWebSearchClient(
+        [
+            _answer(
+                search_queries=(),
+                web_search_calls=None,
+                web_search_calls_source=None,
+            )
+        ]
+    )
+
+    with pytest.warns(UserWarning, match="web_search_calls is unknown"):
+        outcome = run_live(config_path, web_search_client=client)
+
+    record = _read_records(outcome.results_path)[0]
+    assert record["web_search_calls"] is None
+    assert record["web_search_calls_source"] is None
+    assert record["web_search_cost_usd"] is None
+    assert record["cost_usd"] is None
+    manifest = json.loads(outcome.manifest_path.read_text(encoding="utf-8"))
+    assert manifest["web_search_calls"] is None
+    assert manifest["web_search_cost_usd"] is None
+    assert manifest["cost_usd"] is None
+    report = outcome.report_path.read_text(encoding="utf-8")
+    assert "unknown" in report
+
+
+def test_missing_web_search_rate_yields_null_cost_and_warning(tmp_path: Path) -> None:
+    """web_search 単価未登録は cost_usd=null と警告になる。"""
+    pricing_path = _write_pricing(tmp_path, web_search_per_1000_calls_usd=None)
+    config_path = _write_config(tmp_path, pricing_path=pricing_path)
+    client = _FakeWebSearchClient([_answer(search_queries=["cbx とは", "cbx 安全性"])])
+
+    with pytest.warns(UserWarning, match="no web_search per-call price"):
+        outcome = run_live(config_path, web_search_client=client)
+
+    record = _read_records(outcome.results_path)[0]
+    assert record["web_search_calls"] == 2
+    assert record["web_search_cost_usd"] is None
+    assert record["cost_usd"] is None
+    manifest = json.loads(outcome.manifest_path.read_text(encoding="utf-8"))
+    assert manifest["web_search_calls"] == 2
+    assert manifest["web_search_cost_usd"] is None
+    assert manifest["cost_usd"] is None
+
+
+def test_missing_web_search_calls_falls_back_to_search_queries_proxy(tmp_path: Path) -> None:
+    """回答に回数が無くても search_queries があれば代理値を使う。"""
+    config_path = _write_config(tmp_path)
+    client = _FakeWebSearchClient(
+        [
+            _answer(
+                search_queries=["cbx とは", "cbx 安全性"],
+                web_search_calls=None,
+                web_search_calls_source=None,
+            )
+        ]
+    )
+
+    outcome = run_live(config_path, web_search_client=client)
+
+    record = _read_records(outcome.results_path)[0]
+    assert record["web_search_calls"] == 2
+    assert record["web_search_calls_source"] == "search_queries_proxy"
+    assert record["web_search_cost_usd"] == pytest.approx(0.02)
+    assert record["cost_usd"] == pytest.approx(0.0203)
+
+
+def test_model_web_search_rate_override_is_used(tmp_path: Path) -> None:
+    """モデル別 web_search 単価の上書きが使われる。"""
+    pricing_path = _write_pricing(
+        tmp_path,
+        {
+            "gpt-5.4-mini": {"prompt_per_million": 0.75, "completion_per_million": 4.5},
+            SNAPSHOT_MODEL: {
+                "prompt_per_million": 0.75,
+                "completion_per_million": 4.5,
+                "web_search_per_1000_calls_usd": 25.0,
+            },
+        },
+        web_search_per_1000_calls_usd=10.0,
+    )
+    config_path = _write_config(tmp_path, pricing_path=pricing_path)
+    client = _FakeWebSearchClient([_answer(search_queries=["a", "b"], web_search_calls=2)])
+
+    outcome = run_live(config_path, web_search_client=client)
+
+    record = _read_records(outcome.results_path)[0]
+    assert record["web_search_cost_usd"] == pytest.approx(0.05)
+    assert record["cost_usd"] == pytest.approx(0.0003 + 0.05)

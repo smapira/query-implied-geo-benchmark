@@ -7,6 +7,7 @@ from benchmarks.metrics.cost import (
     PricingTable,
     execution_cost,
     load_pricing,
+    web_search_call_cost,
 )
 from benchmarks.metrics.derived import (
     downside_risk,
@@ -49,6 +50,7 @@ __all__ = [
     "pawc",
     "score",
     "subjective_impression",
+    "web_search_call_cost",
     "win_tie_rate",
     "word_count_impression",
     "worst_case_performance",

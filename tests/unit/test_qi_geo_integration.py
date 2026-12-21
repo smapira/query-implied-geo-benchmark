@@ -306,6 +306,8 @@ class _FakeWebSearch:
             search_queries=(query,),
             usage=Usage(prompt_tokens=10, completion_tokens=5, total_tokens=15),
             model=model,
+            web_search_calls=1,
+            web_search_calls_source="search_queries_proxy",
         )
 
 
@@ -329,7 +331,10 @@ def test_pool_runner_with_qi_geo_writes_diagnostics_and_keeps_queries_out(
     pricing_path = tmp_path / "pricing.yaml"
     pricing_path.write_text(
         yaml.safe_dump(
-            {"models": {MODEL: {"prompt_per_million": 1.0, "completion_per_million": 2.0}}}
+            {
+                "models": {MODEL: {"prompt_per_million": 1.0, "completion_per_million": 2.0}},
+                "web_search_per_1000_calls_usd": 10.0,
+            }
         ),
         encoding="utf-8",
     )

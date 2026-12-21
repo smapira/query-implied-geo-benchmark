@@ -90,21 +90,30 @@ class _FakeWebSearchClient:
         *,
         default: list[WebCitation] | None = None,
         usage: Usage | None = None,
+        web_search_calls: int | None = 1,
+        web_search_calls_source: str | None = "search_queries_proxy",
+        search_queries: list[str] | tuple[str, ...] | None = None,
     ) -> None:
         self._outcomes = outcomes or {}
         self._default = default or []
         self._usage = usage or Usage(prompt_tokens=10, completion_tokens=5, total_tokens=15)
+        self._web_search_calls = web_search_calls
+        self._web_search_calls_source = web_search_calls_source
+        self._search_queries = search_queries
         self.calls: list[tuple[str, str]] = []
 
     def answer(self, query: str, *, model: str) -> WebSearchAnswer:
         self.calls.append((query, model))
         citations = self._outcomes.get(query, self._default)
+        queries = (query,) if self._search_queries is None else tuple(self._search_queries)
         return WebSearchAnswer(
             answer_text="search answer",
             citations=tuple(citations),
-            search_queries=(query,),
+            search_queries=queries,
             usage=self._usage,
             model=model,
+            web_search_calls=self._web_search_calls,
+            web_search_calls_source=self._web_search_calls_source,
         )
 
 
@@ -239,11 +248,19 @@ def _write_queries(
     return path
 
 
-def _write_pricing(tmp_path: Path, models: dict[str, Any] | None = None) -> Path:
+def _write_pricing(
+    tmp_path: Path,
+    models: dict[str, Any] | None = None,
+    *,
+    web_search_per_1000_calls_usd: float | None = 10.0,
+) -> Path:
     if models is None:
         models = {MODEL: {"prompt_per_million": 1.0, "completion_per_million": 2.0}}
+    document: dict[str, Any] = {"models": models}
+    if web_search_per_1000_calls_usd is not None:
+        document["web_search_per_1000_calls_usd"] = web_search_per_1000_calls_usd
     path = tmp_path / "pricing.yaml"
-    path.write_text(yaml.safe_dump({"models": models}), encoding="utf-8")
+    path.write_text(yaml.safe_dump(document), encoding="utf-8")
     return path
 
 
@@ -706,6 +723,10 @@ def test_run_pool_benchmark_end_to_end_metrics_report_and_manifest(tmp_path: Pat
     assert pool_records["q2"]["competitor_count"] == 2
     assert pool_records["q3"]["skipped"] is True
     assert pool_records["q3"]["skip_reason"] == SKIP_NO_EXTERNAL_CITATIONS
+    assert pool_records["q1"]["web_search_calls"] == 1
+    assert pool_records["q1"]["web_search_calls_source"] == "search_queries_proxy"
+    assert pool_records["q1"]["web_search_cost_usd"] == pytest.approx(0.01)
+    assert pool_records["q1"]["cost_usd"] == pytest.approx(0.01002)
     exclusion_reasons = {exclusion["reason"] for exclusion in pool_records["q1"]["exclusions"]}
     assert {REASON_TARGET_URL, REASON_TARGET_SITE, REASON_DUPLICATE, REASON_MAX_COMPETITORS} <= (
         exclusion_reasons
@@ -802,7 +823,10 @@ def test_run_pool_benchmark_end_to_end_metrics_report_and_manifest(tmp_path: Pat
         "completion_tokens": 65,
         "total_tokens": 195,
     }
-    assert manifest["cost_usd"] == pytest.approx(0.00026)
+    assert manifest["web_search_calls"] == 3
+    assert manifest["web_search_calls_source"] == "search_queries_proxy"
+    assert manifest["web_search_cost_usd"] == pytest.approx(0.03)
+    assert manifest["cost_usd"] == pytest.approx(0.03026)
     assert manifest["budget"]["enforced"] is True
     assert manifest["budget"]["budget_usd"] == pytest.approx(10.0)
     assert manifest["budget"]["projected_total_usd"] > 0.0
@@ -1000,7 +1024,9 @@ def test_mid_run_failure_records_error_manifest_and_keeps_partial_results(
         "completion_tokens": 20,
         "total_tokens": 60,
     }
-    assert manifest["cost_usd"] == pytest.approx(0.00008)
+    assert manifest["web_search_calls"] == 2
+    assert manifest["web_search_cost_usd"] == pytest.approx(0.02)
+    assert manifest["cost_usd"] == pytest.approx(0.02008)
     assert manifest["evaluated_query_count"] == 2
     assert manifest["wall_time_sec"] > 0.0
     records = _read_records(run_dir / "results.jsonl")
@@ -1009,6 +1035,105 @@ def test_mid_run_failure_records_error_manifest_and_keeps_partial_results(
     assert types.count("optimized_document") == 1
     assert types.count("result") == 1
     assert not (run_dir / "report.md").exists()
+
+
+def test_missing_web_search_rate_yields_null_cost_and_warning(tmp_path: Path) -> None:
+    """web_search 単価未登録は pool/manifest の cost_usd=null と警告になる。"""
+    queries_path = _write_queries(tmp_path, ["q1"])
+    pricing_path = _write_pricing(tmp_path, web_search_per_1000_calls_usd=None)
+    config_path = _write_config(
+        tmp_path,
+        queries_path=queries_path,
+        pricing_path=pricing_path,
+        overrides={"optimizers": ["identity"], "n": 1},
+    )
+    search_client = _FakeWebSearchClient(_pool_outcomes())
+    llm = _FakeLLM()
+    fetcher = _FakeFetcher(_pages())
+
+    with pytest.warns(UserWarning, match="no web_search per-call price"):
+        outcome = run_pool_benchmark(
+            config_path, web_search_client=search_client, llm=llm, fetcher=fetcher
+        )
+
+    records = _read_records(outcome.results_path)
+    pool_records = [record for record in records if record["type"] == "pool"]
+    assert len(pool_records) == 1
+    assert pool_records[0]["web_search_calls"] == 1
+    assert pool_records[0]["web_search_cost_usd"] is None
+    assert pool_records[0]["cost_usd"] is None
+    manifest = json.loads(outcome.manifest_path.read_text(encoding="utf-8"))
+    assert manifest["web_search_calls"] == 1
+    assert manifest["web_search_cost_usd"] is None
+    assert manifest["cost_usd"] is None
+
+
+def test_unknown_web_search_calls_yields_null_cost_and_warning(tmp_path: Path) -> None:
+    """web_search 回数不明（search_queries も無い）は null + 警告になる。"""
+    queries_path = _write_queries(tmp_path, ["q1"])
+    config_path = _write_config(
+        tmp_path,
+        queries_path=queries_path,
+        overrides={"optimizers": ["identity"], "n": 1},
+    )
+    search_client = _FakeWebSearchClient(
+        _pool_outcomes(),
+        web_search_calls=None,
+        web_search_calls_source=None,
+        search_queries=(),
+    )
+    llm = _FakeLLM()
+    fetcher = _FakeFetcher(_pages())
+
+    with pytest.warns(UserWarning, match="web_search_calls is unknown"):
+        outcome = run_pool_benchmark(
+            config_path, web_search_client=search_client, llm=llm, fetcher=fetcher
+        )
+
+    records = _read_records(outcome.results_path)
+    pool_records = [record for record in records if record["type"] == "pool"]
+    assert pool_records[0]["web_search_calls"] is None
+    assert pool_records[0]["web_search_calls_source"] is None
+    assert pool_records[0]["web_search_cost_usd"] is None
+    assert pool_records[0]["cost_usd"] is None
+    manifest = json.loads(outcome.manifest_path.read_text(encoding="utf-8"))
+    assert manifest["web_search_calls"] is None
+    assert manifest["web_search_calls_source"] == "unknown"
+    assert manifest["web_search_cost_usd"] is None
+    assert manifest["cost_usd"] is None
+    assert manifest["budget"]["enforced"] is False
+    assert manifest["budget"]["skipped_reason"] == "no_pricing_for_reported_model"
+
+
+def test_missing_web_search_calls_uses_search_queries_proxy(tmp_path: Path) -> None:
+    """回数が無くても search_queries があれば代理値として記録する。"""
+    queries_path = _write_queries(tmp_path, ["q1"])
+    config_path = _write_config(
+        tmp_path,
+        queries_path=queries_path,
+        overrides={"optimizers": ["identity"], "n": 1},
+    )
+    search_client = _FakeWebSearchClient(
+        _pool_outcomes(),
+        web_search_calls=None,
+        web_search_calls_source=None,
+        search_queries=("a", "b"),
+    )
+    llm = _FakeLLM()
+    fetcher = _FakeFetcher(_pages())
+
+    outcome = run_pool_benchmark(
+        config_path, web_search_client=search_client, llm=llm, fetcher=fetcher
+    )
+
+    records = _read_records(outcome.results_path)
+    pool_record = next(record for record in records if record["type"] == "pool")
+    assert pool_record["web_search_calls"] == 2
+    assert pool_record["web_search_calls_source"] == "search_queries_proxy"
+    assert pool_record["web_search_cost_usd"] == pytest.approx(0.02)
+    manifest = json.loads(outcome.manifest_path.read_text(encoding="utf-8"))
+    assert manifest["web_search_calls"] == 2
+    assert manifest["web_search_cost_usd"] == pytest.approx(0.02)
 
 
 def test_unregistered_model_yields_null_cost_and_warning(tmp_path: Path) -> None:
@@ -1059,7 +1184,9 @@ def test_budget_projection_stops_before_answer_generation(tmp_path: Path) -> Non
             "budget_usd": 0.000001,
         },
     )
-    search_client = _FakeWebSearchClient({"q1": [_citation(COMP_A)]}, usage=Usage(0, 0, 0))
+    search_client = _FakeWebSearchClient(
+        {"q1": [_citation(COMP_A)]}, usage=Usage(0, 0, 0), web_search_calls=0
+    )
     llm = _FakeLLM()
     fetcher = _FakeFetcher(_pages())
 
@@ -1160,8 +1287,12 @@ def test_cache_reuses_llm_responses_on_second_run(tmp_path: Path) -> None:
         "completion_tokens": 5,
         "total_tokens": 15,
     }
-    assert manifest_one["cost_usd"] == pytest.approx(0.00014)
-    assert manifest_two["cost_usd"] == pytest.approx(0.00002)
+    assert manifest_one["web_search_calls"] == 1
+    assert manifest_one["web_search_cost_usd"] == pytest.approx(0.01)
+    assert manifest_one["cost_usd"] == pytest.approx(0.01014)
+    assert manifest_two["web_search_calls"] == 1
+    assert manifest_two["web_search_cost_usd"] == pytest.approx(0.01)
+    assert manifest_two["cost_usd"] == pytest.approx(0.01002)
 
 
 def test_build_report_handles_empty_records() -> None:

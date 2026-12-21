@@ -24,10 +24,13 @@ Each run writes ``<experiments_dir>/<run_id>/`` (``experiments/`` is
   flushed as the run progresses so partial results survive a failure.
 - ``report.md``: Japanese summary table plus domain distribution and notes.
 
-Costs use ``benchmarks.metrics.cost.execution_cost`` with the pricing table
-from ``pricing_path`` (token prices only; the web_search tool surcharge is not
-part of the pricing table and is noted in the manifest and report). A model
-without a pricing entry yields ``cost_usd: null`` with a ``UserWarning``.
+Costs use ``benchmarks.metrics.cost.execution_cost`` and
+``web_search_call_cost`` with the pricing table from ``pricing_path`` (token
+prices plus ``web_search_per_1000_calls_usd``). The hosted ``web_search`` call
+count comes from the response (``web_search_calls`` /
+``web_search_calls_source``). A model without a pricing entry, a missing
+web_search rate, or an unknown call count yields ``cost_usd: null`` with a
+``UserWarning``.
 
 A record stores:
 
@@ -45,9 +48,10 @@ A record stores:
   ``answer_chars``. Target citations with a missing offset are excluded from
   the calculation and counted in ``cited_share_excluded_citations``;
   ``cited_chars`` is the covered character count.
-- ``search_queries``, ``usage`` (prompt/completion/total), ``cost_usd``,
-  ``wall_time_sec``, ``model`` (requested), ``reported_model`` (snapshot
-  reported by the API).
+``search_queries``, ``web_search_calls``, ``web_search_calls_source``,
+  ``usage`` (prompt/completion/total), ``web_search_cost_usd``, ``cost_usd``
+  (tokens + web_search), ``wall_time_sec``, ``model`` (requested),
+  ``reported_model`` (snapshot reported by the API).
 """
 
 # ruff: noqa: E402
@@ -100,7 +104,12 @@ from benchmarks.live._common import (
     write_json_atomic,
 )
 from benchmarks.live.queries import QuerySpec, load_query_set
-from benchmarks.metrics.cost import PricingTable, execution_cost, load_pricing
+from benchmarks.metrics.cost import (
+    PricingTable,
+    execution_cost,
+    load_pricing,
+    web_search_call_cost,
+)
 from qigeo.llm.web_search import OpenAIWebSearchClient, WebCitation, WebSearchAnswer
 from qigeo.manifest import collect_environment
 from qigeo.urls import normalize_url
@@ -121,8 +130,10 @@ REPORT_FILENAME = "report.md"
 TOP_DOMAINS = 10
 
 COST_NOTE = (
-    "費用は configs/pricing.yaml のトークン単価のみで計算している。"
-    "web_search ツール呼び出し自体の追加課金は pricing に無いため含まない。"
+    "費用は configs/pricing.yaml のトークン単価と web_search ツール呼び出し単価"
+    "（web_search_per_1000_calls_usd）で計算する。呼び出し回数は応答の "
+    "web_search_call（無ければ search_queries 本数の代理値）を使い、単価未登録・"
+    "回数不明のときは null になる。"
 )
 
 _TOP_LEVEL_KEYS = frozenset(
@@ -332,6 +343,16 @@ def _build_record(
     covered_chars, excluded, cited_share = _cited_share(answer_text, target_citations)
     reported_model = answer.model or model
     usage = answer.usage
+    token_cost = execution_cost(usage, reported_model, pricing)
+    web_search_calls = answer.web_search_calls
+    web_search_calls_source = answer.web_search_calls_source
+    if web_search_calls is None and answer.search_queries:
+        web_search_calls = len(answer.search_queries)
+        web_search_calls_source = "search_queries_proxy"
+    web_search_cost = web_search_call_cost(web_search_calls, reported_model, pricing)
+    total_cost = (
+        None if token_cost is None or web_search_cost is None else token_cost + web_search_cost
+    )
     return {
         "query": spec.query,
         "source": spec.source,
@@ -349,12 +370,15 @@ def _build_record(
         "cited_chars": covered_chars,
         "cited_share_excluded_citations": excluded,
         "search_queries": list(answer.search_queries),
+        "web_search_calls": web_search_calls,
+        "web_search_calls_source": web_search_calls_source,
         "usage": {
             "prompt_tokens": usage.prompt_tokens,
             "completion_tokens": usage.completion_tokens,
             "total_tokens": usage.total_tokens,
         },
-        "cost_usd": execution_cost(usage, reported_model, pricing),
+        "web_search_cost_usd": web_search_cost,
+        "cost_usd": total_cost,
         "wall_time_sec": wall_time_sec,
         "model": model,
         "reported_model": reported_model,
@@ -372,6 +396,34 @@ def _usage_by_model(
         totals[1] += record_usage["completion_tokens"]
         totals[2] += record_usage["total_tokens"]
     return {model: (values[0], values[1], values[2]) for model, values in usage.items()}
+
+
+def _web_search_summary(
+    records: Sequence[Mapping[str, Any]],
+) -> tuple[int | None, str | None]:
+    if not records:
+        return 0, None
+    total = 0
+    unknown = False
+    sources: set[str] = set()
+    for record in records:
+        calls = record.get("web_search_calls")
+        source = record.get("web_search_calls_source")
+        if calls is None:
+            unknown = True
+            sources.add(source or "unknown")
+        else:
+            total += int(calls)
+            if source:
+                sources.add(str(source))
+    calls_total: int | None = None if unknown else total
+    if not sources:
+        source_summary = None
+    elif len(sources) == 1:
+        source_summary = next(iter(sources))
+    else:
+        source_summary = "mixed"
+    return calls_total, source_summary
 
 
 def _group_by_query(records: Sequence[Mapping[str, Any]]) -> dict[str, list[Mapping[str, Any]]]:
@@ -393,6 +445,12 @@ def _domain_distribution(
             counts[host] += 1
     ordered = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
     return ordered[:top_n]
+
+
+def _format_optional_calls(value: Any) -> str:
+    if value is None:
+        return "unknown"
+    return str(value)
 
 
 def build_report(manifest: Mapping[str, Any], records: Sequence[Mapping[str, Any]]) -> str:
@@ -426,9 +484,13 @@ def build_report(manifest: Mapping[str, Any], records: Sequence[Mapping[str, Any
         f"| クエリ数 | {manifest['query_count']} |",
         f"| 反復数 | {manifest['repetitions']} |",
         f"| 回答数 | {answer_count} |",
-        "| usage (prompt / completion / total) | "
+        f"| usage (prompt / completion / total) | "
         f"{usage.get('prompt_tokens', 0)} / {usage.get('completion_tokens', 0)} / "
         f"{usage.get('total_tokens', 0)} |",
+        f"| web_search 呼び出し | "
+        f"{_format_optional_calls(manifest.get('web_search_calls'))}"
+        f"（source: {manifest.get('web_search_calls_source') or 'n/a'}） |",
+        f"| web_search 費用 (USD) | {format_cost(manifest.get('web_search_cost_usd'))} |",
         f"| 費用 (USD) | {format_cost(manifest.get('cost_usd'))} |",
         f"| 実行時間 (秒) | {manifest['wall_time_sec']:.3f} |",
         "",
@@ -561,6 +623,17 @@ def run_live(
 
     def build_manifest(error: str | None) -> dict[str, Any]:
         usage_by_model = _usage_by_model(records)
+        reported_models = sorted({record["reported_model"] for record in records})
+        web_search_calls, web_search_calls_source = _web_search_summary(records)
+        token_cost = cost_for_usage(usage_by_model, pricing)
+        if web_search_calls == 0:
+            web_search_cost: float | None = 0.0
+        else:
+            search_model = reported_models[0] if len(reported_models) == 1 else resolved.model
+            web_search_cost = web_search_call_cost(web_search_calls, search_model, pricing)
+        total_cost = (
+            None if token_cost is None or web_search_cost is None else token_cost + web_search_cost
+        )
         manifest: dict[str, Any] = {
             "run_id": run_id,
             "started_at": started_at.isoformat(),
@@ -570,7 +643,7 @@ def run_live(
             "python_version": str(environment["python_version"]),
             "uv_lock_sha256": environment["uv_lock_sha256"],
             "model": resolved.model,
-            "reported_models": sorted({record["reported_model"] for record in records}),
+            "reported_models": reported_models,
             "queries_path": resolved.queries_path,
             "query_count": len(specs),
             "repetitions": resolved.repetitions,
@@ -578,7 +651,10 @@ def run_live(
             "target_site": target_site,
             "config": resolved.to_dict(),
             "usage_total": aggregate_usage(usage_by_model),
-            "cost_usd": cost_for_usage(usage_by_model, pricing),
+            "web_search_calls": web_search_calls,
+            "web_search_calls_source": web_search_calls_source,
+            "web_search_cost_usd": web_search_cost,
+            "cost_usd": total_cost,
             "wall_time_sec": time.perf_counter() - started_perf,
             "cost_note": COST_NOTE,
         }
