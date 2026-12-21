@@ -64,7 +64,7 @@
 | Q3 | 完了 | QI-GEO 実装 07〜08・ガードレール・診断・パイプライン完成 | `ranking.py`, `edits.py`, `guardrails.py`, `diagnostics.py`, `tests/unit/test_qi_geo_edits.py` |
 | Q4 | 完了 | ランナー統合と H1 パイロット評価 | `benchmarks/qi_geo_config.py`, `benchmarks/live/qi_geo_h1.py`, `configs/live-cbx-qi-geo-h1.yaml`, protocol §11（H1 は不支持、単一ブロック・出力上限の不具合を記録） |
 | Q4.5 | 完了 | QI-GEO 不具合修正（長文単一行のブロック分割・出力トークン設計）と H1 再評価 | #15。最大 800 字の文境界分割、mention 置換 JSON、04/05 簡潔スキーマ、同数見出しベースライン。再実行でも H1 は不支持（41.2%）、編集採用 0 |
-| Q4.6 | 未着手 | QI-GEO 編集設計の修正: 追記型局所編集（論文 §IV.E）と段階 03 スキーマ簡潔化 | issue #16。アンカー末尾への短い追記（grounding 必須、主張保持ルールを追記型に）、03 の出力切り詰め修正、H1/最適化の再実行 |
+| Q4.6 | 完了 | QI-GEO 編集設計の修正: 追記型局所編集（論文 §IV.E）と段階 03 スキーマ簡潔化 | #16。追記型編集（採用 1・破棄 4、他ブロックはバイト一致）、段階 03 3/3 成功、H1 再実行も不支持（11.8%） |
 | Q5 | 未着手 | 固定プール H2 パイロット（CBX） | `configs/live-cbx-qi-geo.yaml`, H2 パイロット結果（protocol §11） |
 | Q6 | 未着手 | QI-GEO ドキュメント整備と完了確認 | `documents/qi-geo-checklist.md`, README / protocol 最終化 |
 
