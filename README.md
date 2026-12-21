@@ -119,12 +119,18 @@ Treatment の QI-GEO は `src/qigeo/optimizers/qi_geo/` に段階 01〜08 を実
 
 ## 9. 参考資料
 
+- Ramakrishna, S., & Andreopoulos, W. B. (2026). *Query Implied Generative Engine Optimization*. arXiv:2609.27845v1 [cs.IR]. https://arxiv.org/abs/2609.27845  
+  ライセンス: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 - 文書から潜在的な検索意図を読む。Query Implied GEO 2026  
   https://blog.routeflags.com/2026/12/19/query-implied-geo/
+
+QI-GEO の実装（`src/qigeo/optimizers/qi_geo/`）は、上記論文 v1 の §IV.B〜E の記述に基づく独立実装です。論文の本文・図表・プロンプト・コードは取り込んでおらず、著者および San Jose State University とは関係のない独立検証であり、著者による承認や関与はありません。数値の再現結果は論文の主張値ではなく、本リポジトリの実測値です（`docs/reproduction-protocol.md` §8）。関連して、著者による修士プロジェクト（SJSU ScholarWorks ETD 1755、DOI: 10.31979/etd.2puc-f7uh）は本文の公開が 2027-05-22 まで制限されているため参照していません。
 
 ## 10. ライセンス・機密性
 
 本リポジトリのソースコードとドキュメントは **GNU General Public License v3.0 or later（GPL-3.0-or-later）** で提供します（全文は `LICENSE`）。ただし `third_party/geo_optim/` 以下に含まれる上流 GEO-optim/GEO のコードとプロンプト資産は Apache License 2.0 のままであり、`third_party/geo_optim/LICENSE` と `THIRD_PARTY_NOTICES.md` に従います。
+
+QI-GEO 論文（arXiv:2609.27845v1）は CC BY 4.0 で公開されています。本リポジトリの QI-GEO 実装（`src/qigeo/optimizers/qi_geo/`）は同論文の記述に基づく独立実装であり、著者および San Jose State University とは関係のない独立検証です（出典・ライセンス・非関与の詳細は §9 と `THIRD_PARTY_NOTICES.md`）。
 
 本リポジトリは GitHub 上で公開（public）されています。公開前提で扱うのはソースコードとドキュメントであり、次のものはリポジトリに書きません（`docs/live-validation-protocol.md` §5）。
 

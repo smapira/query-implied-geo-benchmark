@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-本リポジトリには、以下の第三者プロジェクトのソースコードおよびプロンプト資産が含まれる。
+本リポジトリには、以下の第三者プロジェクトのソースコードおよびプロンプト資産が含まれる。また、QI-GEO の独立実装にあたって参照した論文の帰属表示を末尾に記載する。
 
 ## GEO-optim/GEO
 
@@ -65,3 +65,23 @@ GEO-Bench（Hugging Face `GEO-Optim/geo-bench`）は **CC BY-SA 4.0** で提供�
 （ADR 0001 §6、決定事項 U3 / U10）。したがって CC BY-SA 4.0 の継承義務は
 リポジトリ内のファイルに波及しない。上流 `docs/`（Nerfies テンプレート、CC BY-SA 4.0）も
 取り込んでいない。
+
+## Query Implied Generative Engine Optimization（QI-GEO）論文
+
+本リポジトリの QI-GEO 実装（`src/qigeo/optimizers/qi_geo/`）は、以下の論文の記述に基づく
+独立実装・独立検証である。論文の本文・図表・プロンプト・コードは取り込んでいない。
+
+| 項目 | 内容 |
+|---|---|
+| 論文 | Query Implied Generative Engine Optimization |
+| 著者 | Shilpa Ramakrishna, William B. Andreopoulos（San Jose State University） |
+| 出典 | arXiv:2609.27845v1 [cs.IR]（2026-08-19 公開、8 ページ） |
+| URL | https://arxiv.org/abs/2609.27845 |
+| ライセンス | CC BY 4.0（https://creativecommons.org/licenses/by/4.0/） |
+| 実装との関係 | 本リポジトリの QI-GEO 実装は §IV.B〜E の記述から独立に自前実装したもので、論文の図表・本文・プロンプト・コードの複製を含まない |
+| 非関与 | 著者および San Jose State University とは関係のない独立実装・独立検証。著者による承認・関与はない |
+| 関連する修士プロジェクト | SJSU ScholarWorks ETD 1755（DOI: 10.31979/etd.2puc-f7uh）。本文は 2027-05-22 まで公開制限のため未参照で、本リポジトリは arXiv 版 v1 のみを一次資料とする |
+| 再現結果 | 本リポジトリの実測値。論文の主張値ではない（`docs/reproduction-protocol.md` §8） |
+
+論文を引用・翻訳・図表転載する場合は、CC BY 4.0 に従い著者・出典・ライセンスを表示し、
+改変がある場合はその旨を明示する。
