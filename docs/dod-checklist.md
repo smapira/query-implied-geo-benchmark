@@ -3,7 +3,7 @@
 | 項目 | 値 |
 |---|---|
 | 対象 | `documents/plan.md` §12 の Definition of Done 15 項目 |
-| 確認日 | 2026-12-20 |
+| 確認日 | 2026-12-20（テスト件数と QI-GEO 実装状況を 2026-12-21 に更新。DoD 15 項目の判定は変えない） |
 | 対象スケジュール | `documents/schedule.md` E1〜E21（E21 / `docs/implementation-plan.md` T6-4） |
 | 実装計画 | `docs/implementation-plan.md` |
 | 判定結果 | 15 項目すべて達成（既知の制約・残課題は §3） |
@@ -14,10 +14,10 @@
 
 - 判定は **達成 / 一部 / 未達** の 3 段階とする。
 - 各項目の根拠は、実際のファイル・テスト名・実行記録（`run_id`）・実行コマンドの結果で示す。
-- 検証コマンド（2026-12-20 実行。ライブ検証 issue #1〜#4 のテスト追加後の値）:
+- 検証コマンド（2026-12-21 実行。QI-GEO 実装フェーズ issue #8〜#16 のテスト追加後。DoD の判定は E1〜E21 完了時点のまま変えない）:
   - `uv run ruff check .` → All checks passed!
-  - `uv run ruff format --check .` → 74 files already formatted
-  - `uv run pytest -q` → **463 passed**（`tests/unit/` 450 件 + `tests/integration/` 13 件）
+  - `uv run ruff format --check .` → 97 files already formatted
+  - `uv run pytest -q` → **714 passed**（`tests/unit/` 701 件 + `tests/integration/` 13 件、テストファイル 36 件）
   - `uv run python tools/verify_provenance.py` → `OK: vendored files under ... match ...`（exit 0）
 
 ---
@@ -35,9 +35,9 @@
 | 7 | 未最適化ベースラインを実行できる | 達成 | `src/qigeo/optimizers/identity.py`, `configs/*.yaml`, 統合テスト, E19 実行記録 |
 | 8 | 既存 GEO 手法を実行できる | 達成 | `src/qigeo/optimizers/original_geo.py`, `tests/unit/test_original_geo.py`, E19 実行記録 |
 | 9 | 引用率および評価指標を算出できる | 達成 | `benchmarks/evaluators/citation.py`, `benchmarks/metrics/*.py`, 各指標テスト, E19/E20 実行記録 |
-| 10 | 独自アルゴリズムを追加できる | 達成 | `src/qigeo/optimizers/base.py`, `registry.py`, `tests/unit/test_optimizer_*.py` |
+| 10 | 独自アルゴリズムを追加できる | 達成 | `src/qigeo/optimizers/base.py`, `registry.py`, `src/qigeo/optimizers/qi_geo/`, `tests/unit/test_optimizer_*.py`, `tests/unit/test_qi_geo*.py` |
 | 11 | 評価用クエリのデータリークを防止できる | 達成 | `src/qigeo/optimizers/base.py`, `tests/unit/test_optimizer_interface.py` |
-| 12 | 単体テストが通過している | 達成 | `uv run pytest -q` 463 passed |
+| 12 | 単体テストが通過している | 達成 | `uv run pytest -q` 714 passed（2026-12-21 時点） |
 | 13 | 実験条件と結果を保存できる | 達成 | `src/qigeo/manifest.py`, `benchmarks/runner.py`, E19/E20 実行記録 |
 | 14 | README にセットアップと実行方法が記載されている | 達成 | `README.md` §11〜§14 |
 | 15 | 原論文・上流実装との差異が明文化されている | 達成 | `README.md` §14, `docs/upstream-integration.md`, `docs/implementation-plan.md` §3 / T4-4 |
@@ -138,9 +138,9 @@
 - 判定: **達成**
 - 根拠:
   - `src/qigeo/optimizers/base.py`（`Document`, `OptimizationContext`, `Optimizer` Protocol）、`src/qigeo/optimizers/registry.py`（`register_optimizer`, `get_optimizer`, `list_optimizers`）
-  - 登録済み: `identity`、`original_geo_*` 9 件、`generic_llm`、`qi_geo`（スタブ）
-  - テスト: `tests/unit/test_optimizer_interface.py`（7 件）、`tests/unit/test_optimizer_registry.py`（9 件。`test_list_optimizers_matches_complete_expected_set`）、`tests/unit/test_generic_llm.py`（6 件）、`tests/unit/test_qi_geo.py`（4 件。`test_qi_geo_optimize_raises_not_implemented_error` など）
-- 補足: QI-GEO は `src/qigeo/optimizers/qi_geo.py` のスタブのみで、アルゴリズム本体は実装していない（`documents/plan.md` §9、E15）。
+  - 登録済み: `identity`、`original_geo_*` 9 件、`generic_llm`、`qi_geo`（計 12 件）
+  - テスト: `tests/unit/test_optimizer_interface.py`（7 件）、`tests/unit/test_optimizer_registry.py`（9 件。`test_list_optimizers_matches_complete_expected_set`）、`tests/unit/test_generic_llm.py`（6 件）、`tests/unit/test_qi_geo.py`（8 件。`test_list_optimizers_still_has_twelve_including_qi_geo`、`test_qi_geo_is_registered_without_arguments` など）
+- 補足: QI-GEO 本体は QI-GEO 実装フェーズ（issue #8〜#10・#15・#16）で `src/qigeo/optimizers/qi_geo/` に実装済み（段階 01〜08、ガードレール、診断）。`documents/plan.md` §9 は Phase 5 時点のスコープ記述で、QI-GEO 実装フェーズで本体を追加した。DoD 項目 10 の達成判定は変えない。検証記録は `docs/live-validation-protocol.md` §11 と `documents/qi-geo-checklist.md`。
 
 ### 2.11 評価用クエリのデータリークを防止できる
 
@@ -148,18 +148,18 @@
 - 根拠:
   - `src/qigeo/optimizers/base.py`: `OptimizationContext` に `query` フィールドを持たず、`Optimizer.optimize(document, context)` のシグネチャに評価クエリを渡さない
   - テスト: `tests/unit/test_optimizer_interface.py::test_optimizer_optimize_signature_has_no_evaluation_query_argument`, `::test_optimization_context_fields_exclude_query`, `::test_optimizer_call_arguments_do_not_contain_evaluation_query`, `::test_llm_optimizer_prompt_does_not_contain_evaluation_query`
-  - テスト: `tests/unit/test_qi_geo.py::test_qi_geo_class_has_no_query_accepting_member`
+  - テスト: `tests/unit/test_qi_geo.py::test_qi_geo_class_and_config_have_no_query_accepting_member`、`tests/unit/test_qi_geo.py::test_evaluation_query_is_absent_from_optimize_arguments_and_prompts`、`tests/unit/test_qi_geo_edits.py::test_full_pipeline_prompts_and_arguments_exclude_evaluation_query`
   - 実行記録: E19 `20261220T155222Z-37b30cd1` の最適化プロンプトに評価クエリが含まれない（`docs/reproduction-protocol.md` §2.4、`docs/real-smoke-cost-estimate.md` §2）
 
 ### 2.12 単体テストが通過している
 
 - 判定: **達成**
-- 根拠: `uv run pytest -q` → **463 passed**（2026-12-20、Python 3.12.13）
-  - `tests/unit/`: 450 件
+- 根拠: `uv run pytest -q` → **714 passed**（2026-12-21、Python 3.12.13）
+  - `tests/unit/`: 701 件（34 ファイル）
   - `tests/integration/`: 13 件（`tests/integration/test_smoke.py` 5 件、`tests/integration/test_runner.py` 8 件）
-- テストファイル一覧（`tests/unit/`、27 ファイル）:
-  - `test_answer_generator.py`, `test_citation.py`, `test_citation_rate.py`, `test_code_fence.py`, `test_cost.py`, `test_derived_metrics.py`, `test_generic_llm.py`, `test_geobench.py`, `test_live_article.py`, `test_live_pool.py`, `test_live_queries.py`, `test_live_runner.py`, `test_llm_cache.py`, `test_llm_client.py`, `test_manifest.py`, `test_objective_metrics.py`, `test_optimizer_interface.py`, `test_optimizer_registry.py`, `test_original_geo.py`, `test_provenance.py`, `test_qi_geo.py`, `test_runner_config.py`, `test_smoke.py`, `test_subjective.py`, `test_upstream_metrics.py`, `test_upstream_prompts.py`, `test_web_search_client.py`
-  - うち `test_live_article.py` / `test_live_pool.py` / `test_live_queries.py` / `test_live_runner.py` / `test_web_search_client.py` の 5 ファイルはライブ検証（issue #1〜#4）で追加した。DoD の判定自体はライブ検証の追加前後で変わらない。
+- テストファイル一覧（`tests/unit/`、34 ファイル）:
+  - `test_answer_generator.py`, `test_citation_rate.py`, `test_citation.py`, `test_code_fence.py`, `test_cost.py`, `test_derived_metrics.py`, `test_generic_llm.py`, `test_geobench.py`, `test_live_article.py`, `test_live_pool.py`, `test_live_qi_geo_h1.py`, `test_live_queries.py`, `test_live_runner.py`, `test_llm_cache.py`, `test_llm_client.py`, `test_manifest.py`, `test_objective_metrics.py`, `test_optimizer_interface.py`, `test_optimizer_registry.py`, `test_original_geo.py`, `test_provenance.py`, `test_qi_geo_blocks.py`, `test_qi_geo_config.py`, `test_qi_geo_edits.py`, `test_qi_geo_graph_stages.py`, `test_qi_geo_integration.py`, `test_qi_geo_stages.py`, `test_qi_geo.py`, `test_runner_config.py`, `test_smoke.py`, `test_subjective.py`, `test_upstream_metrics.py`, `test_upstream_prompts.py`, `test_web_search_client.py`
+  - うち `test_live_article.py` / `test_live_pool.py` / `test_live_queries.py` / `test_live_runner.py` / `test_web_search_client.py` の 5 ファイルはライブ検証（issue #1〜#4）で、`test_live_qi_geo_h1.py` / `test_qi_geo*.py` の 8 ファイルは QI-GEO 実装フェーズ（issue #8〜#16）で追加した。DoD の判定自体はテスト追加の前後で変わらない。
 - `tests/integration/test_smoke.py` の 5 件: `test_smoke_config_matches_t6_1_requirements`, `test_smoke_cli_creates_manifest_and_results`, `test_smoke_cli_makes_zero_external_network_requests`, `test_smoke_results_cover_all_phase6_steps`, `test_smoke_fake_llm_two_runs_produce_identical_results`
 - 補足: テストはネットワーク不要で実行できる。GEO-Bench のローカルキャッシュが無い環境では、実データを使う結合テストはスキップされる（`docs/reproduction-protocol.md` §4）。
 
@@ -185,7 +185,7 @@
 
 - 判定: **達成**
 - 根拠:
-  - `README.md` §14（統合方式、`paper` / `legacy_upstream`、C9〜C11、引用抽出、主観指標、QI-GEO スタブ、データリーク防止、その他の制約）
+  - `README.md` §14（統合方式、`paper` / `legacy_upstream`、C9〜C11、引用抽出、主観指標、QI-GEO 実装（`src/qigeo/optimizers/qi_geo/`、段階 01〜08、追記型局所編集、ガードレール）、データリーク防止、その他の制約）
   - `docs/upstream-integration.md`（8 機能の判定、除外ファイル、vendored ファイル一覧、変更種別）
   - `docs/implementation-plan.md` §3（C1〜C11）、T4-4（`paper` と `legacy_upstream` の数値例）、§10（U1〜U11）
   - `docs/upstream-audit.md` §7（上流指標と論文式の比較・実測値）、§12（既知不具合）
@@ -198,7 +198,7 @@
 
 - **初回コミット前の Git 状態**: `manifest.json` の `git_sha` は `null`、`dirty` は `true`。初回コミット後に 40 桁のコミット SHA が記録される。再現時は `git_sha` / `dirty` / `uv_lock_sha256` / `dataset_revision` / `upstream_commit` / `config` を照合する（`docs/reproduction-protocol.md` §2.7, §7.4）。
 - **単価はサンプル・要確認**: `configs/pricing.yaml` の `gpt-5.4-mini` / `gpt-5.4-mini-2026-03-17` の単価は 2026-12-20 時点のサンプル値。実際の請求額は利用するエンドポイントの価格ページで確認し、必要なら単価表と `docs/real-smoke-cost-estimate.md` を更新する。単価未登録のまま課金トークンが発生すると `cost_usd` は `null` になる（警告あり）。
-- **QI-GEO 本体**: `src/qigeo/optimizers/qi_geo.py` はスタブ（`NotImplementedError`）。アルゴリズム本体は今回のスコープ外（`documents/plan.md` §9）。
+- **QI-GEO 本体**: QI-GEO 実装フェーズ（issue #8〜#10・#15・#16）で `src/qigeo/optimizers/qi_geo/` に段階 01〜08 を実装済み（`documents/plan.md` §9 は Phase 5 時点のスコープ記述）。H1 は LLM 判定で不支持（人手判定待ち）、H2 は固定プール・パイロットで結論不能（本実験・H3/H4・L2 は未実施）。詳細は `docs/live-validation-protocol.md` §11 と `documents/qi-geo-checklist.md` §4。
 - **主観指標（G-Eval）**: `benchmarks/metrics/subjective.py` に実装・テスト済みだが、既定で無効（`subjective.enabled: false`、U9）。現フェーズのランナーは `subjective.enabled: true` を受け付けない（`benchmarks/runner.py`）。有効化時は 175 呼び出し/クエリの費用と実 LLM での検証が必要。
 - **README §5 の 3 指標**: Mention Rate / Factual Accuracy / Semantic Preservation は今回のスコープ外（U11、`README.md` §5 の注記）。
 - **GEO-Bench の取得**: 初回は約 87.6 MB のダウンロード、またはローカル HF キャッシュが必要。データ内容（CC BY-SA 4.0）はコミットしない。
@@ -209,16 +209,16 @@
 
 ---
 
-## 4. 受け入れコマンド実行結果（2026-12-20）
+## 4. 受け入れコマンド実行結果（2026-12-21）
 
 | コマンド | 結果 |
 |---|---|
 | `uv run ruff check .` | All checks passed! |
-| `uv run ruff format --check .` | 74 files already formatted |
-| `uv run pytest -q` | 463 passed（unit 450 + integration 13） |
+| `uv run ruff format --check .` | 97 files already formatted |
+| `uv run pytest -q` | 714 passed（unit 701 + integration 13） |
 | `uv run python tools/verify_provenance.py` | OK（exit 0） |
 
-ライブ検証（issue #6）の完了チェックと混入チェックは `documents/live-validation-checklist.md` にある。
+DoD 15 項目の判定は E1〜E21 完了時点（2026-12-20）のまま変えない。ライブ検証（issue #6）の完了チェックと混入チェックは `documents/live-validation-checklist.md`、QI-GEO 実装フェーズ（issue #8〜#13・#15・#16）の完了確認は `documents/qi-geo-checklist.md` にある。
 
 ---
 
@@ -229,4 +229,5 @@
 - `docs/implementation-plan.md` §11（DoD 対応表）、T6-4
 - `docs/upstream-audit.md`、`docs/upstream-integration.md`、`docs/reproduction-protocol.md`
 - `README.md` §11〜§14
-- `documents/live-validation-checklist.md`（別トラックのライブ検証 issue #1〜#7 の完了確認）
+- `documents/live-validation-checklist.md`（ライブ検証 issue #1〜#7 の完了確認）
+- `documents/qi-geo-checklist.md`（QI-GEO 実装フェーズ issue #8〜#13・#15・#16、トラッキング #14 の完了確認）

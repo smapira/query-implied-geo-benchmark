@@ -1,9 +1,9 @@
 # 実装スケジュール（直列タスク計画）v1.0
 
-| 状態 | **E1〜E21 完了（2026-12-20）**。追加フェーズ **QI-GEO 実装（Q1〜Q6、issue #8〜#13）** を進行中（2026-12-20 開始）。product manager の Phase 0/1 成果物をレビューし、v0.1 ドラフトを更新。 |
+| 状態 | **E1〜E21 完了（2026-12-20）**、追加フェーズ **QI-GEO 実装（Q1〜Q6、issue #8〜#13・#15・#16）完了（2026-12-21）**。product manager の Phase 0/1 成果物をレビューし、v0.1 ドラフトを更新。 |
 - 参照: `documents/plan.md`, `docs/upstream-audit.md`, `docs/adr/0001-upstream-integration.md`, `docs/implementation-plan.md`, `docs/dod-checklist.md`
 - タスク完了ごとに、このファイルの §2 の状態欄を更新する。
-- 最終検証（2026-12-20、全タスク完了後）: `uv run ruff check .` / `uv run ruff format --check .` / `uv run pytest -q`（463 passed。ライブ検証 issue #1〜#4 のテスト追加後の値）/ `uv run python tools/verify_provenance.py` がすべて成功。DoD 15 項目の判定は `docs/dod-checklist.md`。
+- 最終検証（2026-12-21、QI-GEO フェーズ完了後）: `uv run ruff check .` / `uv run ruff format --check .`（97 files already formatted）/ `uv run pytest -q`（**714 passed**、unit 701 + integration 13、テストファイル 36 件）/ `uv run python tools/verify_provenance.py` がすべて成功。DoD 15 項目の判定は `docs/dod-checklist.md`。QI-GEO フェーズの完了確認は `documents/qi-geo-checklist.md`。
 - Git: 初回コミット `647db06`（2026-12-20）以降 `origin/main` に push 済み。ライブ検証 issue #1〜#6 はコミット `2a4d8b1`〜`bad0d6b`、ライセンスは `99e7c11`（GPL-3.0-or-later）。
 - QI-GEO 実装フェーズの設計は `docs/live-validation-protocol.md` §9（接続設計）・§9.6（ガードレール）、原論文は arXiv:2609.27845v1。
 
@@ -55,7 +55,7 @@
 | E20 | 完了 | 再現性検証 | T6-3 | `docs/reproduction-protocol.md` |
 | E21 | 完了 | README・ドキュメント更新と DoD 確認 | T6-4 | `README.md`, DoD チェック |
 
-## 2.1 QI-GEO 実装フェーズ（直列順、issue #8〜#13）
+## 2.1 QI-GEO 実装フェーズ（直列順、issue #8〜#12・#15・#16）
 
 | # | 状態 | タスク | 主な成果物 |
 |---|---|---|---|
@@ -66,9 +66,9 @@
 | Q4.5 | 完了 | QI-GEO 不具合修正（長文単一行のブロック分割・出力トークン設計）と H1 再評価 | #15。最大 800 字の文境界分割、mention 置換 JSON、04/05 簡潔スキーマ、同数見出しベースライン。再実行でも H1 は不支持（41.2%）、編集採用 0 |
 | Q4.6 | 完了 | QI-GEO 編集設計の修正: 追記型局所編集（論文 §IV.E）と段階 03 スキーマ簡潔化 | #16。追記型編集（採用 1・破棄 4、他ブロックはバイト一致）、段階 03 3/3 成功、H1 再実行も不支持（11.8%） |
 | Q5 | 完了 | 固定プール H2 パイロット（CBX） | `configs/live-cbx-qi-geo.yaml`, protocol §11.7（2 クエリ評価、pawc は qi_geo 0.9167 / identity 0.8500、費用 0.123608 USD、結論不能） |
-| Q6 | 未着手 | QI-GEO ドキュメント整備と完了確認 | `documents/qi-geo-checklist.md`, README / protocol 最終化 |
+| Q6 | 完了 | QI-GEO ドキュメント整備と完了確認 | #13。`documents/qi-geo-checklist.md`, README / protocol 最終化、最終検証 714 passed / 97 files |
 
-- 各 Q タスクの詳細は GitHub issue #8〜#13、全体ゴールは #14。
+- 各 Q タスクの詳細は GitHub issue #8〜#13・#15・#16、全体ゴールは #14。
 - 実 API の費用上限: Q4 は 1 USD、Q5 は 1 USD（いずれもトークン単価のみ。`web_search` 追加課金は未算入）。
 - QI-GEO 固有の前提: 原論文（arXiv:2609.27845v1）にプロンプト・擬似コード・コードリンクは無いため、段階 01〜08 の実装仕様は本文 §IV.B〜E と `docs/live-validation-protocol.md` §9.2・§9.6 から設計し、相違点を docstring に明記する。
 
@@ -135,7 +135,7 @@
 - 受け入れ: implementation-plan T5-4 の 6 シナリオ。
 
 ### E15 Generic LLM と QI-GEO スタブ（T5-5）
-- 内容: `generic_llm.py`（一般的な LLM 最適化プロンプト）、`qi_geo.py`（`NotImplementedError`、`query` を受け取るメソッドを持たない）。レジストリに登録。
+- 内容: `generic_llm.py`（一般的な LLM 最適化プロンプト）、`qi_geo.py`（`NotImplementedError`、`query` を受け取るメソッドを持たない）。レジストリに登録。（注: QI-GEO 本体は後続の QI-GEO 実装フェーズ #8〜#10・#15・#16 で `src/qigeo/optimizers/qi_geo/` に実装済み）
 - 受け入れ: implementation-plan T5-5 の 3 シナリオ + E13 で保留した `list_optimizers()` の完全一覧テスト（`identity` / `original_geo_*` 9 件 / `generic_llm` / `qi_geo`）。
 
 ### E16 派生指標（Mean Gain / WTR / WCP / DR）（T4-6）
