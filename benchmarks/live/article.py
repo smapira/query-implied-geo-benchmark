@@ -365,17 +365,24 @@ def _select_container(document: _Element) -> _Element:
 
 
 def _collect_text(node: _Element | str, pieces: list[str]) -> None:
-    if isinstance(node, str):
-        pieces.append(node)
-        return
-    if _is_skipped(node):
-        return
-    if node.tag in _BLOCK_TAGS:
-        pieces.append(" ")
-    for child in node.children:
-        _collect_text(child, pieces)
-    if node.tag in _BLOCK_TAGS:
-        pieces.append(" ")
+    # Iterative pre/post-order walk: real pages can nest elements deeper than
+    # Python's recursion limit (unclosed tags in malformed HTML), and the body
+    # extraction must not depend on the nesting depth.
+    pending: list[tuple[_Element | str, bool]] = [(node, False)]
+    while pending:
+        current, closing = pending.pop()
+        if isinstance(current, str):
+            pieces.append(current)
+            continue
+        if closing:
+            pieces.append(" ")
+            continue
+        if _is_skipped(current):
+            continue
+        if current.tag in _BLOCK_TAGS:
+            pieces.append(" ")
+            pending.append((current, True))
+        pending.extend((child, False) for child in reversed(current.children))
 
 
 def _raw_text(element: _Element) -> str:
@@ -387,17 +394,22 @@ def _raw_text(element: _Element) -> str:
 
 
 def _collect_raw_text(node: _Element | str, pieces: list[str]) -> None:
-    if isinstance(node, str):
-        pieces.append(node)
-        return
-    if node.tag in {"script", "style", "template"}:
-        return
-    if node.tag in _BLOCK_TAGS:
-        pieces.append(" ")
-    for child in node.children:
-        _collect_raw_text(child, pieces)
-    if node.tag in _BLOCK_TAGS:
-        pieces.append(" ")
+    # Iterative for the same reason as _collect_text.
+    pending: list[tuple[_Element | str, bool]] = [(node, False)]
+    while pending:
+        current, closing = pending.pop()
+        if isinstance(current, str):
+            pieces.append(current)
+            continue
+        if closing:
+            pieces.append(" ")
+            continue
+        if current.tag in {"script", "style", "template"}:
+            continue
+        if current.tag in _BLOCK_TAGS:
+            pieces.append(" ")
+            pending.append((current, True))
+        pending.extend((child, False) for child in reversed(current.children))
 
 
 def _normalize_text(value: str) -> str:
@@ -440,7 +452,9 @@ def _jsonld_nodes(document: _Element) -> list[dict[str, Any]]:
         payload = _script_text(script)
         try:
             decoded = json.loads(payload)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, RecursionError):
+            # JSON-LD is optional metadata: unparsable or pathologically deep
+            # blocks are skipped instead of failing the extraction.
             continue
         nodes.extend(_iter_jsonld_objects(decoded))
     return nodes
@@ -489,15 +503,18 @@ def _extract_headings(document: _Element) -> tuple[str, ...]:
 
 
 def _collect_headings(node: _Element | str, headings: list[str]) -> None:
-    if isinstance(node, str) or _is_skipped(node):
-        return
-    if node.tag in {"h2", "h3", "h4", "h5", "h6"}:
-        text = _raw_text(node)
-        if text:
-            headings.append(text)
-        return
-    for child in node.children:
-        _collect_headings(child, headings)
+    # Iterative pre-order walk (see _collect_text).
+    pending: list[_Element | str] = [node]
+    while pending:
+        current = pending.pop()
+        if isinstance(current, str) or _is_skipped(current):
+            continue
+        if current.tag in {"h2", "h3", "h4", "h5", "h6"}:
+            text = _raw_text(current)
+            if text:
+                headings.append(text)
+            continue
+        pending.extend(reversed(current.children))
 
 
 def _extract_faq_questions(nodes: list[dict[str, Any]]) -> tuple[str, ...]:

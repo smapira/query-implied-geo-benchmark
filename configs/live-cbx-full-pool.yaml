@@ -1,0 +1,103 @@
+# 固定プール GEO 本実験設定（issue #19、live validation protocol §9.5.3 段階 3）。
+#
+# CBX 記事を対象に、`configs/live-cbx-queries.yaml` の 17 クエリすべてと、
+# レジストリの optimizer 12 件（identity + original_geo_* 9 件 + generic_llm +
+# qi_geo）を同一条件で比較する H2 本実験。optimizer は 1 回だけ対象記事に適用し、
+# 全クエリで同じ最適化文書を使う。target_url / target_site は queries_path の
+# YAML から読む（ここには書かない）。
+#
+# 条件は §7（issue #4）・§11.7（issue #12）に合わせる（max_competitors: 4、
+# max_chars: 6000、n: 3、temperature: 0.7、### Source N:、paper モード）。
+# クエリは `queries` のサブセット指定を外し、`queries_path` の 17 本すべてを
+# 実行時に使う。引用外部 URL が 0 件、または取得可能な競合が 0 件のクエリは
+# 既存の理由コード（no_external_citations / no_competitors_after_fetch）で
+# スキップして記録する。
+#
+# QI-GEO は事前登録した設計のまま測る（#16 の H1 結果に合わせてプロンプト・
+# 閾値・ガードレールを調整しない）。qi_geo: は §9.3 の既定値を使う。
+#
+# 実行前に環境変数で API キーを渡す（キーはファイルに書かない）:
+#   set -a; . ./.env; set +a
+#   uv run python benchmarks/live/pool_runner.py \
+#     --config configs/live-cbx-full-pool.yaml
+#
+# 設定の検証だけ行う場合:
+#   uv run python benchmarks/live/pool_runner.py \
+#     --config configs/live-cbx-full-pool.yaml --dry-run
+#
+# 出力は experiments/<run_id>/（.gitignore 対象）:
+#   manifest.json / results.jsonl / report.md
+#   optimized_documents/<optimizer>.txt
+#   qi_geo/<sanitized source_id>.json（段階 01〜08 の診断）
+
+model: gpt-5.4-mini
+temperature: 0.7
+n: 3
+max_tokens: 1024
+queries_path: configs/live-cbx-queries.yaml
+# queries のサブセット指定はしない（17 本すべてを使う）。
+
+# レジストリの optimizer 12 件すべて（list_optimizers() と一致）。
+# identity は比較基準（必須）で LLM を呼ばない。
+optimizers:
+  - identity
+  - original_geo_authoritative
+  - original_geo_cite_sources
+  - original_geo_easy_to_understand
+  - original_geo_fluency_optimization
+  - original_geo_keyword_stuffing
+  - original_geo_quotation_addition
+  - original_geo_statistics_addition
+  - original_geo_technical_terms
+  - original_geo_unique_words
+  - generic_llm
+  - qi_geo
+
+# QI-GEO optimizer 設定（docs/live-validation-protocol.md §9.3 の既定値）。
+# diagnostics は段階 01〜08 の出力を experiments/<run_id>/qi_geo/ に保存するため
+# true にする。
+qi_geo:
+  chunk_chars: 8000
+  chunk_overlap_chars: 500
+  max_expansion_terms: 20
+  max_gaps: 5
+  max_edits: 5
+  max_tokens_per_call: 1024
+  kg_vocabulary_path: null
+  preserve_numbers: true
+  preserve_citations: true
+  require_claim_check: true
+  diagnostics: true
+
+# 候補プール: 対象サイトを除いた引用 URL の上位 max_competitors 件を取得し、
+# 本文は max_chars 文字で切り詰める（§7 と同じ条件）。
+pool:
+  max_competitors: 4
+  max_chars: 6000
+  fetch_timeout_sec: 30.0
+
+# 最適化と回答生成の LLM（provider: openai_compatible | fake）。
+llm:
+  provider: openai_compatible
+  base_url: null
+  timeout_sec: 180.0
+  max_attempts: 3
+  max_tokens_param: auto
+
+# 候補プール構築に使うライブ web_search クライアント。
+web_search:
+  provider: openai_web_search
+  timeout_sec: 180.0
+  max_attempts: 3
+
+# LLM JSONL キャッシュ（最適化・回答生成のみ。web_search とページ取得は非キャッシュ）。
+cache:
+  enabled: true
+  path: null
+
+pricing_path: configs/pricing.yaml
+experiments_dir: experiments
+
+# 回答生成前の見積もりがこの上限を超える場合、または実測が超えた場合は中止する。
+# §9.5.3 段階 3 の費用目安は約 2.6 USD、上限 5 USD（web_search 追加課金を含む）。
+budget_usd: 5.0

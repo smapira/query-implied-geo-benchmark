@@ -256,6 +256,19 @@ def test_extract_article_normalizes_whitespace_across_blocks() -> None:
     assert "項目1 項目2" in body
 
 
+def test_extract_article_handles_deeply_nested_html() -> None:
+    """再帰上限を超える深い入れ子でも本文・見出しの抽出が落ちない。"""
+    depth = 1500
+    nested_heading = "<span>" * depth + "深い見出し" + "</span>" * depth
+    nested = "<div>" * depth + f"<h2>{nested_heading}</h2><p>{_filler()}</p>" + "</div>" * depth
+    html = _page(article_html=f"<section>{nested}</section>")
+
+    article = extract_article(html, url=ARTICLE_URL, fetched_at=FETCHED_AT)
+
+    assert "CBX は文献上の名称" in article.body_text
+    assert "深い見出し" in article.headings
+
+
 def test_extract_article_prefers_og_title_then_title_then_h1() -> None:
     """タイトルは og:title → <title> → h1 の順で決まる。"""
     head = '<meta property="og:title" content="OG タイトル">'

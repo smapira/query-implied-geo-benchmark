@@ -59,12 +59,13 @@ from qigeo.llm import (
     normalize_url,
 )
 from qigeo.manifest import sha256_file
-from qigeo.optimizers import QiGeoOptimizer
+from qigeo.optimizers import QiGeoOptimizer, list_optimizers
 from qigeo.optimizers.qi_geo import QiGeoConfig
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 POOL_CONFIG_PATH = REPO_ROOT / "configs" / "live-cbx-pool.yaml"
 QI_GEO_CONFIG_PATH = REPO_ROOT / "configs" / "live-cbx-qi-geo.yaml"
+FULL_POOL_CONFIG_PATH = REPO_ROOT / "configs" / "live-cbx-full-pool.yaml"
 TARGET_URL = "https://www.thch-vape.shop/guide/substance/cbx"
 TARGET_SITE = "https://www.thch-vape.shop"
 TARGET_SITE_HOST = "www.thch-vape.shop"
@@ -389,6 +390,49 @@ def test_committed_qi_geo_config_loads_without_target_keys() -> None:
     assert config.web_search.provider == "openai_web_search"
     assert config.budget_usd == pytest.approx(1.0)
     # QI-GEO は H1 設定と同じ既定値のまま（H1 の結果に合わせて調整しない）。
+    assert config.qi_geo.config == QiGeoConfig()
+    assert config.qi_geo.diagnostics is True
+    json.dumps(config.to_dict())
+
+
+def test_committed_full_pool_config_loads_without_target_keys() -> None:
+    """configs/live-cbx-full-pool.yaml が §9.5.3 段階 3 の H2 本実験条件で読める。"""
+    raw = yaml.safe_load(FULL_POOL_CONFIG_PATH.read_text(encoding="utf-8"))
+    assert "target_url" not in raw
+    assert "target_site" not in raw
+
+    config = load_config(FULL_POOL_CONFIG_PATH)
+
+    assert isinstance(config, PoolRunnerConfig)
+    assert config.model == "gpt-5.4-mini"
+    assert config.n == 3
+    assert config.temperature == pytest.approx(0.7)
+    assert config.queries_path == "configs/live-cbx-queries.yaml"
+    # サブセット指定を外し、queries_path の 17 本すべてを使う。
+    assert config.queries is None
+    assert config.optimizers == (
+        "identity",
+        "original_geo_authoritative",
+        "original_geo_cite_sources",
+        "original_geo_easy_to_understand",
+        "original_geo_fluency_optimization",
+        "original_geo_keyword_stuffing",
+        "original_geo_quotation_addition",
+        "original_geo_statistics_addition",
+        "original_geo_technical_terms",
+        "original_geo_unique_words",
+        "generic_llm",
+        "qi_geo",
+    )
+    # レジストリの optimizer 12 件すべてを含む。
+    assert len(config.optimizers) == 12
+    assert set(config.optimizers) == set(list_optimizers())
+    assert config.pool == PoolLimits(max_competitors=4, max_chars=6000, fetch_timeout_sec=30.0)
+    assert config.llm.provider == "openai_compatible"
+    assert config.web_search.provider == "openai_web_search"
+    assert config.cache.enabled is True
+    assert config.budget_usd == pytest.approx(5.0)
+    # QI-GEO は §9.3 の既定値のまま（H1 の結果に合わせて調整しない）。
     assert config.qi_geo.config == QiGeoConfig()
     assert config.qi_geo.diagnostics is True
     json.dumps(config.to_dict())
@@ -1442,6 +1486,28 @@ def test_cli_dry_run_reports_committed_qi_geo_config(
     assert "qi_geo_max_gaps=5" in output
     assert "qi_geo_diagnostics=true" in output
     assert "budget_usd=1" in output
+    assert f"target_url={TARGET_URL}" in output
+    assert f"target_site={TARGET_SITE}" in output
+
+
+def test_cli_dry_run_reports_committed_full_pool_config(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """committed の H2 本実験設定が --dry-run で検証・表示される（API を呼ばない）。"""
+    returncode = main(["--config", str(FULL_POOL_CONFIG_PATH), "--dry-run"])
+
+    output = capsys.readouterr().out
+    assert returncode == 0
+    assert "dry_run=true" in output
+    assert "queries=17" in output
+    assert "optimizers=identity,original_geo_authoritative," in output
+    assert "generic_llm,qi_geo" in output
+    assert "n=3" in output
+    assert "max_competitors=4" in output
+    assert "max_chars=6000" in output
+    assert "qi_geo_max_gaps=5" in output
+    assert "qi_geo_diagnostics=true" in output
+    assert "budget_usd=5" in output
     assert f"target_url={TARGET_URL}" in output
     assert f"target_site={TARGET_SITE}" in output
 
