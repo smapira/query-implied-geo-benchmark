@@ -61,7 +61,7 @@
 |---|---|---|---|
 | Q1 | 完了 | QI-GEO 実装 01〜03: 設定・ブロック抽出・共参照解決・関係抽出 | `src/qigeo/optimizers/qi_geo/`（config, blocks, chunks, coref, relations, diagnostics, optimizer）, `tests/unit/test_qi_geo*.py` |
 | Q2 | 完了 | QI-GEO 実装 04〜06: KG 対応付け・1 ホップ拡張・情報ギャップ検出 | `mapping.py`, `expansion.py`, `gaps.py`, `tests/unit/test_qi_geo_graph_stages.py` |
-| Q3 | 未着手 | QI-GEO 実装 07〜08・ガードレール・診断・パイプライン完成 | ランキング・アンカー局所編集・ガードレール・診断ライタ |
+| Q3 | 完了 | QI-GEO 実装 07〜08・ガードレール・診断・パイプライン完成 | `ranking.py`, `edits.py`, `guardrails.py`, `diagnostics.py`, `tests/unit/test_qi_geo_edits.py` |
 | Q4 | 未着手 | ランナー統合と H1 パイロット評価 | `runner.py` / `pool_runner.py` の `qi_geo:` 設定、H1 評価スクリプト、protocol §11 |
 | Q5 | 未着手 | 固定プール H2 パイロット（CBX） | `configs/live-cbx-qi-geo.yaml`, H2 パイロット結果（protocol §11） |
 | Q6 | 未着手 | QI-GEO ドキュメント整備と完了確認 | `documents/qi-geo-checklist.md`, README / protocol 最終化 |
