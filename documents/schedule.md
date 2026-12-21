@@ -80,7 +80,7 @@
 | R2 | 完了 | H3: 言い換えクエリセットと H1 カバレッジ評価 | `configs/live-cbx-paraphrases.yaml`（17 本）、`qi_geo_h1.py --queries`、protocol §11.8（QI-GEO 2/17 = 11.8%、不支持、費用 0.158048 USD） |
 | R3 | 完了 | 固定プール H2 本実験（17 クエリ × 12 optimizer × n=3） | `configs/live-cbx-full-pool.yaml`, protocol §11.9（9 評価クエリ・回答 324 本、pawc identity 0.8304 / qi_geo 0.8000、CI は 0 を含み改善の証拠なし、費用 1.307671 USD） |
 | R4 | 完了 | 保護セクション編集提案の人手レビュー運用とツール | `benchmarks/live/qi_geo_review.py`, `tests/unit/test_live_qi_geo_review.py`, protocol §11.10、`append_addition` の改行位置修正 |
-| R5 | 未着手 | 人手 H1 判定キット（盲検シート生成と κ 集計） | 盲検シート生成・ κ 集計スクリプト, 手順書 |
+| R5 | 完了 | 人手 H1 判定キット（盲検シート生成と κ 集計） | `benchmarks/live/qi_geo_h1_human.py`, `tests/unit/test_live_qi_geo_h1_human.py`, protocol §11.11 |
 | R6 | 未着手 | 次期検証のドキュメント整備と完了確認 | README / protocol 第 6 版 / `documents/qi-geo-checklist.md` / `documents/schedule.md` / DoD 件数 |
 
 - 各 R タスクの詳細は GitHub issue #17〜#22、全体ゴールは #23。
