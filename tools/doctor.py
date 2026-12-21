@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Owner-facing one-stop offline check for the QI-GEO benchmark repository.
+"""Environment and mechanism doctor for the QI-GEO benchmark repository.
 
 Run from the repository root::
 
-    uv run python tools/owner_check.py
+    uv run python tools/doctor.py
 
 Standard library only; no network access and no API key. One command runs the
 following checks in order and prints ``✅`` / ``❌`` with a short next action
@@ -90,8 +90,8 @@ KIND_LABELS: dict[str, str] = {
     "unknown": "不明",
 }
 
-OWNER_NEXT_STEPS: tuple[str, ...] = (
-    "① オフライン確認: `uv run python tools/owner_check.py`（このコマンド。API キー不要・費用 0）",
+NEXT_STEP_MENU: tuple[str, ...] = (
+    "① オフライン確認: `uv run python tools/doctor.py`（このコマンド。API キー不要・費用 0）",
     "② H1 パイロット（約 $0.16/回、上限 1 USD）: "
     "`uv run python benchmarks/live/qi_geo_h1.py --config configs/live-cbx-qi-geo-h1.yaml`",
     "③ 保護セクションのレビュー / H1 人手判定: "
@@ -108,7 +108,7 @@ OWNER_NEXT_STEPS: tuple[str, ...] = (
 
 @dataclass(frozen=True)
 class CheckResult:
-    """Result of one owner check (``pass`` / ``fail`` / ``skip``)."""
+    """Result of one doctor check (``pass`` / ``fail`` / ``skip``)."""
 
     id: str
     group: str
@@ -630,7 +630,7 @@ def format_experiment_line(entry: Mapping[str, Any]) -> str:
 # --- offline drills (temporary directory only) -----------------------------
 
 REVIEW_RUN_ID = "20260101T000000Z-ownercheck-review"
-REVIEW_SOURCE_ID = "synthetic_owner_check_source"
+REVIEW_SOURCE_ID = "synthetic_doctor_source"
 REVIEW_HEADING = "# Synthetic owner check guide\n\n"
 REVIEW_PLAIN_BLOCK = "Synthetic paragraph keeps the sample in a dry place.\n\n"
 REVIEW_SAFETY_HEADING = "## 安全性と医療\n\n"
@@ -638,7 +638,7 @@ REVIEW_SAFETY_BLOCK = "Synthetic paragraph about storage safety.\n\n"
 REVIEW_APPROVED_ADDITION = "Synthetic approved note about storage."
 
 H1_HUMAN_RUN_ID = "20260101T000000Z-ownercheck-h1"
-H1_HUMAN_SOURCE_ID = "synthetic_owner_check_h1_source"
+H1_HUMAN_SOURCE_ID = "synthetic_doctor_h1_source"
 H1_QUERIES: tuple[tuple[str, str, str], ...] = (
     ("synthetic query alpha", "gsc", "synthetic gsc note"),
     ("synthetic query beta", "article", "synthetic article note"),
@@ -754,7 +754,7 @@ def drill_review(root: Path, workdir: Path, *, run: Runner | None = None) -> Che
     run_dir = experiments_dir / REVIEW_RUN_ID
     qi_dir = run_dir / "qi_geo"
     qi_dir.mkdir(parents=True, exist_ok=True)
-    (qi_dir / "owner_check_review.json").write_text(
+    (qi_dir / "doctor_review.json").write_text(
         json.dumps(_review_diagnostics(), ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
@@ -954,7 +954,7 @@ def drill_h1_human(root: Path, workdir: Path, *, run: Runner | None = None) -> C
     run_dir = experiments_dir / H1_HUMAN_RUN_ID
     qi_dir = run_dir / "qi_geo"
     qi_dir.mkdir(parents=True, exist_ok=True)
-    (qi_dir / "owner_check_h1_human.json").write_text(
+    (qi_dir / "doctor_h1_human.json").write_text(
         json.dumps(_h1_human_diagnostics(), ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
@@ -1231,7 +1231,7 @@ def drill_checks(root: Path, *, run: Runner | None = None) -> list[CheckResult]:
             "(c) Fake LLM スモーク: benchmarks/runner.py --config configs/smoke.yaml",
         ),
     )
-    with tempfile.TemporaryDirectory(prefix="owner_check_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="doctor_") as tmp:
         base = Path(tmp)
         for check_id, group, func, label in drills:
             workdir = base / check_id.replace(".", "_")
@@ -1499,7 +1499,7 @@ def build_payload(
     }
     online_cost = _numeric_or_none(online.get("cost_usd")) if online is not None else None
     payload: dict[str, Any] = {
-        "tool": "owner_check",
+        "tool": "doctor",
         "version": 1,
         "offline": online is None,
         "cost_usd": online_cost if online_cost is not None else 0.0,
@@ -1508,7 +1508,7 @@ def build_payload(
         "checks": [check.to_dict() for check in checks],
         "experiments": [dict(entry) for entry in experiments],
         "next_steps": next_steps(checks),
-        "owner_next_steps": list(OWNER_NEXT_STEPS),
+        "next_step_menu": list(NEXT_STEP_MENU),
     }
     if online is not None:
         payload["online"] = dict(online)
@@ -1555,7 +1555,7 @@ def format_human(
         lines.append(f"{index}. {step}")
     lines.append("")
     lines.append("オーナーの次の一歩:")
-    for step in OWNER_NEXT_STEPS:
+    for step in NEXT_STEP_MENU:
         lines.append(f"- {step}")
     return "\n".join(lines)
 
@@ -1595,7 +1595,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """CLI entry point for ``uv run python tools/owner_check.py``."""
+    """CLI entry point for ``uv run python tools/doctor.py``."""
     args = build_parser().parse_args(argv)
     root = Path(args.root).expanduser().resolve()
     checks: list[CheckResult] = []

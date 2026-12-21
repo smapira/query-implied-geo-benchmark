@@ -24,7 +24,7 @@
   - `uv run pytest -q` → **969 passed**（`tests/unit/` 952 件 + `tests/integration/` 17 件。テストファイルは unit 39 + integration 2 = 41 ファイル）
   - `uv run python tools/verify_provenance.py` → `OK: vendored files under ... match ...`（exit 0）
   - `uv run python tools/check_docs_consistency.py` → `OK: 15 documents checked, 0 violations`（exit 0）
-  - `uv run python tools/owner_check.py` → `結果: ✅ 22 / ❌ 0 / ⏭ 0`（exit 0）
+  - `uv run python tools/doctor.py` → `結果: ✅ 22 / ❌ 0 / ⏭ 0`（exit 0）
 - `third_party/geo_optim/LICENSE` は変更していない（SHA-256 `1eb85fc97224598dad1852b5d6483bbcf0aa8608790dcc657a5a2a761ae9c8c6`、バイト一致）。`LICENSE`（GPL-3.0-or-later）も変更していない。
 - `experiments/<run_id>/` と `.env` は `.gitignore` 対象で、リポジトリには含まれない（本書を書いた作業ツリーにも追跡されていない）。
 
@@ -51,10 +51,10 @@
 | #22 | 次期検証のドキュメント整備と完了確認 | 完了 | `README.md`、`docs/live-validation-protocol.md` 第 6 版、本書、`documents/schedule.md`、`documents/live-validation-checklist.md`、`docs/dod-checklist.md` | 4 コマンド成功（§6）、混入チェック 0 件（§5）、未実施事項を §4 に明記。`documents/plan.md` は変更せず矛盾なし |
 | #23 | 次期検証のトラッキング（R1〜R6） | 完了 | 上記 #17〜#22、`documents/schedule.md` §2.2 | R1〜R6 すべて完了（2026-12-21）。全体ゴールの残りは §4（人手判定の実施・回収、H2 の独立 2 回目、H3 本格検証・H4、L2、`web_search` 実請求額の確認） |
 | #30 | ドキュメント整合チェックの恒久化（S1） | 完了 | `tools/check_docs_consistency.py`、`tests/unit/test_docs_consistency.py`（21 件）、既存ドキュメントの不整合修正 | 相対リンク・バッククォートのリポジトリパス・`docs/live-validation-protocol.md` の節参照・`AGENTS.md` §3.4/§3.5 と `documents/schedule.md` §2.2/§2.3 の issue 一覧を検査。標準ライブラリのみ・ネットワーク不要。単体テスト 21 件。詳細は §2.18 |
-| #31 | オーナー向けワンストップ検証（S2） | 完了 | `tools/owner_check.py`、`docs/owner-runbook.md`、`tests/unit/test_owner_check.py`（22 件） | 費用 0・API キー不要で 4 グループ 22 項目（環境 7・設定 11・`experiments/` 1・演習 3）。`--skip-tests` / `--json` あり。実行結果 ✅ 22 / ❌ 0 / ⏭ 0。詳細は §2.19 |
+| #31 | オーナー向けワンストップ検証（S2） | 完了 | `tools/doctor.py`、`docs/owner-runbook.md`、`tests/unit/test_doctor.py`（22 件） | 費用 0・API キー不要で 4 グループ 22 項目（環境 7・設定 11・`experiments/` 1・演習 3）。`--skip-tests` / `--json` あり。実行結果 ✅ 22 / ❌ 0 / ⏭ 0。詳細は §2.19 |
 | #32 | 承認済み編集を H2/H1 計測に反映（S3） | 完了 | `apply_approved_edits` / `build_review_record`（`benchmarks/live/qi_geo_review.py`）、`benchmarks/live/pool_runner.py` と `benchmarks/live/qi_geo_h1.py` の `review_file`、protocol §11.10.9 | 承認済みの保護セクション追記を最適化後の文書に適用してから計測し、manifest / results の `review` と診断の `review_applied` に記録。構造不一致はエラーで停止、ガードレール再検査で拒否した項目はスキップして記録。27 テスト追加。詳細は §2.20 |
 | #33 | GEO-Bench 上での QI-GEO 再現実験（S4） | 完了 | `configs/geobench-qi-geo.yaml`、`benchmarks/runner.py`（G-Eval 有効化・`subjective.max_items`・`budget_usd`・`--limit`）、`docs/reproduction-protocol.md` §8、protocol §12 | 本実行 `20261221T150007Z-7c5b2dd1`（30 件 × 12 optimizer × n=3、主観 5 件、4.16297625 USD）と pilot `20261221T144021Z-a208da72`（0.8646135 USD）。`qi_geo` PAWC +0.0202（+23.3%、95% CI [-0.0038, +0.0510]）、主観 +1.27%（95% CI [-0.2095, +0.2286]）→ **部分的一致・結論不能**。詳細は §2.17 |
-| #34 | QA と最終整備（S5） | 完了 | 本書（§2.21・§3〜§7）、`docs/owner-runbook.md`、`AGENTS.md`、`documents/schedule.md`、`README.md`、`docs/dod-checklist.md`、`documents/live-validation-checklist.md` | 6 コマンド完走（910 passed / 105 files / 15 documents・0 violations / `owner_check` 22 項目）、混入チェック 163 ファイル・0 件（§5）。新しいテスト・チェックは追加していない。詳細は §2.21 |
+| #34 | QA と最終整備（S5） | 完了 | 本書（§2.21・§3〜§7）、`docs/owner-runbook.md`、`AGENTS.md`、`documents/schedule.md`、`README.md`、`docs/dod-checklist.md`、`documents/live-validation-checklist.md` | 6 コマンド完走（910 passed / 105 files / 15 documents・0 violations / `doctor` 22 項目）、混入チェック 163 ファイル・0 件（§5）。新しいテスト・チェックは追加していない。詳細は §2.21 |
 | #35 | オーナー検証恒久対応フェーズのトラッキング（S1〜S5） | 完了 | 上記 #30〜#34、`documents/schedule.md` §2.3 | S1〜S5 すべて完了（2026-12-21）。S フェーズの実 API 費用は S4 の 5.02758975 USD のみ（S1〜S3・S5 はオフライン・Fake LLM のみで 0 USD）。全体ゴールの残りは §4（人手待ちの #24〜#29） |
 
 ### 2.1 #8 QI-GEO 実装 01〜03
@@ -303,7 +303,7 @@
 |---|---|---|
 | 論文条件の整理・実行計画・費用見積り | 完了 | `docs/reproduction-protocol.md` §8.1〜§8.3、事前概算 pilot 0.8〜1.6 USD / 本実行 6〜15 USD（上限 15） |
 | G-Eval をランナーから実行・Fake LLM テスト | 完了 | `benchmarks/runner.py`、`tests/integration/test_runner.py`（subjective 有効・無効・差分・max_items・budget 超過）、`tests/unit/test_subjective.py`（parse 修正） |
-| `configs/geobench-qi-geo.yaml`・設定検証テスト | 完了 | `tests/unit/test_runner_config.py`、`tools/owner_check.py` の dry-run 対象に追加 |
+| `configs/geobench-qi-geo.yaml`・設定検証テスト | 完了 | `tests/unit/test_runner_config.py`、`tools/doctor.py` の dry-run 対象に追加 |
 | `limit` 小規模確認 → 本実行 | 完了 | pilot `20261221T144021Z-a208da72`（3 件）→ 本実行 `20261221T150007Z-7c5b2dd1`（30 件、error なし） |
 | 客観・派生・主観・費用の集計と論文比較 | 完了 | `docs/reproduction-protocol.md` §8.4〜§8.5、`docs/live-validation-protocol.md` §12.4〜§12.5 |
 | ドキュメント更新 | 完了 | reproduction-protocol §8、live-validation-protocol 第 7 版 §12、README、AGENTS.md、本書、dod-checklist |
@@ -332,7 +332,7 @@
 ### 2.19 #31 オーナー向けワンストップ検証（S2）
 
 - 判定: **完了**
-- 成果物: `tools/owner_check.py`（`--skip-tests`・`--json`）、`docs/owner-runbook.md`（①〜⑥ の 1 枚手引き）、`tests/unit/test_owner_check.py`（22 件）、`README.md` §11.5・§12.5・§13、`AGENTS.md` §4・§5
+- 成果物: `tools/doctor.py`（`--skip-tests`・`--json`）、`docs/owner-runbook.md`（①〜⑥ の 1 枚手引き）、`tests/unit/test_doctor.py`（22 件）、`README.md` §11.5・§12.5・§13、`AGENTS.md` §4・§5
 - 構成（4 グループ 22 項目。すべてオフライン・API キー不要・費用 0）:
   - [1/4] 環境（7 項目）: `uv`・Python 3.12 と検証コマンド 5 本（`ruff check .`・`ruff format --check .`・`pytest -q`・`tools/verify_provenance.py`・`tools/check_docs_consistency.py`）。`--skip-tests` で `pytest` を省く
   - [2/4] 設定の妥当性（11 項目）: 9 設定の `--dry-run`（`configs/smoke.yaml`・`configs/real-smoke.yaml`・`configs/geobench-qi-geo.yaml`・`configs/default.yaml`・`configs/live-cbx.yaml`・`configs/live-cbx-pool.yaml`・`configs/live-cbx-qi-geo.yaml`・`configs/live-cbx-full-pool.yaml`・`configs/live-cbx-qi-geo-h1.yaml`）と、`configs/pricing.yaml`・`configs/live-cbx-queries.yaml` の読み込み
@@ -341,7 +341,7 @@
 
 | 受け入れ条件（issue #31） | 判定 | 根拠 |
 |---|---|---|
-| オフライン・費用 0・API キー不要で 1 コマンド検証できる | 完了 | `uv run python tools/owner_check.py` → 結果 ✅ 22 / ❌ 0 / ⏭ 0（exit 0）。すべて ✅ なら exit 0、❌ があれば exit 1 |
+| オフライン・費用 0・API キー不要で 1 コマンド検証できる | 完了 | `uv run python tools/doctor.py` → 結果 ✅ 22 / ❌ 0 / ⏭ 0（exit 0）。すべて ✅ なら exit 0、❌ があれば exit 1 |
 | 検証コマンド・設定の `--dry-run`・`experiments/` 一覧をまとめて確認 | 完了 | §2.19 の構成。[1/4] の 5 コマンドと [2/4] の 9 設定は #33 で `configs/geobench-qi-geo.yaml` を追加して 22 項目になった |
 | 機構の演習がリポジトリの `experiments/` を汚さない | 完了 | 演習は一時ディレクトリのみで行う（`test_drill_checks_run_all_three_under_temporary_directory` など） |
 | 失敗時に「次にやること」を出す（人間向けと JSON） | 完了 | `test_main_reports_failure_exit_code_one_and_next_steps`、`test_main_json_failure_sets_ok_false_and_hints`、`test_main_json_shape_and_exit_zero_without_experiments` |
@@ -369,7 +369,7 @@
 
 | 受け入れ条件（issue #34） | 判定 | 根拠 |
 |---|---|---|
-| `uv run python tools/owner_check.py`（`--skip-tests` なし）が全項目 ✅ | 完了 | 結果 ✅ 22 / ❌ 0 / ⏭ 0（exit 0） |
+| `uv run python tools/doctor.py`（`--skip-tests` なし）が全項目 ✅ | 完了 | 結果 ✅ 22 / ❌ 0 / ⏭ 0（exit 0） |
 | `uv run python tools/check_docs_consistency.py` が 0 件 | 完了 | `OK: 15 documents checked, 0 violations`（exit 0） |
 | `docs/owner-runbook.md` を最終化（`review_file`・GEO-Bench 再現・`--dry-run`/`--limit`・`budget_usd`・費用目安） | 完了 | ② の表に GEO-Bench 再現を追加して L2 を 5 番にし、前提の費用目安と ④ の結果の読み方・⑤ に主観 G-Eval の項を追加。① に 22 項目の内訳を明記 |
 | `AGENTS.md` を更新（§3.1・§3.2・§3.4・§3.5・§5・§7・最終検証） | 完了 | §3.4 を #30〜#35 完了一覧・オープンは人手待ちの #24〜#29 のみにし、§3.5 は人手待ち優先順と GEO-Bench 延長の 2 項目。§5 を 6 コマンドにし、§7 に S5 の行を追加 |
@@ -387,10 +387,10 @@
 | issue | 結果（1 行） |
 |---|---|
 | #30 | ドキュメント整合の自動チェック（リンク・パス・節参照・issue 一覧）を追加し 21 テストで固定。既存の不整合 2 件を修正し 0 violations |
-| #31 | `tools/owner_check.py`（4 グループ 22 項目、オフライン・費用 0）と `docs/owner-runbook.md`（1 枚手引き）を追加し 22 テストで固定 |
+| #31 | `tools/doctor.py`（4 グループ 22 項目、オフライン・費用 0）と `docs/owner-runbook.md`（1 枚手引き）を追加し 22 テストで固定 |
 | #32 | 承認済みの保護セクション編集を `review_file` で H2/H1 計測に反映（構造検証・ガードレール再検査・manifest/診断記録）し 27 テストを追加 |
 | #33 | GEO-Bench test 30 件 × 12 optimizer × n=3 で再現実験（pilot 0.8646135 + 本実行 4.16297625 = 5.02758975 USD）。`qi_geo` PAWC +23.3%・主観 +1.27%、**部分的一致・結論不能** |
-| #34 | 6 コマンド完走（910 passed / 105 files / 15 documents・0 violations / `owner_check` 22 項目）と混入 0 件を確認し、runbook・AGENTS.md・本書・schedule・README・DoD の古い記述と数値を更新。テスト追加なし |
+| #34 | 6 コマンド完走（910 passed / 105 files / 15 documents・0 violations / `doctor` 22 項目）と混入 0 件を確認し、runbook・AGENTS.md・本書・schedule・README・DoD の古い記述と数値を更新。テスト追加なし |
 
 ---
 
@@ -452,7 +452,7 @@ S フェーズ（issue #30〜#35）で実 API を使うのは S4（issue #33）�
 
 ## 5. 秘密情報・外部データの混入チェック（2026-12-21 実行）
 
-対象は追跡ファイル 163 ファイル（issue #34 時点。本書を含む）。issue #22 時点の 156 ファイルから、恒久対応フェーズで `AGENTS.md` と S1〜S4 の 6 ファイル（`tools/check_docs_consistency.py`、`tests/unit/test_docs_consistency.py`、`tools/owner_check.py`、`tests/unit/test_owner_check.py`、`docs/owner-runbook.md`、`configs/geobench-qi-geo.yaml`）を追加した（GEO-Bench のデータ内容・回答・最適化文書・API キーは含まない）。リポジトリは public であるため、追跡ファイルは公開前提で確認した。本書は検索パターンと検索例を引用しているため、一部の件数には本書自身の記載が含まれる（注記を参照）。
+対象は追跡ファイル 163 ファイル（issue #34 時点。本書を含む）。issue #22 時点の 156 ファイルから、恒久対応フェーズで `AGENTS.md` と S1〜S4 の 6 ファイル（`tools/check_docs_consistency.py`、`tests/unit/test_docs_consistency.py`、`tools/doctor.py`、`tests/unit/test_doctor.py`、`docs/owner-runbook.md`、`configs/geobench-qi-geo.yaml`）を追加した（GEO-Bench のデータ内容・回答・最適化文書・API キーは含まない）。リポジトリは public であるため、追跡ファイルは公開前提で確認した。本書は検索パターンと検索例を引用しているため、一部の件数には本書自身の記載が含まれる（注記を参照）。
 
 | # | 対象 | 検索コマンド | 該当件数 | 判定 |
 |---|---|---|---|---|
@@ -487,7 +487,7 @@ S フェーズ（issue #30〜#35）で実 API を使うのは S4（issue #33）�
 | `uv run pytest -q` | 969 passed（unit 952 + integration 17、テストファイル 41 件（unit 39 + integration 2）、5 warnings） |
 | `uv run python tools/verify_provenance.py` | OK（exit 0） |
 | `uv run python tools/check_docs_consistency.py` | OK: 15 documents checked, 0 violations（exit 0） |
-| `uv run python tools/owner_check.py` | 結果: ✅ 22 / ❌ 0 / ⏭ 0（exit 0） |
+| `uv run python tools/doctor.py` | 結果: ✅ 22 / ❌ 0 / ⏭ 0（exit 0） |
 
 `third_party/geo_optim/LICENSE` は HEAD とバイト一致（SHA-256 `1eb85fc97224598dad1852b5d6483bbcf0aa8608790dcc657a5a2a761ae9c8c6`、CRLF を保持。`.gitattributes` の `third_party/geo_optim/** -text`）。`LICENSE`（GPL-3.0-or-later）は変更していない。
 

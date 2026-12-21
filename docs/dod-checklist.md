@@ -20,7 +20,7 @@
   - `uv run pytest -q` → **969 passed**（`tests/unit/` 952 件 + `tests/integration/` 17 件、テストファイル 41 件（unit 39 + integration 2））
   - `uv run python tools/verify_provenance.py` → `OK: vendored files under ... match ...`（exit 0）
   - `uv run python tools/check_docs_consistency.py` → `OK: 15 documents checked, 0 violations`（exit 0）
-  - `uv run python tools/owner_check.py` → 結果 ✅ 22 / ❌ 0 / ⏭ 0（exit 0）
+  - `uv run python tools/doctor.py` → 結果 ✅ 22 / ❌ 0 / ⏭ 0（exit 0）
 
 ---
 
@@ -160,8 +160,8 @@
   - `tests/unit/`: 952 件（39 ファイル）
   - `tests/integration/`: 17 件（`tests/integration/test_smoke.py` 5 件、`tests/integration/test_runner.py` 12 件）
 - テストファイル一覧（`tests/unit/`、39 ファイル）:
-  - `test_answer_generator.py`, `test_citation_rate.py`, `test_citation.py`, `test_code_fence.py`, `test_cost.py`, `test_derived_metrics.py`, `test_docs_consistency.py`, `test_generic_llm.py`, `test_geobench.py`, `test_live_article.py`, `test_live_pool.py`, `test_live_qi_geo_h1.py`, `test_live_qi_geo_h1_human.py`, `test_live_qi_geo_review.py`, `test_live_queries.py`, `test_live_runner.py`, `test_llm_cache.py`, `test_llm_client.py`, `test_manifest.py`, `test_objective_metrics.py`, `test_optimizer_interface.py`, `test_optimizer_registry.py`, `test_original_geo.py`, `test_owner_check.py`, `test_page_report.py`, `test_provenance.py`, `test_qi_geo_blocks.py`, `test_qi_geo_config.py`, `test_qi_geo_edits.py`, `test_qi_geo_graph_stages.py`, `test_qi_geo_integration.py`, `test_qi_geo_stages.py`, `test_qi_geo.py`, `test_runner_config.py`, `test_smoke.py`, `test_subjective.py`, `test_upstream_metrics.py`, `test_upstream_prompts.py`, `test_web_search_client.py`
-  - うち `test_live_article.py` / `test_live_pool.py` / `test_live_queries.py` / `test_live_runner.py` / `test_web_search_client.py` の 5 ファイルはライブ検証（issue #1〜#4）で、`test_live_qi_geo_h1.py` / `test_qi_geo*.py` の 8 ファイルは QI-GEO 実装フェーズ（issue #8〜#16）で、`test_live_qi_geo_h1_human.py` / `test_live_qi_geo_review.py` の 2 ファイルは次期検証（issue #20・#21）で、`test_docs_consistency.py` / `test_owner_check.py` の 2 ファイルは恒久対応（issue #30・#31）で追加した。DoD の判定自体はテスト追加の前後で変わらない。
+  - `test_answer_generator.py`, `test_citation_rate.py`, `test_citation.py`, `test_code_fence.py`, `test_cost.py`, `test_derived_metrics.py`, `test_docs_consistency.py`, `test_generic_llm.py`, `test_geobench.py`, `test_live_article.py`, `test_live_pool.py`, `test_live_qi_geo_h1.py`, `test_live_qi_geo_h1_human.py`, `test_live_qi_geo_review.py`, `test_live_queries.py`, `test_live_runner.py`, `test_llm_cache.py`, `test_llm_client.py`, `test_manifest.py`, `test_objective_metrics.py`, `test_optimizer_interface.py`, `test_optimizer_registry.py`, `test_original_geo.py`, `test_doctor.py`, `test_page_report.py`, `test_provenance.py`, `test_qi_geo_blocks.py`, `test_qi_geo_config.py`, `test_qi_geo_edits.py`, `test_qi_geo_graph_stages.py`, `test_qi_geo_integration.py`, `test_qi_geo_stages.py`, `test_qi_geo.py`, `test_runner_config.py`, `test_smoke.py`, `test_subjective.py`, `test_upstream_metrics.py`, `test_upstream_prompts.py`, `test_web_search_client.py`
+  - うち `test_live_article.py` / `test_live_pool.py` / `test_live_queries.py` / `test_live_runner.py` / `test_web_search_client.py` の 5 ファイルはライブ検証（issue #1〜#4）で、`test_live_qi_geo_h1.py` / `test_qi_geo*.py` の 8 ファイルは QI-GEO 実装フェーズ（issue #8〜#16）で、`test_live_qi_geo_h1_human.py` / `test_live_qi_geo_review.py` の 2 ファイルは次期検証（issue #20・#21）で、`test_docs_consistency.py` / `test_doctor.py` の 2 ファイルは恒久対応（issue #30・#31）で追加した。DoD の判定自体はテスト追加の前後で変わらない。
 - `tests/integration/test_smoke.py` の 5 件: `test_smoke_config_matches_t6_1_requirements`, `test_smoke_cli_creates_manifest_and_results`, `test_smoke_cli_makes_zero_external_network_requests`, `test_smoke_results_cover_all_phase6_steps`, `test_smoke_fake_llm_two_runs_produce_identical_results`
 - 補足: テストはネットワーク不要で実行できる。GEO-Bench のローカルキャッシュが無い環境では、実データを使う結合テストはスキップされる（`docs/reproduction-protocol.md` §4）。
 
@@ -220,7 +220,7 @@
 | `uv run pytest -q` | 969 passed（unit 952 + integration 17、テストファイル 41 件） |
 | `uv run python tools/verify_provenance.py` | OK（exit 0） |
 | `uv run python tools/check_docs_consistency.py` | OK: 15 documents checked, 0 violations（exit 0） |
-| `uv run python tools/owner_check.py` | 結果 ✅ 22 / ❌ 0 / ⏭ 0（exit 0） |
+| `uv run python tools/doctor.py` | 結果 ✅ 22 / ❌ 0 / ⏭ 0（exit 0） |
 
 DoD 15 項目の判定は E1〜E21 完了時点（2026-12-20）のまま変えない。ライブ検証（issue #6）の完了チェックと混入チェックは `documents/live-validation-checklist.md`、QI-GEO 実装フェーズ（issue #8〜#13・#15・#16）・次期検証（issue #17〜#22）・恒久対応フェーズ（issue #30〜#34）の完了確認は `documents/qi-geo-checklist.md` にある。
 

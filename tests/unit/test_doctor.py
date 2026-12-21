@@ -14,8 +14,8 @@ from typing import Any
 
 import pytest
 
-from tools import owner_check
-from tools.owner_check import (
+from tools import doctor
+from tools.doctor import (
     GROUP_CONFIGS,
     GROUP_DRILLS,
     GROUP_ENVIRONMENT,
@@ -34,7 +34,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 @pytest.fixture(autouse=True)
 def _block_network(monkeypatch: pytest.MonkeyPatch) -> None:
     def _blocked(*args: Any, **kwargs: Any) -> None:
-        raise AssertionError("network access is forbidden in owner_check tests")
+        raise AssertionError("network access is forbidden in doctor tests")
 
     monkeypatch.setattr(socket.socket, "connect", _blocked)
     monkeypatch.setattr(socket, "create_connection", _blocked)
@@ -78,7 +78,7 @@ def _write_json(path: Path, data: Any) -> None:
 
 def test_environment_checks_skip_pytest_when_requested(tmp_path: Path) -> None:
     runner = FakeRunner(lambda args: _ok("uv 0.12.8" if "--version" in args else "ok"))
-    checks = owner_check.environment_checks(tmp_path, skip_tests=True, run=runner)
+    checks = doctor.environment_checks(tmp_path, skip_tests=True, run=runner)
     by_id = {check.id: check for check in checks}
 
     assert by_id["environment.pytest"].status == STATUS_SKIP
@@ -99,7 +99,7 @@ def test_environment_check_failure_is_reported_and_later_checks_continue(
         return CommandResult(args, 0, "All checks passed!", "")
 
     runner = FakeRunner(handler)
-    checks = owner_check.environment_checks(tmp_path, run=runner)
+    checks = doctor.environment_checks(tmp_path, run=runner)
     by_id = {check.id: check for check in checks}
 
     assert list(by_id) == [
@@ -123,11 +123,11 @@ def test_environment_check_failure_is_reported_and_later_checks_continue(
 
 
 def _make_config_files(root: Path) -> None:
-    for relative, _script in owner_check.CONFIG_DRY_RUNS:
+    for relative, _script in doctor.CONFIG_DRY_RUNS:
         path = root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("# synthetic config\n", encoding="utf-8")
-    for _check_id, relative, _probe in owner_check.EXTRA_CONFIG_PROBES:
+    for _check_id, relative, _probe in doctor.EXTRA_CONFIG_PROBES:
         path = root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("# synthetic config\n", encoding="utf-8")
@@ -145,9 +145,9 @@ def test_config_checks_run_dry_run_for_every_committed_config(tmp_path: Path) ->
         return CommandResult(args, 0, "dry_run=true model=test", "")
 
     runner = FakeRunner(handler)
-    checks = owner_check.config_checks(tmp_path, run=runner)
+    checks = doctor.config_checks(tmp_path, run=runner)
 
-    assert len(checks) == len(owner_check.CONFIG_DRY_RUNS) + len(owner_check.EXTRA_CONFIG_PROBES)
+    assert len(checks) == len(doctor.CONFIG_DRY_RUNS) + len(doctor.EXTRA_CONFIG_PROBES)
     assert all(check.status == STATUS_PASS for check in checks)
     joined_calls = [" ".join(call) for call in runner.calls]
     assert any(
@@ -160,8 +160,8 @@ def test_config_checks_run_dry_run_for_every_committed_config(tmp_path: Path) ->
         "benchmarks/live/qi_geo_h1.py --config configs/live-cbx-qi-geo-h1.yaml" in s
         for s in joined_calls
     )
-    assert sum(1 for s in joined_calls if "--dry-run" in s) == len(owner_check.CONFIG_DRY_RUNS)
-    assert sum(1 for s in joined_calls if " -c " in s) == len(owner_check.EXTRA_CONFIG_PROBES)
+    assert sum(1 for s in joined_calls if "--dry-run" in s) == len(doctor.CONFIG_DRY_RUNS)
+    assert sum(1 for s in joined_calls if " -c " in s) == len(doctor.EXTRA_CONFIG_PROBES)
 
 
 def test_config_check_failure_reports_error_and_hint(tmp_path: Path) -> None:
@@ -175,7 +175,7 @@ def test_config_check_failure_reports_error_and_hint(tmp_path: Path) -> None:
             return CommandResult(args, 0, "probe ok", "")
         return CommandResult(args, 0, "dry_run=true", "")
 
-    checks = owner_check.config_checks(tmp_path, run=FakeRunner(handler))
+    checks = doctor.config_checks(tmp_path, run=FakeRunner(handler))
     by_id = {check.id: check for check in checks}
     failed = by_id["config.live-cbx-full-pool"]
     assert failed.status == STATUS_FAIL
@@ -186,8 +186,8 @@ def test_config_check_failure_reports_error_and_hint(tmp_path: Path) -> None:
 
 
 def test_config_checks_report_missing_files(tmp_path: Path) -> None:
-    checks = owner_check.config_checks(tmp_path, run=FakeRunner(lambda args: _ok()))
-    assert len(checks) == len(owner_check.CONFIG_DRY_RUNS) + len(owner_check.EXTRA_CONFIG_PROBES)
+    checks = doctor.config_checks(tmp_path, run=FakeRunner(lambda args: _ok()))
+    assert len(checks) == len(doctor.CONFIG_DRY_RUNS) + len(doctor.EXTRA_CONFIG_PROBES)
     assert all(check.status == STATUS_FAIL for check in checks)
     assert all("見つからない" in check.detail for check in checks)
 
@@ -196,7 +196,7 @@ def test_config_checks_report_missing_files(tmp_path: Path) -> None:
 
 
 def test_collect_experiments_handles_missing_directory(tmp_path: Path) -> None:
-    entries, check = owner_check.collect_experiments(tmp_path)
+    entries, check = doctor.collect_experiments(tmp_path)
     assert entries == []
     assert check.status == STATUS_PASS
     assert check.group == GROUP_EXPERIMENTS
@@ -249,7 +249,7 @@ def test_collect_experiments_lists_kind_error_cost_and_diagnostics(tmp_path: Pat
     (experiments / "run-corrupt").mkdir(parents=True)
     (experiments / "run-corrupt" / "manifest.json").write_text("{not json", encoding="utf-8")
 
-    entries, check = owner_check.collect_experiments(tmp_path)
+    entries, check = doctor.collect_experiments(tmp_path)
     by_id = {entry["run_id"]: entry for entry in entries}
 
     assert len(by_id) == 6
@@ -280,7 +280,7 @@ def test_collect_experiments_lists_kind_error_cost_and_diagnostics(tmp_path: Pat
     assert check.status == STATUS_PASS
     assert "6 件の実行" in check.detail
     assert "run-live" in check.detail
-    line = owner_check.format_experiment_line(by_id["run-h1"])
+    line = doctor.format_experiment_line(by_id["run-h1"])
     assert "h1（QI-GEO H1 パイロット）" in line
     assert "qi_geo 診断 1 件" in line
     assert "cost=0.160000 USD" in line
@@ -288,7 +288,7 @@ def test_collect_experiments_lists_kind_error_cost_and_diagnostics(tmp_path: Pat
 
 def test_collect_experiments_with_only_cache_directory_is_empty(tmp_path: Path) -> None:
     (tmp_path / "experiments" / ".cache").mkdir(parents=True)
-    entries, check = owner_check.collect_experiments(tmp_path)
+    entries, check = doctor.collect_experiments(tmp_path)
     assert entries == []
     assert check.status == STATUS_PASS
     assert "まだ実行なし" in check.detail
@@ -299,23 +299,23 @@ def test_collect_experiments_with_only_cache_directory_is_empty(tmp_path: Path) 
 
 def test_review_drill_passes_and_writes_candidate(tmp_path: Path) -> None:
     workdir = tmp_path / "review"
-    result = owner_check.drill_review(REPO_ROOT, workdir)
+    result = doctor.drill_review(REPO_ROOT, workdir)
 
     assert result.status == STATUS_PASS, result.detail
     assert result.group == GROUP_DRILLS
-    run_dir = workdir / "experiments" / owner_check.REVIEW_RUN_ID
+    run_dir = workdir / "experiments" / doctor.REVIEW_RUN_ID
     assert (run_dir / "qi_geo_review.yaml").is_file()
-    candidate = run_dir / f"cbx_candidate_{owner_check.REVIEW_RUN_ID}.txt"
+    candidate = run_dir / f"cbx_candidate_{doctor.REVIEW_RUN_ID}.txt"
     assert candidate.is_file()
     text = candidate.read_text(encoding="utf-8")
-    assert owner_check.REVIEW_APPROVED_ADDITION in text
-    assert text.startswith(owner_check.REVIEW_HEADING)
+    assert doctor.REVIEW_APPROVED_ADDITION in text
+    assert text.startswith(doctor.REVIEW_HEADING)
     assert "review_items=1" in result.detail
 
 
 def test_review_drill_reports_export_failure(tmp_path: Path) -> None:
     runner = FakeRunner(lambda args: CommandResult(args, 1, "", "synthetic export failure"))
-    result = owner_check.drill_review(REPO_ROOT, tmp_path / "review", run=runner)
+    result = doctor.drill_review(REPO_ROOT, tmp_path / "review", run=runner)
 
     assert result.status == STATUS_FAIL
     assert "export が失敗" in result.detail
@@ -325,10 +325,10 @@ def test_review_drill_reports_export_failure(tmp_path: Path) -> None:
 
 def test_h1_human_drill_passes_and_scores_kappa(tmp_path: Path) -> None:
     workdir = tmp_path / "h1"
-    result = owner_check.drill_h1_human(REPO_ROOT, workdir)
+    result = doctor.drill_h1_human(REPO_ROOT, workdir)
 
     assert result.status == STATUS_PASS, result.detail
-    run_dir = workdir / "experiments" / owner_check.H1_HUMAN_RUN_ID
+    run_dir = workdir / "experiments" / doctor.H1_HUMAN_RUN_ID
     assert (run_dir / "qi_geo_h1_human_r1.csv").is_file()
     assert (run_dir / "qi_geo_h1_human_r2.csv").is_file()
     assert (run_dir / "qi_geo_h1_human_candidates.md").is_file()
@@ -343,7 +343,7 @@ def test_h1_human_drill_passes_and_scores_kappa(tmp_path: Path) -> None:
 
 def test_h1_human_drill_reports_export_failure(tmp_path: Path) -> None:
     runner = FakeRunner(lambda args: CommandResult(args, 1, "", "synthetic score failure"))
-    result = owner_check.drill_h1_human(REPO_ROOT, tmp_path / "h1", run=runner)
+    result = doctor.drill_h1_human(REPO_ROOT, tmp_path / "h1", run=runner)
 
     assert result.status == STATUS_FAIL
     assert "export（reviewer 1）が失敗" in result.detail
@@ -352,7 +352,7 @@ def test_h1_human_drill_reports_export_failure(tmp_path: Path) -> None:
 
 def test_smoke_drill_passes_with_fake_llm_and_zero_cost(tmp_path: Path) -> None:
     workdir = tmp_path / "smoke"
-    result = owner_check.drill_smoke(REPO_ROOT, workdir)
+    result = doctor.drill_smoke(REPO_ROOT, workdir)
 
     if result.status != STATUS_PASS and (
         "GEO-Bench" in result.detail or "DatasetUnavailableError" in result.detail
@@ -370,7 +370,7 @@ def test_smoke_drill_passes_with_fake_llm_and_zero_cost(tmp_path: Path) -> None:
 
 def test_smoke_drill_reports_runner_failure(tmp_path: Path) -> None:
     runner = FakeRunner(lambda args: CommandResult(args, 1, "", "synthetic smoke failure"))
-    result = owner_check.drill_smoke(REPO_ROOT, tmp_path / "smoke", run=runner)
+    result = doctor.drill_smoke(REPO_ROOT, tmp_path / "smoke", run=runner)
 
     assert result.status == STATUS_FAIL
     assert "runner が失敗" in result.detail
@@ -390,16 +390,16 @@ def test_drill_checks_run_all_three_under_temporary_directory(
 
         return run
 
-    monkeypatch.setattr(owner_check, "drill_review", fake_drill("drill.review", "a"))
-    monkeypatch.setattr(owner_check, "drill_h1_human", fake_drill("drill.h1_human", "b"))
-    monkeypatch.setattr(owner_check, "drill_smoke", fake_drill("drill.smoke", "c"))
+    monkeypatch.setattr(doctor, "drill_review", fake_drill("drill.review", "a"))
+    monkeypatch.setattr(doctor, "drill_h1_human", fake_drill("drill.h1_human", "b"))
+    monkeypatch.setattr(doctor, "drill_smoke", fake_drill("drill.smoke", "c"))
 
-    checks = owner_check.drill_checks(REPO_ROOT)
+    checks = doctor.drill_checks(REPO_ROOT)
 
     assert [check.id for check in checks] == ["drill.review", "drill.h1_human", "drill.smoke"]
     assert all(check.status == STATUS_PASS for check in checks)
     assert len(seen) == 3
-    assert all("owner_check_" in str(path) for path in seen)
+    assert all("doctor_" in str(path) for path in seen)
     assert all(not path.exists() for path in seen)
 
 
@@ -407,11 +407,11 @@ def test_drill_checks_convert_exceptions_to_failures(monkeypatch: pytest.MonkeyP
     def explode(*args: Any, **kwargs: Any) -> CheckResult:
         raise RuntimeError("synthetic drill exception")
 
-    monkeypatch.setattr(owner_check, "drill_review", explode)
-    monkeypatch.setattr(owner_check, "drill_h1_human", explode)
-    monkeypatch.setattr(owner_check, "drill_smoke", explode)
+    monkeypatch.setattr(doctor, "drill_review", explode)
+    monkeypatch.setattr(doctor, "drill_h1_human", explode)
+    monkeypatch.setattr(doctor, "drill_smoke", explode)
 
-    checks = owner_check.drill_checks(REPO_ROOT)
+    checks = doctor.drill_checks(REPO_ROOT)
     assert len(checks) == 3
     assert all(check.status == STATUS_FAIL for check in checks)
     assert all("synthetic drill exception" in check.detail for check in checks)
@@ -450,7 +450,7 @@ def test_online_check_requires_api_key_and_never_calls_runner(
     _write_smoke_config(tmp_path)
     runner = FakeRunner(lambda args: CommandResult(args, 0, "should not run", ""))
 
-    check, summary = owner_check.online_check(tmp_path, run=runner)
+    check, summary = doctor.online_check(tmp_path, run=runner)
 
     assert check.status == STATUS_FAIL
     assert check.group == GROUP_ONLINE
@@ -491,7 +491,7 @@ def test_online_check_parses_manifest_and_metric_means(
         return CommandResult(args, 0, "run_id=20260101T000000Z-online", "")
 
     runner = FakeRunner(handler)
-    check, summary = owner_check.online_check(tmp_path, run=runner)
+    check, summary = doctor.online_check(tmp_path, run=runner)
 
     assert check.status == STATUS_PASS, check.detail
     assert check.group == GROUP_ONLINE
@@ -580,7 +580,7 @@ def test_online_check_fails_on_error_missing_cost_or_over_budget(
         )
         return CommandResult(args, 0, "run_id=20260101T000000Z-fail", "")
 
-    check, summary = owner_check.online_check(tmp_path, run=FakeRunner(handler))
+    check, summary = doctor.online_check(tmp_path, run=FakeRunner(handler))
 
     assert check.status == STATUS_FAIL
     assert expected in check.detail
@@ -597,7 +597,7 @@ def test_online_check_reports_runner_failure_without_manifest(
     _write_smoke_config(tmp_path)
     runner = FakeRunner(lambda args: CommandResult(args, 124, "", "timeout after 900s: synthetic"))
 
-    check, summary = owner_check.online_check(tmp_path, run=runner)
+    check, summary = doctor.online_check(tmp_path, run=runner)
 
     assert check.status == STATUS_FAIL
     assert "runner が失敗" in check.detail
@@ -625,9 +625,9 @@ def _patch_fast_checks(
         )
     ]
     drill_results = drills or [CheckResult("drill.review", GROUP_DRILLS, "(a)", STATUS_PASS, "ok")]
-    monkeypatch.setattr(owner_check, "environment_checks", lambda root, **_: list(env_checks))
-    monkeypatch.setattr(owner_check, "config_checks", lambda root, **_: list(config_results))
-    monkeypatch.setattr(owner_check, "drill_checks", lambda root, **_: list(drill_results))
+    monkeypatch.setattr(doctor, "environment_checks", lambda root, **_: list(env_checks))
+    monkeypatch.setattr(doctor, "config_checks", lambda root, **_: list(config_results))
+    monkeypatch.setattr(doctor, "drill_checks", lambda root, **_: list(drill_results))
 
 
 def test_main_json_shape_and_exit_zero_without_experiments(
@@ -637,11 +637,11 @@ def test_main_json_shape_and_exit_zero_without_experiments(
     root.mkdir()
     _patch_fast_checks(monkeypatch)
 
-    code = owner_check.main(["--json", "--skip-tests", "--root", str(root)])
+    code = doctor.main(["--json", "--skip-tests", "--root", str(root)])
 
     assert code == 0
     payload = json.loads(capsys.readouterr().out)
-    assert payload["tool"] == "owner_check"
+    assert payload["tool"] == "doctor"
     assert payload["version"] == 1
     assert payload["offline"] is True
     assert payload["cost_usd"] == 0.0
@@ -657,7 +657,7 @@ def test_main_json_shape_and_exit_zero_without_experiments(
         "checks",
         "experiments",
         "next_steps",
-        "owner_next_steps",
+        "next_step_menu",
     }
     assert [check["id"] for check in payload["checks"]] == [
         "environment.uv",
@@ -668,7 +668,7 @@ def test_main_json_shape_and_exit_zero_without_experiments(
     assert set(payload["checks"][0]) == {"id", "group", "label", "status", "detail", "hint"}
     assert payload["experiments"] == []
     assert payload["next_steps"]
-    assert payload["owner_next_steps"]
+    assert payload["next_step_menu"]
 
 
 def test_main_json_includes_experiments_entries(
@@ -685,7 +685,7 @@ def test_main_json_includes_experiments_entries(
     )
     _patch_fast_checks(monkeypatch)
 
-    code = owner_check.main(["--json", "--root", str(root)])
+    code = doctor.main(["--json", "--root", str(root)])
 
     assert code == 0
     payload = json.loads(capsys.readouterr().out)
@@ -713,7 +713,7 @@ def test_main_reports_failure_exit_code_one_and_next_steps(
         ],
     )
 
-    code = owner_check.main(["--root", str(root)])
+    code = doctor.main(["--root", str(root)])
 
     assert code == 1
     output = capsys.readouterr().out
@@ -743,7 +743,7 @@ def test_main_json_failure_sets_ok_false_and_hints(
         ],
     )
 
-    code = owner_check.main(["--json", "--root", str(root)])
+    code = doctor.main(["--json", "--root", str(root)])
 
     assert code == 1
     payload = json.loads(capsys.readouterr().out)
@@ -763,11 +763,11 @@ def test_main_skip_tests_is_passed_to_environment_checks(
         flags.append(skip_tests)
         return [CheckResult("environment.pytest", GROUP_ENVIRONMENT, "pytest", STATUS_SKIP, "skip")]
 
-    monkeypatch.setattr(owner_check, "environment_checks", env_checks)
-    monkeypatch.setattr(owner_check, "config_checks", lambda root, **_: [])
-    monkeypatch.setattr(owner_check, "drill_checks", lambda root, **_: [])
+    monkeypatch.setattr(doctor, "environment_checks", env_checks)
+    monkeypatch.setattr(doctor, "config_checks", lambda root, **_: [])
+    monkeypatch.setattr(doctor, "drill_checks", lambda root, **_: [])
 
-    assert owner_check.main(["--json", "--skip-tests", "--root", str(root)]) == 0
+    assert doctor.main(["--json", "--skip-tests", "--root", str(root)]) == 0
     capsys.readouterr()
     assert flags == [True]
 
@@ -782,9 +782,9 @@ def test_main_without_online_never_calls_online_check(
     def explode(*args: Any, **kwargs: Any) -> Any:
         raise AssertionError("online check must not run without --online")
 
-    monkeypatch.setattr(owner_check, "online_check", explode)
+    monkeypatch.setattr(doctor, "online_check", explode)
 
-    code = owner_check.main(["--json", "--skip-tests", "--root", str(root)])
+    code = doctor.main(["--json", "--skip-tests", "--root", str(root)])
 
     assert code == 0
     payload = json.loads(capsys.readouterr().out)
@@ -811,7 +811,7 @@ def test_main_online_json_includes_online_summary(
         "error": None,
     }
     monkeypatch.setattr(
-        owner_check,
+        doctor,
         "online_check",
         lambda root, **_: (
             CheckResult("online.smoke", GROUP_ONLINE, "(online)", STATUS_PASS, "run_id=x"),
@@ -819,7 +819,7 @@ def test_main_online_json_includes_online_summary(
         ),
     )
 
-    code = owner_check.main(["--json", "--online", "--skip-tests", "--root", str(root)])
+    code = doctor.main(["--json", "--online", "--skip-tests", "--root", str(root)])
 
     assert code == 0
     payload = json.loads(capsys.readouterr().out)
@@ -862,13 +862,13 @@ def test_human_output_numbers_five_groups_with_online(
         "error": None,
     }
 
-    output = owner_check.format_human(checks, [], summary)
+    output = doctor.format_human(checks, [], summary)
 
     assert "[1/5] 環境" in output
     assert "[4/5] 機構のオフライン演習（一時ディレクトリ・Fake LLM・費用 0）" in output
     assert "[5/5] オンライン確認（実 LLM 最小スモーク・1 回のみ）" in output
     assert "オンライン確認を含む" in output
-    assert "オンライン" not in owner_check.format_human(checks[:4], [])
+    assert "オンライン" not in doctor.format_human(checks[:4], [])
 
 
 def test_human_output_lists_experiments(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -888,9 +888,9 @@ def test_human_output_lists_experiments(tmp_path: Path, monkeypatch: pytest.Monk
             "experiments.status", GROUP_EXPERIMENTS, "experiments/", STATUS_PASS, "1 件の実行"
         ),
     ]
-    entries, _ = owner_check.collect_experiments(root)
+    entries, _ = doctor.collect_experiments(root)
 
-    output = owner_check.format_human(checks, entries)
+    output = doctor.format_human(checks, entries)
 
     assert "run-smoke: smoke（Fake LLM）" in output
     assert "結果: ✅ 2 / ❌ 0 / ⏭ 0" in output

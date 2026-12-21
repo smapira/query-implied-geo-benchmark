@@ -21,7 +21,7 @@ PAGE_FLAGS = $(QUERIES_FLAG) $(EXTRA)
 
 .DEFAULT_GOAL := help
 
-.PHONY: help verify lint fmt test owner-check owner-check-online \
+.PHONY: help verify lint fmt test doctor doctor-online \
         page page-dry page-live page-full \
         h1 h2 h2-full geobench-dry geobench-pilot geobench \
         review-export review-apply h1-human-export
@@ -29,14 +29,14 @@ PAGE_FLAGS = $(QUERIES_FLAG) $(EXTRA)
 help:
 	@printf '%s\n' \
 	  'オフライン（API キー不要・費用 0）:' \
-	  '  make verify              6 つの検証コマンド（ruff / format / pytest / provenance / docs / owner_check）' \
+	  '  make verify              6 つの検証コマンド（ruff / format / pytest / provenance / docs / doctor）' \
 	  '  make lint | fmt | test   ruff check / ruff format --check / pytest -q' \
-	  '  make owner-check         オーナー確認: 環境・設定・experiments/・機構のオフライン演習（22 項目）' \
+	  '  make doctor              環境診断: 環境・設定・experiments/・機構のオフライン演習（22 項目）' \
 	  '  make page-dry URL=...    ページ評価の計画だけ表示（ネットワーク・API なし）' \
 	  '  make page URL=...        任意 URL のページ基本情報のみ（ページ取得だけ、0 USD）' \
 	  '' \
 	  'API を使う（.env の OPENAI_API_KEY だけを読む。値は表示しない）:' \
-	  '  make owner-check-online  オフライン確認 + 実 LLM 最小スモーク 1 回（約 $$0.03）' \
+	  '  make doctor-online       オフライン確認 + 実 LLM 最小スモーク 1 回（約 $$0.03）' \
 	  '  make page-live URL=...   任意 URL: QI-GEO 推定検索意図 + 生成AI検索の引用状況' \
 	  '  make page-full URL=...   任意 URL: 上 + QI-GEO の情報ギャップと追記案' \
 	  '  make h1                  H1 検証: クエリなしで検索意図を推定できるか（CBX 記事、約 $$0.16）' \
@@ -58,7 +58,7 @@ verify:
 	$(UV) run pytest -q
 	$(PYTHON) tools/verify_provenance.py
 	$(PYTHON) tools/check_docs_consistency.py
-	$(PYTHON) tools/owner_check.py
+	$(PYTHON) tools/doctor.py
 
 lint:
 	$(UV) run ruff check .
@@ -70,13 +70,13 @@ fmt:
 test:
 	$(UV) run pytest -q
 
-owner-check:
-	$(PYTHON) tools/owner_check.py
+doctor:
+	$(PYTHON) tools/doctor.py
 
-owner-check-online:
+doctor-online:
 	@key=$$(grep -m1 '^OPENAI_API_KEY=' .env 2>/dev/null | cut -d= -f2-); \
 	if [ -z "$$key" ]; then echo 'OPENAI_API_KEY not found in .env'; exit 1; fi; \
-	OPENAI_API_KEY="$$key" $(PYTHON) tools/owner_check.py --online
+	OPENAI_API_KEY="$$key" $(PYTHON) tools/doctor.py --online
 
 page:
 	@test -n "$(URL)" || { echo 'usage: make page URL=https://example.com/page'; exit 1; }

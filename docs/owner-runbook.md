@@ -6,7 +6,7 @@
 
 生成AI検索（ChatGPT・Perplexity など）の回答で、自社コンテンツが引用され目立つようにするための手法が GEO、検索クエリを明示的に与えずに文書そのものから「どんな検索意図に応えるべきか」を推定して局所的に書き足すのが QI-GEO です。このリポジトリは、QI-GEO を既存の GEO 手法（9 手法）や generic LLM と、同じ文書・同じクエリ・同じモデル・同じ指標（`citation_rate` / `pawc` / `word_count_impression` など）で比較する評価基盤です。オーナーは次の 3 つを確認できます。
 
-1. `tools/owner_check.py` で、API キーなし・費用 0・ネットワーク不要のまま「環境・設定・`experiments/` の状態・ツールの機構」が正しいかを確認する（`--online` を付けると実 LLM 最小スモークを 1 回だけ追加確認できる）。
+1. `tools/doctor.py` で、API キーなし・費用 0・ネットワーク不要のまま「環境・設定・`experiments/` の状態・ツールの機構」が正しいかを確認する（`--online` を付けると実 LLM 最小スモークを 1 回だけ追加確認できる）。
 2. 必要に応じて費用の安い順に実測（H1 → H2 → L2）を実行する。
 3. 保護セクションのレビューや H1 の人手判定など、人手が要る工程を実施する。
 
@@ -14,7 +14,7 @@
 
 - Python 3.12 と `uv`（`.python-version` と `uv.lock`）。初回のみ `uv sync --locked`、GEO-Bench の取得（[README.md](../README.md) §11.4、初回約 87.6 MB）、必要なら NLTK の `punkt_tab` 取得（§11.3）を行う。
 - 実 API には `OPENAI_API_KEY` を環境変数で渡す。ランナーは `.env` を自動読み込みしないので、`set -a; . ./.env; set +a` などで export する。キーの値はファイル・ドキュメント・結果に書かない（README §10・§12.4）。
-- 主なコマンドは `Makefile` にショートカットがある（`make help`）。API を使う target は `.env` の `OPENAI_API_KEY` だけを読んで環境変数として渡す（値を表示しない）ので、シェルでの export は不要。例: `make owner-check`、`make owner-check-online`、`make page URL=https://example.com/page`、`make page-full URL=https://example.com/page`、`make h1`、`make h2-full`、`make geobench-dry`。`QUERIES=file.yaml` と `EXTRA="--heading-baseline"` で追加の引数を渡せる。
+- 主なコマンドは `Makefile` にショートカットがある（`make help`）。API を使う target は `.env` の `OPENAI_API_KEY` だけを読んで環境変数として渡す（値を表示しない）ので、シェルでの export は不要。例: `make doctor`、`make doctor-online`、`make page URL=https://example.com/page`、`make page-full URL=https://example.com/page`、`make h1`、`make h2-full`、`make geobench-dry`。`QUERIES=file.yaml` と `EXTRA="--heading-baseline"` で追加の引数を渡せる。
 - `experiments/` は `.gitignore` 対象。実行結果・診断・候補文書・レビュー/盲検シート・記事本文・回答本文は `experiments/<run_id>/` にのみ保存され、コミットしない。
 - 費用は `configs/pricing.yaml` の単価に基づく記録額（USD）。単価はサンプル・要確認（README §14.4）。目安: 実 LLM 最小スモーク 約 $0.03/回（上限 `budget_usd` 0.1 USD）、H1 約 $0.16/回（上限 1 USD）、H2 パイロット 約 $0.12（上限 1 USD）、H2 本実験 約 $1.31（上限 5 USD）、GEO-Bench 再現 約 $5.03（記録 5.02758975 USD、上限 15 USD/実行）、L2 は protocol §8（上限 15 USD は要承認）。実請求額は未確認。
 - オフライン確認はネットワーク不要。実測は対象ページ取得と OpenAI API にネットワークが必要。
@@ -23,13 +23,13 @@
 
 ```sh
 # 環境・設定・experiments/ の状態・ツールの機構をまとめて確認
-uv run python tools/owner_check.py
+uv run python tools/doctor.py
 
 # pytest を省いて短時間で確認する場合
-uv run python tools/owner_check.py --skip-tests
+uv run python tools/doctor.py --skip-tests
 
 # 機械可読（JSON）で出力する場合
-uv run python tools/owner_check.py --json
+uv run python tools/doctor.py --json
 ```
 
 - 表示は 4 グループ（環境 → 設定の妥当性 → `experiments/` の状態 → 機構のオフライン演習）で計 22 項目。`--online` を付けると 5 グループ目 `[5/5] オンライン確認` が加わり計 23 項目になる（下記）。各項目に ✅ / ❌ と、失敗時は「次にやること」が出る。すべて ✅ なら exit 0、❌ があれば exit 1。
@@ -47,12 +47,12 @@ uv run python tools/owner_check.py --json
 set -a; . ./.env; set +a
 
 # 実 LLM 最小スモークを 1 回だけ実行して manifest を確認
-uv run python tools/owner_check.py --online
+uv run python tools/doctor.py --online
 # pytest を省いて短時間で確認する場合
-uv run python tools/owner_check.py --online --skip-tests
+uv run python tools/doctor.py --online --skip-tests
 ```
 
-- 実行内容は `benchmarks/runner.py --config configs/real-smoke.yaml` と同一（1 クエリ・5 文書・`identity` + `original_geo_statistics_addition`・n=5）。出力は通常の `experiments/<run_id>/`（`manifest.json` / `results.jsonl`）に残る。`make owner-check-online` でも同じ確認ができる。
+- 実行内容は `benchmarks/runner.py --config configs/real-smoke.yaml` と同一（1 クエリ・5 文書・`identity` + `original_geo_statistics_addition`・n=5）。出力は通常の `experiments/<run_id>/`（`manifest.json` / `results.jsonl`）に残る。`make doctor-online` でも同じ確認ができる。
 - 費用目安は約 $0.03（前回実測 0.0282645 USD）。`configs/real-smoke.yaml` のトップレベル `budget_usd: 0.1` で 1 回の確認を上限 0.1 USD に頭打ちにする（累積の記録費用が上限を超えた時点で中止し、`manifest.json` に `error` と部分的な usage / 費用を残す）。所要時間は数十秒〜数分。
 - 表示は `[5/5] オンライン確認` の 1 項目。`manifest.json` の `error` が空、`cost_usd` が null でなく `budget_usd` 以内なら ✅。あわせて model・run_id・`cost_usd`・所要時間・`experiments/<run_id>/` の場所と、`results.jsonl` から `identity` と `original_geo_statistics_addition` の `pawc` / `word_count_impression` / `citation_rate` の平均を表示する。
 - `OPENAI_API_KEY` が無い・空の場合は実 API を呼ばずに ❌ とヒント（`set -a; . ./.env; set +a`）を出す（キーの値は表示・記録しない）。失敗・タイムアウト・費用超過も ❌ で、`error` と部分結果を表示する。
@@ -60,7 +60,7 @@ uv run python tools/owner_check.py --online --skip-tests
 
 ## ② 安い順の実測メニュー
 
-すべてリポジトリルートで実行する。実行前に `set -a; . ./.env; set +a` で API キーを export する。設定だけを検証して API を呼ばない場合は、各コマンドの `--config <path> --dry-run` を使う（`tools/owner_check.py` も実行している）。
+すべてリポジトリルートで実行する。実行前に `set -a; . ./.env; set +a` で API キーを export する。設定だけを検証して API を呼ばない場合は、各コマンドの `--config <path> --dry-run` を使う（`tools/doctor.py` も実行している）。
 
 | 順 | 内容 | コマンド / 設定 | 費用目安（上限） | 所要時間の目安 | 出力先 | 何を見て判定するか |
 |---|---|---|---|---|---|---|
@@ -174,13 +174,13 @@ uv run python benchmarks/live/qi_geo_h1_human.py score --run-id <run_id> \
 
 | 症状 | 原因と対処 |
 |---|---|
-| `OPENAI_API_KEY` が無い・認証エラー | ランナーは `.env` を自動読み込みしない。`set -a; . ./.env; set +a` などで環境変数に export してから実行する。キーをファイル・ドキュメント・結果に書かない。`owner_check.py --online` はキーが無いと実 API を呼ばず ❌ とヒントを出す |
-| 予算超過・見積もり超過で停止 | config の `budget_usd` が上限。`manifest.json` の `error` と `budget` を確認し、途中までの `results.jsonl` は残る。上限を承認なく上げない。`owner_check.py --online` が費用上限で中止した場合も ❌ と部分結果が出る（`configs/real-smoke.yaml` の `budget_usd: 0.1`） |
+| `OPENAI_API_KEY` が無い・認証エラー | ランナーは `.env` を自動読み込みしない。`set -a; . ./.env; set +a` などで環境変数に export してから実行する。キーをファイル・ドキュメント・結果に書かない。`doctor.py --online` はキーが無いと実 API を呼ばず ❌ とヒントを出す |
+| 予算超過・見積もり超過で停止 | config の `budget_usd` が上限。`manifest.json` の `error` と `budget` を確認し、途中までの `results.jsonl` は残る。上限を承認なく上げない。`doctor.py --online` が費用上限で中止した場合も ❌ と部分結果が出る（`configs/real-smoke.yaml` の `budget_usd: 0.1`） |
 | 主観 G-Eval のスコアが `None` になる・parse に失敗する | `benchmarks/metrics/subjective.py` の parse は `[1]` のような引用番号を無視し、最後のコロン以降の数値を採る。失敗したスコアは平均から除外される。プロンプト・評価基準は変えず、`results.jsonl` の生の応答と `max_tokens` を確認する（`docs/reproduction-protocol.md` §8.3） |
 | JSON 切り詰め（`invalid_json`）や `claim_check_failed` | LLM の出力が上限内に収まらず解釈できなかった、または主張保持の判定が通らなかった。`qi_geo/<source>.json` の段階別記録と `edits.attempts` の `reason` を確認する。プロンプト・閾値・ガードレールを結果に合わせて緩めない |
 | `protected_section` / `review_required` | 保護セクションに当たる提案は自動採用されない。③ の人手レビューで 2 名が `approve` したものだけを `apply` する |
 | クエリがスキップされる（`no_external_citations` / `no_competitors_after_fetch`） | 前者はライブ `web_search` が外部 URL を 0 件しか引用しなかった、後者は競合ページを取得できなかった。失敗ではなく `skipped_queries` / `results.jsonl` に記録される。評価済みクエリ数を確認する |
-| `owner_check.py` で ❌ が出る | 出力の「次にやること」に従う。`ruff` / `pytest` / provenance（`third_party/geo_optim/LICENSE` の CRLF を壊していないか）/ ドキュメント整合を確認する。GEO-Bench が無い場合は README §11.4、NLTK は §11.3 |
+| `doctor.py` で ❌ が出る | 出力の「次にやること」に従う。`ruff` / `pytest` / provenance（`third_party/geo_optim/LICENSE` の CRLF を壊していないか）/ ドキュメント整合を確認する。GEO-Bench が無い場合は README §11.4、NLTK は §11.3 |
 | 初回実行で GEO-Bench のダウンロードに失敗する | 初回のみネットワークが必要（README §11.4）。取得後は `HF_HUB_OFFLINE=1` でオフライン利用できる |
 
 ## ⑥ やってはいけないこと
@@ -191,4 +191,4 @@ uv run python benchmarks/live/qi_geo_h1_human.py score --run-id <run_id> \
 - 回答本文・取得した第三者ページ本文・GSC の生値（表示回数・クリック数・表示順位）・API キー・実記事本文・診断・レビュー/盲検シートをコミットしない。`experiments/<run_id>/` にのみ保存する（README §10、protocol §5）。
 - 予算上限を承認なく超えない。実行前に想定費用を確認し、`configs/pricing.yaml` の単価が最新かを確認する。
 - `third_party/geo_optim/LICENSE` の CRLF を壊さない（`uv run python tools/verify_provenance.py` で確認できる）。
-- オフライン確認やテストのために実 API を呼ばない（`tools/owner_check.py` は既定でオフライン・費用 0・API キー不要。実 API を呼ぶのは `--online` の 1 回だけ）。
+- オフライン確認やテストのために実 API を呼ばない（`tools/doctor.py` は既定でオフライン・費用 0・API キー不要。実 API を呼ぶのは `--online` の 1 回だけ）。
