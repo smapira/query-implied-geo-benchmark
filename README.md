@@ -444,6 +444,8 @@ uv run python benchmarks/runner.py --config configs/smoke.yaml
   と `subjective.max_items` でランナーから実行でき、pilot で見つかった parse の引用
   番号誤認と `max_tokens=16` 切れを実装側で修正した（プロンプト・評価基準は不変）。
 
+- 主なコマンドには `Makefile` のショートカットがある（`make help`。`make verify` / `make owner-check` / `make page URL=...` / `make page-live URL=...` / `make page-full URL=...` / `make h1` / `make h2-full` / `make geobench-dry` など）。API を使う target は `.env` の `OPENAI_API_KEY` だけを読んで渡す（値を表示しない）。
+
 - 任意の URL を評価する汎用 CLI（`benchmarks/live/page_report.py`、設定 YAML 不要）:
 
   ```sh

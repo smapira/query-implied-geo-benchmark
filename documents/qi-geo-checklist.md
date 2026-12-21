@@ -474,7 +474,7 @@ S フェーズ（issue #30〜#35）で実 API を使うのは S4（issue #33）�
 
 9 行目の内訳: `benchmarks/live/article.py` の抽出除外規則コメント（おすすめ商品 / CBXランキング）、`docs/live-validation-protocol.md` §2.1・§5 のウィジェット名と版表示（ページ Version：3.6）、`documents/live-validation-checklist.md` §2.1 の版表示と本表自身の記載、`tests/unit/test_live_article.py` の合成 HTML フィクスチャ 4 行、`documents/qi-geo-checklist.md` の本行と本記載行（2 行）。記事本文は含まない。
 
-注記: 件数は追跡 163 ファイルに対して 2026-12-21（issue #34）に再実行した（行 1〜13 の数値はこのときの結果）。`benchmarks/live/page_report.py` の追加後は追跡 166 ファイル（新規 3 ファイル: `benchmarks/live/page_report.py`・`benchmarks/live/citations.py`・`tests/unit/test_page_report.py`）。新規 3 ファイルについても API キー様文字列 0、`.env`/`experiments/` の追跡 0、第三者の本文なしを確認した。本書は検索パターンと検索例を本文に引用しているため、10 行目の `localhost` のヒットは本書と既存チェックリスト自身の記載である。5・9 行目も本書自身の記載（検索パターンと内訳の引用）を含む（内訳は上記）。いずれも GSC の実値・秘密情報・第三者の本文・実記事本文・レビューシート/盲検シートの内容ではない。
+注記: 件数は追跡 163 ファイルに対して 2026-12-21（issue #34）に再実行した（行 1〜13 の数値はこのときの結果）。`benchmarks/live/page_report.py` の追加後は追跡 166 ファイル（新規 3 ファイル: `benchmarks/live/page_report.py`・`benchmarks/live/citations.py`・`tests/unit/test_page_report.py`）、`Makefile` の追加後は 167 ファイル。新規 3 ファイルについても API キー様文字列 0、`.env`/`experiments/` の追跡 0、第三者の本文なしを確認した。本書は検索パターンと検索例を本文に引用しているため、10 行目の `localhost` のヒットは本書と既存チェックリスト自身の記載である。5・9 行目も本書自身の記載（検索パターンと内訳の引用）を含む（内訳は上記）。いずれも GSC の実値・秘密情報・第三者の本文・実記事本文・レビューシート/盲検シートの内容ではない。
 
 ---
 
