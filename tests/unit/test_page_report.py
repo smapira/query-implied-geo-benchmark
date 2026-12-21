@@ -232,7 +232,7 @@ def _answer(
     search_queries: list[str] | None = None,
     usage: Usage | None = None,
     model: str = MODEL,
-    web_search_calls: int | None = 0,
+    web_search_calls: int | None = 1,
 ) -> WebSearchAnswer:
     return WebSearchAnswer(
         answer_text=text,
@@ -843,6 +843,52 @@ def test_citation_aggregation_target_site_and_uncited(tmp_path: Path) -> None:
     assert "同一サイトが引用された回答 | 2/3 (66.7%)" in report
     assert "| other.example | 1 |" in report
     assert "| example.com | 2 |" in report
+
+
+def test_answers_without_web_search_are_excluded_from_citation_rates(
+    tmp_path: Path,
+) -> None:
+    """web_search を呼ばなかった回答は引用率の分母から除き、明記する。"""
+    client = _FakeWebSearchClient(
+        [
+            _answer("c" * 100, [_citation(PAGE_URL, 0, 10)], web_search_calls=1),
+            _answer("d" * 100, [], web_search_calls=0),
+        ]
+    )
+    config = _config(tmp_path, live=True, queries=("q1", "q2"))
+
+    outcome = run_page_report(
+        config,
+        fetcher=_fetcher(),
+        web_search_client=client,
+        llm=_ScriptedLLM(fail_if_called=True),
+    )
+
+    report = outcome.report_path.read_text(encoding="utf-8")
+    assert "web_search を実行した回答 | 1/2 (50.0%)" in report
+    assert "対象 URL が引用された回答 | 1/1 (100.0%)" in report
+    assert "web_search を実行しなかった回答が 1 件ある" in report
+    assert "web_search 呼び出し" in report
+
+
+def test_citation_rate_is_undefined_when_no_answer_searched(tmp_path: Path) -> None:
+    """全回答が web_search を呼ばなかった場合、引用率は判定不能と表示する。"""
+    client = _FakeWebSearchClient(
+        [_answer("c" * 100, [], web_search_calls=0), _answer("d" * 100, [], web_search_calls=0)]
+    )
+    config = _config(tmp_path, live=True, queries=("q1", "q2"))
+
+    outcome = run_page_report(
+        config,
+        fetcher=_fetcher(),
+        web_search_client=client,
+        llm=_ScriptedLLM(fail_if_called=True),
+    )
+
+    report = outcome.report_path.read_text(encoding="utf-8")
+    assert "web_search を実行した回答 | 0/2 (0.0%)" in report
+    assert "対象 URL が引用された回答 | —（web_search を実行した回答なし）" in report
+    assert "web_search を実行しなかった回答が 2 件ある" in report
 
 
 def test_repetitions_are_recorded_per_query(tmp_path: Path) -> None:

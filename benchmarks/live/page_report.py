@@ -844,18 +844,32 @@ def build_report(manifest: Mapping[str, Any], records: Sequence[Mapping[str, Any
     return "\n".join(lines)
 
 
+def _answer_searched(record: Mapping[str, Any]) -> bool:
+    """Return True when the answer ran a web search (or its call count is unknown).
+
+    ``web_search_calls == 0`` means the model answered without invoking the
+    hosted search tool, so a citation check on that answer cannot say whether
+    the page is cited; such answers are kept out of the citation rates.
+    """
+    calls = record.get("web_search_calls")
+    return calls is None or int(calls) > 0
+
+
 def _citation_section(
     manifest: Mapping[str, Any],
     citation_records: Sequence[Mapping[str, Any]],
 ) -> list[str]:
     answer_count = len(citation_records)
-    target_count = sum(1 for record in citation_records if record["target_cited"])
-    site_count = sum(1 for record in citation_records if record["site_cited"])
+    searched_records = [record for record in citation_records if _answer_searched(record)]
+    searched_count = len(searched_records)
+    target_count = sum(1 for record in searched_records if record["target_cited"])
+    site_count = sum(1 for record in searched_records if record["site_cited"])
     shares = [
-        record["cited_share"] for record in citation_records if record["cited_share"] is not None
+        record["cited_share"] for record in searched_records if record["cited_share"] is not None
     ]
     excluded_total = sum(record["cited_share_excluded_citations"] for record in citation_records)
     query_sources = Counter(str(record.get("source")) for record in citation_records)
+    no_search = "—（web_search を実行した回答なし）"
     lines = [
         "| 項目 | 値 |",
         "|---|---|",
@@ -871,39 +885,50 @@ def _citation_section(
             or "(なし)"
         )
         + " |",
-        f"| 対象 URL が引用された回答 | {format_rate(target_count, answer_count)} |",
-        f"| 同一サイトが引用された回答 | {format_rate(site_count, answer_count)} |",
+        f"| web_search を実行した回答 | {format_rate(searched_count, answer_count)} |",
+        "| 対象 URL が引用された回答 | "
+        + (format_rate(target_count, searched_count) if searched_count else no_search)
+        + " |",
+        "| 同一サイトが引用された回答 | "
+        + (format_rate(site_count, searched_count) if searched_count else no_search)
+        + " |",
         f"| 引用シェア平均 | {format_optional_float(mean(shares), 4)}"
         f"（算出対象 {len(shares)} 回答） |",
         "",
         "### クエリ別結果",
         "",
-        "| # | クエリ | 出所 | 対象 URL 引用 | 同一サイト引用 | 引用シェア平均 "
-        "| 引用数平均 | 最初の対象引用位置 |",
-        "|---|---|---|---|---|---|---|---|",
+        "| # | クエリ | 出所 | web_search 呼び出し | 対象 URL 引用 | 同一サイト引用 "
+        "| 引用シェア平均 | 引用数平均 | 最初の対象引用位置 |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     grouped = group_by_query(citation_records)
     if not grouped:
-        lines.append("| - | (記録なし) | - | - | - | - | - | - |")
+        lines.append("| - | (記録なし) | - | - | - | - | - | - | - |")
     for index, (query, group) in enumerate(grouped.items(), start=1):
-        total = len(group)
-        query_target = sum(1 for record in group if record["target_cited"])
-        query_site = sum(1 for record in group if record["site_cited"])
+        searched_group = [record for record in group if _answer_searched(record)]
+        searched_total = len(searched_group)
+        query_target = sum(1 for record in searched_group if record["target_cited"])
+        query_site = sum(1 for record in searched_group if record["site_cited"])
         query_shares = [
-            record["cited_share"] for record in group if record["cited_share"] is not None
+            record["cited_share"] for record in searched_group if record["cited_share"] is not None
         ]
         citation_mean = mean([len(record["citations"]) for record in group])
+        calls = sum(int(record.get("web_search_calls") or 0) for record in group)
         positions = "/".join(
             "-"
             if record["first_citation_position"] is None
             else str(record["first_citation_position"])
-            for record in group
+            for record in searched_group
         )
         lines.append(
             f"| {index} | `{_escape_cell(query)}` | {_source_label(group[0].get('source'))} | "
-            f"{format_rate(query_target, total)} | {format_rate(query_site, total)} | "
+            f"{calls} | "
+            + (format_rate(query_target, searched_total) if searched_total else "—")
+            + " | "
+            + (format_rate(query_site, searched_total) if searched_total else "—")
+            + " | "
             f"{format_optional_float(mean(query_shares), 4)} | "
-            f"{format_optional_float(citation_mean, 2)} | {positions} |"
+            f"{format_optional_float(citation_mean, 2)} | {positions or '-'} |"
         )
     lines.extend(
         [
@@ -929,6 +954,13 @@ def _citation_section(
             "web_search の候補一覧そのものは取得できない。",
         ]
     )
+    if searched_count < answer_count:
+        lines.append(
+            f"- web_search を実行しなかった回答が {answer_count - searched_count} 件ある"
+            "（`web_search_calls` が 0。モデルが検索ツールを呼ばずに答えた）。その回答は"
+            "引用の有無を判定できないため、引用率の分母（web_search を実行した回答）から"
+            "除いた。ツールを呼ぶかどうかはモデルが決める。"
+        )
     if any(source == SOURCE_QI_GEO for source in query_sources):
         lines.append(f"- {QI_GEO_QUERY_NOTE}")
     if any(source == SOURCE_HEADING for source in query_sources):
