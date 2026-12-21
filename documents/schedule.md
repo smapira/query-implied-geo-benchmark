@@ -77,7 +77,7 @@
 | # | 状態 | タスク | 主な成果物 |
 |---|---|---|---|
 | R1 | 完了 | web_search 追加課金の確認と pricing 反映 | `configs/pricing.yaml`（$10/1k calls）、`benchmarks/metrics/cost.py`、ランナーの回数・費用記録、protocol §6.7 換算表 |
-| R2 | 未着手 | H3: 言い換えクエリセットと H1 カバレッジ評価 | `configs/live-cbx-paraphrases.yaml`, `benchmarks/live/qi_geo_h1.py` のクエリセット切替, protocol §11 |
+| R2 | 完了 | H3: 言い換えクエリセットと H1 カバレッジ評価 | `configs/live-cbx-paraphrases.yaml`（17 本）、`qi_geo_h1.py --queries`、protocol §11.8（QI-GEO 2/17 = 11.8%、不支持、費用 0.158048 USD） |
 | R3 | 未着手 | 固定プール H2 本実験（17 クエリ × 12 optimizer × n=3） | `configs/live-cbx-full-pool.yaml`, 本実験結果（protocol §11） |
 | R4 | 未着手 | 保護セクション編集提案の人手レビュー運用とツール | レビューキュー書き出し・適用スクリプト, 手順書（protocol §11） |
 | R5 | 未着手 | 人手 H1 判定キット（盲検シート生成と κ 集計） | 盲検シート生成・ κ 集計スクリプト, 手順書 |
