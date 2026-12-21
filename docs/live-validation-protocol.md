@@ -1056,7 +1056,8 @@ QI-GEO 用の設定キー（`qi_geo:` セクション。#11 でランナーに�
   独立に二値判定する。不一致は協議で裁定し、一致度（Cohen's κ など）も
   報告する。補助として LLM 判定を
   同じルーブリックで行い、人手判定との一致を確認する（任意、費用は
-  数十回の呼び出しで 0.1 USD 未満の見込み）。
+  数十回の呼び出しで 0.1 USD 未満の見込み）。盲検シートの生成と κ 集計の
+  手順・ツールは §11.11（`benchmarks/live/qi_geo_h1_human.py`）。
 - **指標**:
   - カバレッジ: 実クエリのうち上位 5 件のギャップ／拡張概念で意図が
     カバーされた割合（クエリ単位）。
@@ -1517,7 +1518,8 @@ mention 指示、段階 04 の KG 対応、段階 05 の拡張概念（13 件）
 ### 11.5 限界・人手判定待ち
 
 - **LLM 判定は暫定である**。§9.5.1 の人手 2 名による独立判定は未実施であり、
-  ユーザーに依頼する。人手判定が入るまで H1 の結論は暫定とする。
+  ユーザーに依頼する。盲検シート生成と κ 集計のキットは #21 で用意した（§11.11）。
+  2 名分の記入済みシートが回収できるまで H1 の結論は暫定とする。
 - 判定モデル・温度・ルーブリックは manifest に記録しているが、1 モデル 1 回の
   判定であり、判定不能は非カバーとして扱った（今回は判定不能 0 件）。
 - 見出しベースラインは記事の既存見出し・FAQ 見出しをすべて含む集合（50 件）で
@@ -2300,3 +2302,147 @@ uv run python benchmarks/live/qi_geo_review.py apply --run-id <run_id> --dry-run
   に次のブロックが直接続く（`...sentence.## 見出し`）ことがなくなった。
   原文は先頭の完全な接頭辞のまま保持される。#15〜#19 の実測は旧挙動で
   生成されているため、当時の最適化文書とは改行位置が 1 か所異なる。
+
+### 11.11 H1 人手判定の実施手順（issue #21）
+
+§9.5.1 の人手 2 名による独立判定を実施するためのキット。ツールは
+`benchmarks/live/qi_geo_h1_human.py`（LLM 呼び出しなし、API キー不要、
+ネットワーク不要）。`export` で盲検シートと候補一覧を作り、`score` で 2 名分の
+記入済みシートからカバレッジと Cohen's κ を集計する。
+
+#### 11.11.1 ツールとコマンド
+
+```bash
+# 1) 評価者ごとに盲検シートを書き出す（--dry-run は書き出さない）
+uv run python benchmarks/live/qi_geo_h1_human.py export --run-id <run_id> --reviewer 1
+uv run python benchmarks/live/qi_geo_h1_human.py export --run-id <run_id> --reviewer 2
+uv run python benchmarks/live/qi_geo_h1_human.py export --run-id <run_id> --reviewer 1 --dry-run
+
+# 2) 2 名に別々に配り、互いを見せずに記入してもらう（covered に 0 / 1）
+
+# 3) 回収した 2 名分のシートを集計する（--dry-run は書き出さない）
+uv run python benchmarks/live/qi_geo_h1_human.py score --run-id <run_id>
+uv run python benchmarks/live/qi_geo_h1_human.py score --run-id <run_id> --dry-run
+
+# LLM 判定（results.jsonl）との一致も併記する場合（任意）
+uv run python benchmarks/live/qi_geo_h1_human.py score --run-id <run_id> \
+  --llm-judgments experiments/<run_id>/results.jsonl
+```
+
+- 入力: `--run-id`（`experiments/<run_id>/qi_geo/*.json`）または `--diagnostics
+  <path>`。クエリセットは `--queries`（既定 `configs/live-cbx-queries.yaml`、
+  言い換えセットは `configs/live-cbx-paraphrases.yaml`）、experiments の場所は
+  `--experiments-dir` で変えられる。診断に source_id が複数ある場合は
+  `--source-id` で対象を指定する。
+- 既定の出力: シート `experiments/<run_id>/qi_geo_h1_human_r<reviewer>.csv`、
+  候補一覧 `experiments/<run_id>/qi_geo_h1_human_candidates.md`、集計
+  `experiments/<run_id>/qi_geo_h1_human_score.json` と
+  `experiments/<run_id>/qi_geo_h1_human_report.md`。`score` は
+  `--reviewer1-file` / `--reviewer2-file` でシートを直接指定できる（`--run-id`
+  無しでも指定可能。出力の既定は reviewer1 のシートと同じディレクトリ）。
+- 出力先が experiments ディレクトリ外の場合はエラーで停止する（`--force` で
+  明示的に上書きしたときだけ標準エラーに警告を出して書く）。クエリ文字列・
+  ギャップ説明・判定を含むため、`experiments/` 以外には置かない（§5.1・§5.2）。
+- `export` は run のメタも標準出力に出す（`run_id`、`queries`、`gaps`、
+  `shuffle_seed`、書き出したパス）。この出力はシートには入れない。
+
+#### 11.11.2 手順
+
+1. 対象 run（例: H1 の `experiments/<run_id>/qi_geo/*.json`）を決める。
+2. `export --reviewer 1` と `export --reviewer 2` を実行し、候補一覧
+   （`qi_geo_h1_human_candidates.md`）と 2 名分のシートを作る。標準出力の
+   `queries`・`gaps`・`shuffle_seed` を記録する。
+3. 2 名の評価者に、候補一覧と自分のシートだけを渡す。
+4. 各評価者は独立に、すべての行の `covered` に `1`（候補のいずれかに含まれる）
+   または `0`（含まれない）を記入する。`matched_gap_index`（該当候補の
+   `gap_index`）と `note` は任意。互いの記入・クエリの出所・LLM 判定・仮説は
+   見ない。相談しない。
+5. 回収した 2 ファイルを確認し、必要なら
+   `experiments/<run_id>/qi_geo_h1_human_r1.csv` / `_r2.csv` の名前で置く。
+6. `score --run-id <run_id>` を実行し、JSON と Markdown サマリを確認する。
+7. 結果（カバレッジ、両者一致の covered、一致率、Cohen's κ、不一致項目、
+   source 別内訳）を本プロトコル §11.3 または §11.5 に追記する。人手判定は
+   暫定の LLM 判定とは別の欄に記録する。
+8. 不一致項目は協議で裁定し、裁定結果を `note` と記録に残す（裁定は集計
+   ツールが自動化しない。裁定前後の値を両方残す）。
+
+- 判定基準（§9.5.1 の 50% など）は結果を見た後に変更しない。`score` の
+  H1 基準への当てはめは参考値であり、基準を満たしても満たさなくても
+  基準の側を動かさない。
+- 集計はシートの記入内容だけを使う。シート生成後にクエリを足したり、
+  判定を見てから候補ギャップを選び直したりしない。
+
+#### 11.11.3 シートとファイル形式
+
+- シート CSV（`query_id`,`query`,`covered`,`matched_gap_index`,`note`）:
+  `query_id` は `q01`…の連番、`query` はクエリ文字列、`covered` は未記入の
+  二値判定。**クエリの出所（gsc / article / paraphrase）、条件名（QI-GEO）、
+  LLM 判定、H1 仮説、run のメタは含めない**。行の並びはクエリセットの
+  固定 seed のシャッフル（`--seed`、既定 0）で、元の順序（出所ごとに並ぶ）を
+  推定できないようにする。seed は標準出力と集計結果の記録に残すが、
+  評価者に見せるファイルには書かない（クエリセットはリポジトリにあるため、
+  seed を渡すと逆シャッフルで元の順序＝出所の並びが復元できるから）。
+- 候補一覧 Markdown（`qi_geo_h1_human_candidates.md`）: 判定ルーブリック、
+  記入方法、上位 5 ギャップ（`gap_index` 1〜5、概念・説明・根拠）。
+  `matched_gap_index` はこの `gap_index` を指す。段階 07 で `selected` に
+  なった上位 5 件だけを載せ、未選択の候補は載せない。
+- 集計 JSON（`qi_geo_h1_human_score.json`、`version: 1`）: `reviewers`（評価者別
+  covered / valid / coverage）、`agreement`（両者 covered、不一致数、一致率、
+  2×2 表 `n11`/`n10`/`n01`/`n00`、Cohen's κ と解釈・未定義の理由）、
+  `h1_reference`（§9.5.1 の閾値への当てはめ）、`sources`（source 別内訳）、
+  `disagreements`（query_id と各判定）、`llm_comparison`（`--llm-judgments`
+  指定時のみ）、`notes`。
+- `score` の入力検証（いずれもファイル名と CSV 行番号付きのエラーで停止し、
+  ファイルを書かない）: ヘッダの必須列（`query_id` / `query` / `covered`）欠如、
+  未知の列、列よりフィールド数が少ない・多い行、空の `query_id` / `query` /
+  `covered`、`covered` が `0`/`1`/`true`/`false`/`yes`/`no`（大小無視）以外、
+  `query_id` の重複、2 名で行数や `query_id` 集合が違う、同じ `query_id` の
+  クエリ文字列が食い違う、クエリセットに無いクエリ文字列、データ行の無い
+  ファイル。
+
+#### 11.11.4 集計の定義
+
+- カバレッジ（評価者別）: `covered` が 1 の行数 / valid 行数。
+- 両者一致の covered: 2 名とも `covered = 1` の行数とその割合（クエリ単位）。
+  §9.5.1 の閾値への当てはめにはこの値を参考値として使う（不一致項目の裁定後は
+  裁定結果を併記する）。
+- 一致率（observed agreement）: 2 名の `covered` が同じ行の割合 `p_o`。
+- Cohen's κ: `κ = (p_o - p_e) / (1 - p_e)`。`p_e` は 2 名の周辺分布から計算した
+  偶然一致率（例: 評価者 1 の covered が 6/17、評価者 2 が 7/17 なら
+  `p_e = (6/17)(7/17) + (11/17)(10/17)`）。2 名とも同じ値だけを付けた場合
+  （`p_e = 1`）は κ を 0 や 1 と書かず未定義（`null`）として報告する。
+  解釈の目安: `<0` poor、`0–0.20` slight、`0.21–0.40` fair、`0.41–0.60` moderate、
+  `0.61–0.80` substantial、`0.81–1` almost perfect。
+- 計算例: 17 本で `n11=4`、`n10=2`、`n01=3`、`n00=8` のとき、
+  `p_o = 12/17 = 0.7059`、`p_e = (6/17)(7/17) + (11/17)(10/17) = 0.5260`、
+  `κ = (0.7059 - 0.5260) / (1 - 0.5260) = 0.3796`（fair）。
+- `--llm-judgments` を指定した場合は、`results.jsonl` の `type: coverage` かつ
+  条件 `qi_geo` の判定（`covered` が `null` の判定不能は除外）と人手判定を
+  突き合わせ、評価者ごとの一致件数と 3 者一致（2 名 + LLM）の件数を出す。
+- 実装は標準ライブラリのみで、外部の統計ライブラリは追加していない。
+
+#### 11.11.5 情報の扱い
+
+- シート・候補一覧・集計 JSON・Markdown はクエリ文字列、ギャップの説明、
+  人手判定を含むため、`experiments/` 配下（`.gitignore` 対象）のみに置き、
+  **コミットしない**（§5.1・§5.2）。`--force` で外に書いた場合は同一の扱いとし、
+  コミット先にしない。
+- 評価者に渡すのは候補一覧と 1 人分のシートだけ（もう 1 人のシート、集計結果、
+  診断 JSON、`results.jsonl` は渡さない）。
+- 集計結果をプロトコルに追記するときは、クエリ文字列とギャップ説明は書かず、
+  件数・割合・κ・run_id だけを書く（§11.3 の表と同じ粒度）。
+
+#### 11.11.6 動作確認
+
+- この worktree には実データの `experiments/` が無いため、合成の診断 JSON
+  （`selected` 2 件 + 未選択 1 件）と合成クエリセット（`gsc` 2 / `article` 1 /
+  `paraphrase` 1）で `export` → 記入 → `score` を通した。
+- テストは `tests/unit/test_live_qi_geo_h1_human.py`。合成診断・合成 CSV だけで、
+  Fake LLM もネットワークも使わない。固定する事項: シートの行数・列・`query_id`、
+  シートと候補一覧に出所／条件名／LLM 判定／H1 仮説／run のメタが現れないこと、
+  固定 seed の決定論的シャッフル（元の順序と異なること）、`--dry-run` で書かない
+  こと、`experiments/` 外への書き出し拒否、κ の手計算値（完全一致 1、完全不一致
+  -1、偶然一致 0、未定義）、カバレッジ・source 別内訳・不一致一覧・LLM 比較、
+  各入力検証エラー、生成物が `experiments/` 以外の追跡ファイルに出ないこと。
+- 残課題: 人手 2 名の判定結果の回収。回収後に `score` を実行し、§11.3 / §11.5 に
+  結果を追記する。

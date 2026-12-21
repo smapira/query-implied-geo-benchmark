@@ -325,9 +325,42 @@ uv run python benchmarks/runner.py --config configs/smoke.yaml
   実データの `experiments/` が無いため、合成診断で手順を確認した（`review_items`
   1 件・候補文書 149 → 245 文字）。
 
+- QI-GEO H1 の人手判定キット（盲検シート生成と κ 集計、issue #21）:
+
+  ```sh
+  # 1) 評価者ごとに盲検シートを書き出す（LLM 呼び出しなし、API キー不要）
+  uv run python benchmarks/live/qi_geo_h1_human.py export --run-id <run_id> --reviewer 1
+  uv run python benchmarks/live/qi_geo_h1_human.py export --run-id <run_id> --reviewer 2
+  # 2) 2 名に候補一覧と自分のシートだけを渡し、covered に 0 / 1 を記入してもらう
+  # 3) 回収した 2 名分のシートを集計する
+  uv run python benchmarks/live/qi_geo_h1_human.py score --run-id <run_id>
+  # LLM 判定（results.jsonl）との一致も併記する（任意）:
+  uv run python benchmarks/live/qi_geo_h1_human.py score --run-id <run_id> \
+    --llm-judgments experiments/<run_id>/results.jsonl
+  # 書き出しを伴わない確認:
+  uv run python benchmarks/live/qi_geo_h1_human.py export --run-id <run_id> --reviewer 1 --dry-run
+  uv run python benchmarks/live/qi_geo_h1_human.py score --run-id <run_id> --dry-run
+  ```
+
+  `export` は `experiments/<run_id>/qi_geo_h1_human_r<reviewer>.csv`
+  （`query_id`・`query`・`covered`・`matched_gap_index`・`note`）と、ルーブリックと
+  上位 5 ギャップの一覧 `experiments/<run_id>/qi_geo_h1_human_candidates.md` を書く。
+  シートにはクエリの出所（gsc / article / paraphrase）・条件名・LLM 判定・H1 仮説を
+  含めず、行の並びは固定 seed（既定 0、`--seed` で変更）のシャッフルにして元の
+  順序（出所ごとの並び）を隠す。`score` は評価者別カバレッジ、両者一致の covered、
+  一致率、Cohen's κ（`κ = (p_o - p_e) / (1 - p_e)`、標準ライブラリのみの自前実装）、
+  不一致項目、source 別内訳、H1 基準（§9.5.1 の 50% 以上）への当てはめ（参考値）を
+  `experiments/<run_id>/qi_geo_h1_human_score.json` と
+  `experiments/<run_id>/qi_geo_h1_human_report.md` に出す。入力の欠損・不正値・
+  重複 ID・2 名の ID 集合不一致はエラーで停止し、ファイルを書かない。出力先は
+  `experiments/` 配下のみ（外は `--force` が必要）。手順と集計の定義は
+  `docs/live-validation-protocol.md` §11.11、判定は §9.5.1。2026-12-21 時点の
+  worktree には実データの `experiments/` が無いため、合成診断と合成 CSV で
+  `export` → `score` を確認した（人手 2 名の判定結果は未回収）。
+
 - `qi_geo:` 設定（`configs/live-cbx-qi-geo-h1.yaml`・`configs/live-cbx-qi-geo.yaml`・`configs/live-cbx-full-pool.yaml`）は `chunk_chars` 8000、`chunk_overlap_chars` 500、`max_expansion_terms` 20、`max_gaps` 5、`max_edits` 5、`max_tokens_per_call` 1024、`kg_vocabulary_path` null、`preserve_numbers` true、`preserve_citations` true、`require_claim_check` true、`diagnostics` true（`benchmarks/qi_geo_config.py` で検証、未知キーは拒否）。`benchmarks/runner.py` と `benchmarks/live/pool_runner.py` の両方が受け付ける。診断は `experiments/<run_id>/qi_geo/` にのみ書き、コミットしない。
 
-- 出力先: `experiments/<run_id>/`（`.gitignore` 対象）。ベースラインは `live_manifest.json` / `live_results.jsonl` / `report.md`、固定プール比較は `manifest.json` / `results.jsonl` / `report.md` / `optimized_documents/`、保護セクションのレビューは `qi_geo_review.yaml` / `cbx_candidate_<run_id>.txt`。`--dry-run` は API を呼ばず、`experiments/` にもファイルを作らない。
+- 出力先: `experiments/<run_id>/`（`.gitignore` 対象）。ベースラインは `live_manifest.json` / `live_results.jsonl` / `report.md`、固定プール比較は `manifest.json` / `results.jsonl` / `report.md` / `optimized_documents/`、保護セクションのレビューは `qi_geo_review.yaml` / `cbx_candidate_<run_id>.txt`、H1 人手判定は `qi_geo_h1_human_r<reviewer>.csv` / `qi_geo_h1_human_candidates.md` / `qi_geo_h1_human_score.json` / `qi_geo_h1_human_report.md`。`--dry-run` は API を呼ばず、`experiments/` にもファイルを作らない。
 - 注意: 対象ページは本番サイトの公開記事であり、このリポジトリからは編集しない（本文の修正はサイト側の別リポジトリでコンテンツゲートを通す）。回答本文・取得した第三者ページ本文・GSC の生値・API キーはコミットしない（§10）。
 
 公開後の効果測定手順（L2）は同書 §8、QI-GEO の接続設計は §9、実装・検証記録は §11 を参照。QI-GEO は `src/qigeo/optimizers/qi_geo/` に実装済みで、完了確認と費用合計・未実施事項は `documents/qi-geo-checklist.md` にある。
