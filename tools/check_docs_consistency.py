@@ -90,8 +90,6 @@ PATH_PREFIXES = (
 IGNORED_TARGET_PREFIXES = ("experiments/", ".cassettes/", "docs/GEO/")
 PLANNED_OUTPUTS = frozenset(
     {
-        "tools/owner_check.py",
-        "docs/owner-runbook.md",
         "configs/geobench-qi-geo.yaml",
     }
 )

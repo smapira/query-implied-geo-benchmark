@@ -170,6 +170,18 @@ uv run python -c "import nltk; nltk.download('punkt_tab')"
 
 GEO-Bench（Hugging Face `GEO-Optim/geo-bench`、revision `d60a5051227ab4b7e8f63429a3d25a574a827f9f`）は初回実行時に約 87.6 MB ダウンロードされ、ローカル HF キャッシュ（リポジトリ外）に保存される。データセットの内容（CC BY-SA 4.0）はリポジトリに含めない・コミットしない（`experiments/` は `.gitignore` 対象）。取得後は `HF_HUB_OFFLINE=1`（必要なら `HF_DATASETS_OFFLINE=1`）でオフライン利用できる。
 
+### 11.5 オーナー向けワンストップ確認（費用 0・API キー不要）
+
+セットアップ後、[docs/owner-runbook.md](docs/owner-runbook.md) の手順に沿って、まず次の 1 コマンドで環境・設定・`experiments/` の状態・ツールの機構をオフライン確認する。
+
+```sh
+uv run python tools/owner_check.py
+# pytest を省いて短時間で確認する場合: uv run python tools/owner_check.py --skip-tests
+# 機械可読出力: uv run python tools/owner_check.py --json
+```
+
+`tools/owner_check.py` は標準ライブラリのみ・ネットワーク不要・費用 0 で、検証コマンドの実行、`configs/` の主要設定の `--dry-run` と `configs/pricing.yaml`・`configs/live-cbx-queries.yaml` の読み込み、`experiments/<run_id>/` の一覧、一時ディレクトリでのオフライン演習（保護セクションのレビュー・H1 人手判定・Fake LLM スモーク）を順に実行し、✅/❌ と「次にやること」を表示する。すべて ✅ なら exit 0、❌ があれば exit 1。オフライン確認の後は [docs/owner-runbook.md](docs/owner-runbook.md) の「② 安い順の実測メニュー」へ進む。
+
 ## 12. 実行方法
 
 すべてリポジトリルートで実行する。
@@ -227,7 +239,7 @@ uv run python benchmarks/runner.py --config configs/smoke.yaml
 
 ### 12.5 ライブ検証（自社サイト CBX ページ）
 
-公開済みの自社 CBX ページ（https://www.thch-vape.shop/guide/substance/cbx）を対象に、実際の生成 AI 検索（OpenAI Responses API の `web_search`）での引用状況と、固定候補プールでの GEO 比較を計測する。設計・手順・結果・QI-GEO 接続設計は [docs/live-validation-protocol.md](docs/live-validation-protocol.md)、issue #1〜#7 の完了状況・実測値・未実施事項・混入チェックは [documents/live-validation-checklist.md](documents/live-validation-checklist.md) を参照。
+公開済みの自社 CBX ページ（https://www.thch-vape.shop/guide/substance/cbx）を対象に、実際の生成 AI 検索（OpenAI Responses API の `web_search`）での引用状況と、固定候補プールでの GEO 比較を計測する。設計・手順・結果・QI-GEO 接続設計は [docs/live-validation-protocol.md](docs/live-validation-protocol.md)、issue #1〜#7 の完了状況・実測値・未実施事項・混入チェックは [documents/live-validation-checklist.md](documents/live-validation-checklist.md)、オーナー向けの 1 枚手引き（オフライン確認 → 費用の安い順の実測メニュー → 人手作業 → 結果の読み方）は [docs/owner-runbook.md](docs/owner-runbook.md) を参照。オフライン確認は §11.5 の `uv run python tools/owner_check.py`（費用 0・API キー不要）。
 
 - 必要環境
   - `OPENAI_API_KEY`（§12.4 と同じく環境変数で渡す。ランナーは `.env` を自動読み込みしない）
@@ -381,6 +393,8 @@ query-implied-geo-benchmark/
 ├── src/qigeo/                  # LLM クライアント・キャッシュ, optimizers（qi_geo/ に QI-GEO 段階 01〜08）, adapters, manifest
 ├── benchmarks/                 # datasets, evaluators, metrics, runner.py, qi_geo_config.py, live/（qi_geo_h1.py 含む）
 ├── tools/verify_provenance.py  # vendored ファイルの SHA-256 検証
+├── tools/check_docs_consistency.py  # ドキュメント整合チェック
+├── tools/owner_check.py        # オーナー向けオフライン一括確認（費用 0・API キー不要）
 ├── tests/                      # unit, integration
 ├── experiments/                # 実行結果・キャッシュ（.gitignore 対象、コミットしない）
 ├── documents/                  # plan.md, schedule.md, live-validation-checklist.md, qi-geo-checklist.md
@@ -398,6 +412,7 @@ query-implied-geo-benchmark/
 - [docs/reproduction-protocol.md](docs/reproduction-protocol.md) — 再現実験プロトコル（実行手順・実測記録・再現性検証）
 - [AGENTS.md](AGENTS.md) — このリポジトリの目的（GEO / QI-GEO）・現在の状況・作業記録・運用ルール
 - [docs/live-validation-protocol.md](docs/live-validation-protocol.md) — ライブ検証プロトコル（CBX ページのベースライン計測・固定プール比較・公開後 L2 設計・QI-GEO 接続設計・QI-GEO 実装/検証記録 §11）
+- [docs/owner-runbook.md](docs/owner-runbook.md) — オーナー向けランブック（オフライン確認・費用の安い順の実測メニュー・人手レビュー/H1 人手判定・結果の読み方・トラブル対処）
 - [documents/live-validation-checklist.md](documents/live-validation-checklist.md) — ライブ検証（issue #1〜#7）の完了状況・実測値・未実施事項・混入チェック
 - [documents/qi-geo-checklist.md](documents/qi-geo-checklist.md) — QI-GEO 実装フェーズ（issue #8〜#13・#15・#16、トラッキング #14）と次期検証（issue #17〜#22、トラッキング #23）の完了状況・根拠・費用合計・未実施事項・混入チェック
 - [docs/real-smoke-cost-estimate.md](docs/real-smoke-cost-estimate.md) — 実 LLM 最小スモークの費用見積りと実測

@@ -178,7 +178,7 @@ def test_backtick_exclusions_are_skipped(tmp_path: Path) -> None:
         "`configs/*.yaml`\n"
         "`benchmarks/...`\n"
         "`benchmarks/runner.py --config configs/smoke.yaml`\n"
-        "`tools/owner_check.py`\n"
+        "`configs/geobench-qi-geo.yaml`\n"
         "`src/utils.py` は上流のパスである\n"
         "`docs/GEO/README.md` は上流のパスである\n"
         "`benchmarks/old_removed.py` は削除した\n",

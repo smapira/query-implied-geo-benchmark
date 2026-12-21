@@ -115,6 +115,7 @@ flowchart TD
 - `documents/plan.md` — Phase 0〜6 の計画書（ミッション・DoD）
 - `documents/schedule.md` — 直列タスク計画（E1〜E21、QI-GEO Q1〜Q6・Q4.5・Q4.6、次期検証 R1〜R6）
 - `docs/live-validation-protocol.md` — ライブ検証プロトコル 第 6 版（§1〜§10 設計と結果、§11 実装・検証記録、§11.10 保護セクションのレビュー、§11.11 人手 H1 判定）
+- `docs/owner-runbook.md` — オーナー向けの 1 枚手引き（オフライン確認、費用の安い順の実測メニュー、人手レビュー/H1 人手判定、結果の読み方、トラブル対処）
 - `documents/qi-geo-checklist.md` — QI-GEO 実装（#8〜#16）と次期検証（#17〜#22）の完了確認・費用・混入チェック
 - `documents/live-validation-checklist.md` — ライブ検証（#1〜#7）の完了確認
 - `docs/reproduction-protocol.md` — 固定プール GEO-Bench の再現手順・実測記録
@@ -130,6 +131,11 @@ uv run ruff format --check .
 uv run pytest -q                    # 817 passed（2026-12-21 時点、ネットワーク不要）
 uv run python tools/verify_provenance.py
 uv run python tools/check_docs_consistency.py   # ドキュメント整合（リンク・パス・節参照・issue 一覧）
+
+# オーナー向けワンストップ確認（オフライン・費用 0・API キー不要。手引きは docs/owner-runbook.md）
+uv run python tools/owner_check.py
+uv run python tools/owner_check.py --skip-tests   # pytest を省く
+uv run python tools/owner_check.py --json         # 機械可読出力
 
 # Fake LLM・費用 0 のスモーク
 uv run python benchmarks/runner.py --config configs/smoke.yaml
