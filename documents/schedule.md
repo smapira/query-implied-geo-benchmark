@@ -1,6 +1,6 @@
 # 実装スケジュール（直列タスク計画）v1.0
 
-| 状態 | **E1〜E21 完了（2026-12-20）**、追加フェーズ **QI-GEO 実装（Q1〜Q6、issue #8〜#13・#15・#16）完了（2026-12-21）**。product manager の Phase 0/1 成果物をレビューし、v0.1 ドラフトを更新。 |
+| 状態 | **E1〜E21 完了（2026-12-20）**、**QI-GEO 実装（Q1〜Q6、issue #8〜#13・#15・#16）完了（2026-12-21）**、**次期検証（R1〜R6、issue #17〜#22）進行中（2026-12-21 開始）**。product manager の Phase 0/1 成果物をレビューし、v0.1 ドラフトを更新。 |
 - 参照: `documents/plan.md`, `docs/upstream-audit.md`, `docs/adr/0001-upstream-integration.md`, `docs/implementation-plan.md`, `docs/dod-checklist.md`
 - タスク完了ごとに、このファイルの §2 の状態欄を更新する。
 - 最終検証（2026-12-21、QI-GEO フェーズ完了後）: `uv run ruff check .` / `uv run ruff format --check .`（97 files already formatted）/ `uv run pytest -q`（**714 passed**、unit 701 + integration 13、テストファイル 36 件）/ `uv run python tools/verify_provenance.py` がすべて成功。DoD 15 項目の判定は `docs/dod-checklist.md`。QI-GEO フェーズの完了確認は `documents/qi-geo-checklist.md`。
@@ -71,6 +71,22 @@
 - 各 Q タスクの詳細は GitHub issue #8〜#13・#15・#16、全体ゴールは #14。
 - 実 API の費用上限: Q4 は 1 USD、Q5 は 1 USD（いずれもトークン単価のみ。`web_search` 追加課金は未算入）。
 - QI-GEO 固有の前提: 原論文（arXiv:2609.27845v1）にプロンプト・擬似コード・コードリンクは無いため、段階 01〜08 の実装仕様は本文 §IV.B〜E と `docs/live-validation-protocol.md` §9.2・§9.6 から設計し、相違点を docstring に明記する。
+
+## 2.2 次期検証フェーズ（直列順、issue #17〜#22）
+
+| # | 状態 | タスク | 主な成果物 |
+|---|---|---|---|
+| R1 | 未着手 | web_search 追加課金の確認と pricing 反映 | `configs/pricing.yaml`, `benchmarks/metrics/cost.py`, ライブ系ランナーの回数・費用記録, protocol 換算表 |
+| R2 | 未着手 | H3: 言い換えクエリセットと H1 カバレッジ評価 | `configs/live-cbx-paraphrases.yaml`, `benchmarks/live/qi_geo_h1.py` のクエリセット切替, protocol §11 |
+| R3 | 未着手 | 固定プール H2 本実験（17 クエリ × 12 optimizer × n=3） | `configs/live-cbx-full-pool.yaml`, 本実験結果（protocol §11） |
+| R4 | 未着手 | 保護セクション編集提案の人手レビュー運用とツール | レビューキュー書き出し・適用スクリプト, 手順書（protocol §11） |
+| R5 | 未着手 | 人手 H1 判定キット（盲検シート生成と κ 集計） | 盲検シート生成・ κ 集計スクリプト, 手順書 |
+| R6 | 未着手 | 次期検証のドキュメント整備と完了確認 | README / protocol 第 6 版 / `documents/qi-geo-checklist.md` / `documents/schedule.md` / DoD 件数 |
+
+- 各 R タスクの詳細は GitHub issue #17〜#22、全体ゴールは #23。
+- 実 API の費用上限: R2 は 1 USD、R3 は 5 USD（トークン単価 + `web_search` 呼び出し課金。R1 の反映後）。
+- R4 の出力（レビューキュー・候補文書）と R5 の盲検シートは本文・提案を含むため `experiments/` 配下のみに保存し、コミットしない。
+- R3 で QI-GEO のプロンプト・閾値・ガードレールは H1 の結果に合わせて調整しない（事前登録した設計のまま測る）。
 
 ## 3. タスク詳細
 
