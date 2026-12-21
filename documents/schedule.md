@@ -62,7 +62,8 @@
 | Q1 | 完了 | QI-GEO 実装 01〜03: 設定・ブロック抽出・共参照解決・関係抽出 | `src/qigeo/optimizers/qi_geo/`（config, blocks, chunks, coref, relations, diagnostics, optimizer）, `tests/unit/test_qi_geo*.py` |
 | Q2 | 完了 | QI-GEO 実装 04〜06: KG 対応付け・1 ホップ拡張・情報ギャップ検出 | `mapping.py`, `expansion.py`, `gaps.py`, `tests/unit/test_qi_geo_graph_stages.py` |
 | Q3 | 完了 | QI-GEO 実装 07〜08・ガードレール・診断・パイプライン完成 | `ranking.py`, `edits.py`, `guardrails.py`, `diagnostics.py`, `tests/unit/test_qi_geo_edits.py` |
-| Q4 | 未着手 | ランナー統合と H1 パイロット評価 | `runner.py` / `pool_runner.py` の `qi_geo:` 設定、H1 評価スクリプト、protocol §11 |
+| Q4 | 完了 | ランナー統合と H1 パイロット評価 | `benchmarks/qi_geo_config.py`, `benchmarks/live/qi_geo_h1.py`, `configs/live-cbx-qi-geo-h1.yaml`, protocol §11（H1 は不支持、単一ブロック・出力上限の不具合を記録） |
+| Q4.5 | 未着手 | QI-GEO 不具合修正（長文単一行のブロック分割・出力トークン設計）と H1 再評価 | issue #15。段階 01 の文境界分割、02/04/05/08 の出力を `max_tokens_per_call` に収める、H1 公平なベースライン比較、再実行 |
 | Q5 | 未着手 | 固定プール H2 パイロット（CBX） | `configs/live-cbx-qi-geo.yaml`, H2 パイロット結果（protocol §11） |
 | Q6 | 未着手 | QI-GEO ドキュメント整備と完了確認 | `documents/qi-geo-checklist.md`, README / protocol 最終化 |
 
