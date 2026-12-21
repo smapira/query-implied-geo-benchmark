@@ -1,0 +1,160 @@
+# AGENTS.md — このリポジトリの目的と作業記録
+
+このファイルは、このリポジトリの**目的（ゴール）**と、これまでの**作業記録・現状・運用ルール**をまとめたものです。作業を始める前にここを読んでください。詳細はリンク先の文書が正です。
+
+## 1. 目的（ゴール）
+
+### GEO の目的
+
+生成AI検索（ChatGPT・Perplexity など）の回答で、自分のコンテンツが引用され、回答の中で目立つようにすることです。従来の SEO は「検索結果で上位に表示される」ための最適化でしたが、生成AI検索ではウェブページが一覧で並ぶ代わりに、モデルが複数の情報源をまとめて1つの回答を作り、その文中にインラインで引用します。すると可視性は「順位」ではなく「回答の中で引用されるか・どれだけの分量・どの位置で引用されるか」で決まります。GEO は、コンテンツの文体・構成・内容（統計を入れる、信頼できる出典を引用する、権威ある表現にする、など）を、その引用のされ方が有利になるように書き換える手法群で、その効果を測る指標（Word Count、PAWC、主観印象）も合わせて定義しています。
+
+### QI-GEO の目的
+
+GEO を実際のコンテンツ制作者が使える形にすることです。既存の GEO 手法（取り込んだ9手法を含む）は、「ユーザーが実際に検索するクエリ」を前提にしています。たとえばキーワードを足す手法はクエリの語を使い、論文の実験でも評価用のクエリを与えて最適化しています。しかし現実には、コンテンツ制作者はユーザーがどんなクエリを入力するか知りませんし、同じ意図でも言い回しは無数にあります。そこで QI-GEO は、検索クエリやその派生信号を与えずに、文書そのものから「この文書はどんな検索意図に応えるべきか」を推定することを狙います。具体的には文書からエンティティと関係をグラフ化し、1ホップ広げて足りない概念＝情報ギャップを見つけ、そこを局所的に書き足します。結果として、クエリがわからなくても、また言い回しが変わっても、引用されやすい内容になることを目指す手法です。
+
+### この基盤リポジトリの位置づけ
+
+短く言えば、**GEO = 生成AI検索で引用されるための最適化、QI-GEO = クエリを知らずに文書から検索意図を補う GEO**。その QI-GEO を手法として検証するための評価基盤がこのリポジトリです。
+
+```mermaid
+flowchart TD
+    G["ゴール: 生成AI検索で引用される状態を作る（GEO）"] --> M["手段: QI-GEO<br/>クエリを知らずに文書から検索意図を補う"]
+    G --> B["既存 GEO 9 手法 / generic LLM（比較対象）"]
+    M --> R["このリポジトリ = 評価基盤<br/>同一文書・同一クエリ・同一モデル・同一指標で測る"]
+    B --> R
+    R --> E["証拠: ベースライン・関門②固定プール・関門①+②ライブ計測"]
+    E --> D["判断: QI-GEO を採るか / 別手法か / 追加投資"]
+```
+
+### 目的に沿った検証仮説（`README.md` §2）
+
+- H1: 検索クエリを明示的に与えなくても、文書の意味構造から潜在的な検索意図を推定できる。
+- H2: 情報ギャップを補完する局所的な文書編集によって、生成AI検索における引用率が向上する。
+- H3: 検索クエリの表現が変化しても、最適化による改善効果が一定程度維持される。
+- H4: 本手法は日本語および実際の Web コンテンツにも適用可能である。
+
+## 2. 参照している論文・上流資産
+
+| 対象 | 内容 | このリポジトリでの扱い |
+|---|---|---|
+| **GEO: Generative Engine Optimization**（arXiv:2311.09735、Aggarwal ほか、KDD 2024） | 生成AI検索での可視性を「引用されるか」で定義し、9 手法と GEO-Bench、指標（Word Count / PAWC / G-Eval）を提唱。最適化には対象クエリが既知 | 上流 OSS `GEO-optim/GEO`（固定コミット `c9e985f`）を `third_party/geo_optim/` に取り込み、9 手法・指標・G-Eval プロンプトを再現。比較のベースライン |
+| **Query Implied Generative Engine Optimization（QI-GEO）**（arXiv:2609.27845v1、Ramakrishna / Andreopoulos、San Jose State Univ.） | クエリなしで文書から意図を推定。共参照解決→関係抽出→KG リンク→1 ホップ拡張と coverage map→ギャップ検出→convergence ランキング→アンカーへの局所追記。主張値: 客観 +15.9%、主観 +17.6%、cited rate 0.657→0.726 | 本リポジトリの Treatment。公式コード・プロンプトは非公開（8 ページの論文のみ）のため、§IV.B〜E の記述から自前実装（`src/qigeo/optimizers/qi_geo/`） |
+| 関連: arXiv:2508.11158（Role-Augmented Intent-Driven GSEO） | クエリなし・意図推定系の別手法（ブログが言及） | 未再現 |
+| QI-GEO 解説記事: https://blog.routeflags.com/2026/12/19/query-implied-geo/ | 上記 QI-GEO の解説 | `documents/plan.md` §2 の「本プロジェクトの研究対象」 |
+
+## 3. 現在の状況（2026-12-21 時点）
+
+### 3.1 目的に対してできていること
+
+| 目的の構成要素 | 状態 | 根拠 |
+|---|---|---|
+| GEO（上流）9 手法・指標の再現 | 完了 | `third_party/geo_optim/`（SHA-256 一致）、`src/qigeo/optimizers/original_geo.py`、`benchmarks/metrics/objective.py` |
+| 評価基盤（GEO-Bench ローダー・指標・派生指標・ランナー・manifest・費用・キャッシュ） | 完了 | `benchmarks/runner.py`、`benchmarks/metrics/`、817 passed |
+| QI-GEO 本体の実装 | 完了 | `src/qigeo/optimizers/qi_geo/`（段階 01〜08、追記型局所編集、ガードレール、診断） |
+| 自社 CBX ページのベースライン | 完了 | 17 クエリで生成AI検索の引用 0/17（`docs/live-validation-protocol.md` §6） |
+| **論文の数値の再現（GEO-Bench 上で +15.9% / +17.6% / 0.657→0.726 を確かめる）** | **未実施** | GEO-Bench は最小スモーク（1 クエリ・5 文書・`identity` + `statistics_addition`）のみ。主観 G-Eval は実装済みだが既定無効で未実行。ExtendedGEOBench は非公開のため対象外（U1） |
+| 日本語・自社コンテンツでの検証（H4 の一部） | 一部実施 | 自社 CBX ページ × 実クエリ 17 本で H1/H2 を実測。実 GSE サービス横断は未実施 |
+| 実サービスでの総合効果（関門①＋②、L2） | 未実施 | 記事改稿・コンテンツゲート・予算承認待ち（protocol §8） |
+
+### 3.2 検証結果（事前登録の閾値は一貫して変更していない）
+
+| 仮説 | 判定 | エビデンス |
+|---|---|---|
+| H1（クエリなしで意図推定） | **不支持**（LLM 判定 4 回） | カバレッジ 47.1% → 41.2% → 11.8%（主クエリ 3 回）、11.8%（言い換え 17 本）。見出しベースライン 100%、同数ベースライン 58.8% / 41.2% / 70.6%。妥当性 5/5。人手 2 名の判定は未実施（キットは `benchmarks/live/qi_geo_h1_human.py`） |
+| H2（局所編集で引用率向上） | **不支持**（改善の証拠なし） | 固定プール本実験（9 評価クエリ・回答 324 本）: `pawc` は `qi_geo` 0.8000 vs `identity` 0.8304（mean_gain −0.0304、WTR 0.4444、95% CI [−0.0776, +0.0197]）。パイロット（2 クエリ・回答 6 本）では +0.0667 だったが再現せず。`citation_rate` は固定プールで全条件 1.0 の天井 |
+| H3（表現耐性） | 第一歩のみ | 言い換え 17 本での H1 カバレッジ 11.8%（主クエリの変動幅内） |
+| H4（日本語・実サービス） | 未実施 | 日本語 CBX ページでの実装・計測までは実施 |
+| L2（公開後の総合効果） | 未実施 | 改稿・コンテンツゲート・予算承認待ち |
+
+- QI-GEO の編集は本実験でも**採用 1 件（+110 文字）・破棄 4 件**（`protected_section` 2、`anchor_already_edited` 2）。CBX 記事は規制・安全性・医療の話題中心で、ガードレールが自動採用を拒否するため編集件数が小さい（ガードレールは緩めていない）。
+- 費用（記録額、トークン単価＋#17 以降は `web_search` 追加課金込み）: 合計 2.562006 USD（#17 以前の `web_search` 換算 +約 0.42 USD を含めると約 2.98 USD、実請求額は未確認）。
+
+### 3.3 実装の要点
+
+- 最適化は評価クエリを受け取らない構造（`Optimizer.optimize(document, context)`、`OptimizationContext` に `query` フィールドなし）。テストでプロンプト・引数への混入を検査。
+- QI-GEO: 段階 01 文書抽出（最大 800 文字の段落ブロック）→ 02 共参照解決（mention→entity 置換）→ 03 関係抽出 → 04 KG 対応付け → 05 1 ホップ拡張＋coverage map → 06 情報ギャップ検出 → 07 convergence ランキング → 08 追記型局所編集（`{anchor_id, addition, grounding}`）。
+- ガードレール（既定有効、緩めない）: 数値の創作禁止、引用・URL・出典の創作禁止、局所性（他ブロックはバイト一致）、保護セクション（規制・法律・薬機法・指定薬物・安全性・医療・用量・用法・副作用 → 自動採用せず人手レビュー）、主張保持チェック（LLM ルーブリック）。
+- 保護セクションの提案は `benchmarks/live/qi_geo_review.py` で人手レビュー（`export` → `approve`/`reject` → `apply`）。
+- 2 関門モデル: 関門①（検索候補に拾われるか）と関門②（回答で引用されるか）。固定プール評価は関門②のみ、ライブ計測は関門①＋②。
+- 指標: paper モード（`word_count_impression` 式(2)、`pawc` 式(3)）と legacy 上流モードの 2 系統、`citation_rate`、派生指標（Mean Gain / Win-Tie Rate / Worst-Case Performance / Downside Risk、IF-GEO 式）。
+
+### 3.4 issue の状況（smapira/query-implied-geo-benchmark）
+
+完了・クローズ済み:
+- #1〜#7: ライブ検証（CBX ページ取り込み、`web_search` クライアント、ベースライン計測、固定プール比較、L2 設計、QI-GEO 接続設計、ドキュメント整備）
+- #8〜#16: QI-GEO 実装（段階 01〜08・ガードレール・診断・ランナー統合・H1 パイロット・追記型局所編集）と修正（#15 ブロック分割・出力上限、#16 編集設計）。トラッキング #14
+- #17〜#22: 次期検証（`web_search` 追加課金の pricing 反映、H3 言い換えクエリ、H2 本実験、保護セクション人手レビュー、人手 H1 判定キット、最終整備）。トラッキング #23
+
+オープン（`human-action` ラベル、人手・承認待ち）:
+- #24 H1 人手判定（2 名ブラインド）の実施・回収（$0）
+- #25 保護セクション編集提案の 2 名レビューと候補文書作成（$0）
+- #26 L2 公開後計測（コンテンツゲート・予算承認待ち、約 $9.18、上限 15 USD）
+- #27 H2 固定プール本実験の独立 2 回目（約 $1.3、上限 5 USD）
+- #28 H3/H4 本格検証の設計と実施
+- #29 `web_search` 実請求額の確認と pricing 前提の確定（$0）
+
+### 3.5 次に優先する未実施項目
+
+1. **GEO-Bench 上での QI-GEO 再現実験**（論文の表と同じ指標・設定で +15.9% / +17.6% / 0.657→0.726 を追試し、論文と突き合わせる）。主観 G-Eval の有効化と費用見積りが先に必要。
+2. 人手 H1 判定（#24）と保護セクションの実レビュー（#25）。
+3. L2 公開後計測（#26）。
+4. H2 独立 2 回目（#27）、H3/H4 本格検証（#28）、実請求額の確認（#29）。
+
+## 4. 主要ドキュメント
+
+- `README.md` — セットアップ・実行方法・構成・原論文との差異
+- `documents/plan.md` — Phase 0〜6 の計画書（ミッション・DoD）
+- `documents/schedule.md` — 直列タスク計画（E1〜E21、QI-GEO Q1〜Q6・Q4.5・Q4.6、次期検証 R1〜R6）
+- `docs/live-validation-protocol.md` — ライブ検証プロトコル 第 6 版（§1〜§10 設計と結果、§11 実装・検証記録、§11.10 保護セクションのレビュー、§11.11 人手 H1 判定）
+- `documents/qi-geo-checklist.md` — QI-GEO 実装（#8〜#16）と次期検証（#17〜#22）の完了確認・費用・混入チェック
+- `documents/live-validation-checklist.md` — ライブ検証（#1〜#7）の完了確認
+- `docs/reproduction-protocol.md` — 固定プール GEO-Bench の再現手順・実測記録
+- `docs/dod-checklist.md` — Definition of Done の判定と根拠
+- `docs/upstream-integration.md`、`docs/adr/0001-upstream-integration.md`、`THIRD_PARTY_NOTICES.md`、`third_party/geo_optim/UPSTREAM.md` — 上流取り込みとライセンス
+
+## 5. よく使うコマンド
+
+```sh
+# 検証（4 コマンド。すべて成功させる）
+uv run ruff check .
+uv run ruff format --check .
+uv run pytest -q                    # 817 passed（2026-12-21 時点、ネットワーク不要）
+uv run python tools/verify_provenance.py
+
+# Fake LLM・費用 0 のスモーク
+uv run python benchmarks/runner.py --config configs/smoke.yaml
+
+# 実 LLM（API キーは環境変数で渡す。.env はコミットしない）
+set -a; . ./.env; set +a
+uv run python benchmarks/live/runner.py --config configs/live-cbx.yaml              # ライブ引用計測（ベースライン）
+uv run python benchmarks/live/pool_runner.py --config configs/live-cbx-full-pool.yaml   # 固定プール H2 本実験（上限 5 USD）
+uv run python benchmarks/live/qi_geo_h1.py --config configs/live-cbx-qi-geo-h1.yaml     # H1 パイロット
+uv run python benchmarks/live/qi_geo_review.py export --run-id <run_id>             # 保護セクションのレビューキュー
+uv run python benchmarks/live/qi_geo_h1_human.py export --run-id <run_id> --reviewer 1 # 人手 H1 判定シート
+```
+
+## 6. 運用ルール・制約（必ず守る）
+
+- **コミットしないもの**: API キー等の秘密情報（`.env`）、`experiments/`（生データ・診断・最適化文書・レビュー/盲検シート・キャッシュ）、`.cassettes/`、GSC の生値（表示回数・クリック数・表示順位・取得 JSON）、顧客情報、取得した第三者ページ本文、生成AI検索の回答本文、GEO-Bench のデータ内容（CC BY-SA 4.0）。これらは `experiments/<run_id>/` にのみ保存する。`.gitignore` 済み。
+- **本番記事はこのリポジトリから編集しない**。CBX ページの改稿は別リポジトリ・サイト側のコンテンツゲートを通す（protocol §5.1）。
+- **評価用クエリを最適化に渡さない**（データリーク防止）。テストで固定している。
+- **事前登録の判定基準・閾値・クエリセットを結果に合わせて変更しない**（H1: カバレッジ ≥50% かつ見出し比 +20pt、妥当性 ≥70%）。
+- **QI-GEO のプロンプト・閾値・ガードレールを検証結果に合わせて緩めない**。保護セクションの自動採用は行わず人手レビュー（protocol §9.6・§11.10）。
+- **実 API の予算上限**: 実行前に見積りを確認し、上限を超える見込みなら実行しない（H1 1 USD、H2 本実験 5 USD、L2 15 USD など）。`configs/pricing.yaml` の単価は要確認（`web_search` は $10/1k calls を前提値として採用）。
+- **ライセンス**: リポジトリ本体は GPL-3.0-or-later（`LICENSE`）。`third_party/geo_optim/` は上流どおり Apache-2.0（`third_party/geo_optim/LICENSE`、CRLF 維持、SHA-256 `1eb85fc9…`）。`third_party/` の改行を壊さない。
+- **テストはネットワーク不要**（Fake LLM・合成データ・socket 遮断）。実記事本文・第三者本文をテストに使わない。
+- **ドキュメントは日本語**。実測値を記録し、不支持・結論不能も正直に書く。
+- リポジトリは GitHub 上 PUBLIC。`documents/plan.md` は変更しない（Phase 5 時点のスコープ記述として保持し、変更は protocol / checklist に記録）。
+- 役割分担: worker サブスレッドが実装（隔離 worktree）、親がレビュー・テスト・実測値の確認・コミット・push・issue クローズを行う。
+
+## 7. 作業記録（時系列）
+
+| フェーズ | 内容 | 結果・記録 |
+|---|---|---|
+| Phase 0〜6（E1〜E21、コミット `647db06`〜） | 上流 GEO の取り込み（vendored、9 手法・指標・G-Eval プロンプト）、評価基盤、QI-GEO スタブ、実 LLM スモーク、再現性検証、README/DoD | DoD 15 項目達成。実 LLM スモーク 1 クエリ 5 文書で $0.028、再現性: Fake 完全一致・実 LLM は非決定的。QI-GEO 本体は Phase 5 ではスコープ外 |
+| ライセンス（`99e7c11`） | GPL-3.0-or-later を追加、README §10 を「ライセンス・機密性」に更新 | `third_party/geo_optim` は Apache-2.0 のまま |
+| ライブ検証（#1〜#7、`2a4d8b1`〜`bad0d6b`） | 自社 CBX ページ（20,181 文字）とクエリ 17 本（GSC 14 + 記事 3）、`web_search` クライアント、ライブ計測ランナー、固定プール比較、L2 設計、QI-GEO 接続設計 | ベースライン: 対象ページ引用 0/17、サイト引用 0/17（費用 0.116 USD、トークン単価のみ）。固定プール 5 クエリ中 2 評価（`identity` 0.8972 が最大、結論不能）。波及: 記事抽出の User-Agent 差、URL 正規化の共通化、引用係数の整理 |
+| QI-GEO 実装（#8〜#16、`3cd8c55`〜`5ca0d82`） | 段階 01〜08、`QiGeoConfig`、ガードレール、診断、ランナー統合（`qi_geo:` 設定）、H1 パイロット。修正 #15（単一行記事の文境界分割・出力トークン上限）、#16（追記型局所編集・段階 03 スキーマ簡潔化） | H1: 3 回とも不支持（47.1% → 41.2% → 11.8%）。#16 で採用編集 1 件（+98 文字）。論文 §IV.E に合わせて編集を置換型→追記型に変更 |
+| 次期検証（#17〜#22、`117264c`〜`19ec696`） | `web_search` 追加課金（$10/1k calls）を pricing と費用計算に反映、H3 言い換え 17 本での H1 評価、固定プール本実験、保護セクションの人手レビュー（`qi_geo_review.py`）、人手 H1 判定キット（`qi_geo_h1_human.py`）、ドキュメント最終化 | H3 言い換え: 11.8%（不支持）。H2 本実験（9 評価クエリ・回答 324 本、費用 1.308 USD）: `pawc` `identity` 0.8304 / `qi_geo` 0.8000 / `generic_llm` 0.7387、`qi_geo` mean_gain −0.0304、95% CI [−0.0776, +0.0197] → **改善の証拠なし（不支持）**。波及: `article.py` の `RecursionError` 修正、`append_addition` の改行位置修正 |
+
+最終検証（2026-12-21、この worktree）: `uv run ruff check .` → All checks passed! / `uv run ruff format --check .` → 101 files already formatted / `uv run pytest -q` → **817 passed**（unit 804 + integration 13）/ `uv run python tools/verify_provenance.py` → OK。追跡ファイル 156、混入チェック 0 件（秘密情報・GSC 生値・第三者本文・実記事本文・レビュー/盲検シート）。
