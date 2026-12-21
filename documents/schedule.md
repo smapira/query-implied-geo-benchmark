@@ -94,7 +94,7 @@
 |---|---|---|---|
 | S1 | 完了 | ドキュメント整合チェックの恒久化（#30） | `tools/check_docs_consistency.py`, `tests/unit/test_docs_consistency.py`, 既存の不整合修正 |
 | S2 | 完了 | オーナー向けワンストップ検証（#31） | `tools/owner_check.py`（21 項目オフライン確認）, `docs/owner-runbook.md`, `tests/unit/test_owner_check.py` |
-| S3 | 未着手 | 承認済み編集を H2/H1 計測に反映（#32） | `review_file` 対応（`pool_runner.py` / `qi_geo_review.py` 共通化） |
+| S3 | 完了 | 承認済み編集を H2/H1 計測に反映（#32） | `apply_approved_edits` 共通化、`review_file` キー（`pool_runner.py` / `qi_geo_h1.py`）、manifest の `review` 記録、protocol §11.10.9 |
 | S4 | 未着手 | GEO-Bench 上での QI-GEO 再現実験（#33） | `configs/geobench-qi-geo.yaml`, G-Eval 有効化, `docs/reproduction-protocol.md` 追記（上限 15 USD） |
 | S5 | 未着手 | QA と最終整備（#34） | 6 コマンド確認, チェックリスト・AGENTS.md・schedule 最終化 |
 
