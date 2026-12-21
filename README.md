@@ -505,6 +505,7 @@ query-implied-geo-benchmark/
 - [docs/reproduction-protocol.md](docs/reproduction-protocol.md) — 再現実験プロトコル（実行手順・実測記録・再現性検証）
 - [AGENTS.md](AGENTS.md) — このリポジトリの目的（GEO / QI-GEO）・現在の状況・作業記録・運用ルール
 - [docs/live-validation-protocol.md](docs/live-validation-protocol.md) — ライブ検証プロトコル（CBX ページのベースライン計測・固定プール比較・公開後 L2 設計・QI-GEO 接続設計・QI-GEO 実装/検証記録 §11）
+- [docs/cli-guide.md](docs/cli-guide.md) — CLI ガイド（全コマンドの入力・出力・保存先・費用・終了コード）
 - [docs/owner-runbook.md](docs/owner-runbook.md) — オーナー向けランブック（オフライン確認・費用の安い順の実測メニュー・人手レビュー/H1 人手判定・結果の読み方・トラブル対処）
 - [documents/live-validation-checklist.md](documents/live-validation-checklist.md) — ライブ検証（issue #1〜#7）の完了状況・実測値・未実施事項・混入チェック
 - [documents/qi-geo-checklist.md](documents/qi-geo-checklist.md) — QI-GEO 実装フェーズ（issue #8〜#13・#15・#16、トラッキング #14）、次期検証（issue #17〜#22、トラッキング #23）、恒久対応フェーズ（issue #30〜#34、トラッキング #35）の完了状況・根拠・費用合計（7.58959575 USD）・未実施事項・混入チェック

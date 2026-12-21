@@ -1,6 +1,6 @@
 # オーナー向けランブック（QI-GEO 評価基盤）
 
-この 1 枚で、オーナーが「いま環境とツールの機構が正しいか」をオフラインで確認し、費用の安い順に実測を進められるようにする。背景（GEO / QI-GEO / この評価基盤の位置づけ）は [AGENTS.md](../AGENTS.md) §1、設計・判定基準・実測記録は [docs/live-validation-protocol.md](live-validation-protocol.md)、コマンド一覧と完了状況は [README.md](../README.md) §12 と [documents/qi-geo-checklist.md](../documents/qi-geo-checklist.md) を参照。
+この 1 枚で、オーナーが「いま環境とツールの機構が正しいか」をオフラインで確認し、費用の安い順に実測を進められるようにする。各コマンドの入出力の詳細は [cli-guide.md](cli-guide.md) を参照。背景（GEO / QI-GEO / この評価基盤の位置づけ）は [AGENTS.md](../AGENTS.md) §1、設計・判定基準・実測記録は [docs/live-validation-protocol.md](live-validation-protocol.md)、コマンド一覧と完了状況は [README.md](../README.md) §12 と [documents/qi-geo-checklist.md](../documents/qi-geo-checklist.md) を参照。
 
 ## このツールでできること
 
