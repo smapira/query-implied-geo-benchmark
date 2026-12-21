@@ -37,15 +37,24 @@ paths are resolved against the current working directory; a missing relative
              preserve_numbers, preserve_citations, require_claim_check,
              diagnostics: true|false}
     metrics: {objective_mode, pos_index_base, word_count_definition}
-    subjective: {enabled: false, scoring}
+    subjective: {enabled: false, scoring, max_items|null}
     cache: {enabled, path|null}
     pricing_path: configs/pricing.yaml
     experiments_dir: experiments
+    budget_usd: null
 
 ``cache.path: null`` stores the LLM JSONL cache at
-``<experiments_dir>/.cache/llm_cache.jsonl``. ``subjective.enabled: true`` is
-rejected for now because this runner does not wire the T4-5 G-Eval scorer into
-the pipeline.
+``<experiments_dir>/.cache/llm_cache.jsonl``. ``subjective.enabled: true``
+wires the T4-5 G-Eval scorer into the pipeline for the target source
+(``item.target_index``) of the first ``subjective.max_items`` items in run
+order (``null`` scores every item). Each scored item makes 7 metrics x n
+answers G-Eval calls per condition (baseline and optimized), so setting
+``max_items`` keeps the optional subjective evaluation on a small subset.
+Records for it are written with types ``subjective_baseline`` and
+``subjective`` at step 6, and derived metrics with metric ``subjective`` at
+step 7. ``budget_usd`` (optional, positive) stops the run after any LLM
+operation whose cumulative recorded cost exceeds the limit; it is enforced
+only when the pricing table prices every billable model.
 
 The ``qi_geo:`` section is optional and uses the keys of
 :class:`~qigeo.optimizers.qi_geo.config.QiGeoConfig` (protocol §9.3) plus
@@ -87,7 +96,13 @@ Each run writes one directory ``<experiments_dir>/<run_id>/``:
                          win_tie_rate, worst_case_performance, downside_risk
   8     ``summary``      final record: run totals (usage_total, cost_usd,
                          wall_time_sec, item_count, optimizers)
-  ===== ================ =====================================================
+  ===== ================ =================================================
+
+  When ``subjective.enabled`` is true, step 6 also writes
+  ``subjective_baseline`` (once per scored item) and ``subjective`` (per
+  scored item/optimizer) records, and step 7 additionally writes
+  ``derived_metrics`` with ``metric: "subjective"`` for the overall G-Eval
+  score.
 
   Step 8 (保存) is represented by the final ``summary`` record written after
   all result records are flushed, followed by the atomic ``manifest.json``
@@ -166,12 +181,17 @@ from benchmarks.metrics import (
 )
 from benchmarks.metrics.cost import PricingTable
 from benchmarks.metrics.objective import ObjectiveMode, WordCountDefinition
+from benchmarks.metrics.subjective import (
+    average_subjective_score,
+    subjective_impression,
+)
 from benchmarks.qi_geo_config import (
     QiGeoSection,
     QiGeoSectionError,
     create_optimizers,
     parse_qi_geo_section,
 )
+from qigeo.adapters.upstream_prompts import GEVAL_PROMPT_NAMES
 from qigeo.llm import (
     CachedLLMClient,
     FakeLLMClient,
@@ -219,17 +239,22 @@ _TOP_LEVEL_KEYS = frozenset(
         "cache",
         "pricing_path",
         "experiments_dir",
+        "budget_usd",
     }
 )
 _DATASET_KEYS = frozenset({"split", "revision", "limit", "seed"})
 _LLM_KEYS = frozenset({"provider", "base_url", "timeout_sec", "max_attempts", "max_tokens_param"})
 _METRICS_KEYS = frozenset({"objective_mode", "pos_index_base", "word_count_definition"})
-_SUBJECTIVE_KEYS = frozenset({"enabled", "scoring"})
+_SUBJECTIVE_KEYS = frozenset({"enabled", "scoring", "max_items"})
 _CACHE_KEYS = frozenset({"enabled", "path"})
 
 
 class ConfigError(ValueError):
     """Raised when a runner configuration file is invalid or unsupported."""
+
+
+class BudgetExceededError(RuntimeError):
+    """Raised when the cumulative recorded cost exceeds ``budget_usd``."""
 
 
 @dataclass(frozen=True)
@@ -284,9 +309,10 @@ class MetricsConfig:
 class SubjectiveConfig:
     enabled: bool
     scoring: str
+    max_items: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {"enabled": self.enabled, "scoring": self.scoring}
+        return {"enabled": self.enabled, "scoring": self.scoring, "max_items": self.max_items}
 
 
 @dataclass(frozen=True)
@@ -315,6 +341,7 @@ class RunnerConfig:
     cache: CacheConfig
     pricing_path: str
     experiments_dir: str
+    budget_usd: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Return the effective configuration as JSON-compatible data."""
@@ -332,6 +359,7 @@ class RunnerConfig:
             "cache": self.cache.to_dict(),
             "pricing_path": self.pricing_path,
             "experiments_dir": self.experiments_dir,
+            "budget_usd": self.budget_usd,
         }
 
 
@@ -517,12 +545,14 @@ def parse_config(data: Any) -> RunnerConfig:
             "subjective.scoring must be one of "
             f"({', '.join(sorted(SUPPORTED_SCORING_MODES))}), got {subjective_scoring!r}"
         )
-    if subjective_enabled:
-        raise ConfigError(
-            "subjective.enabled=true is not supported by benchmarks/runner.py in this phase; "
-            "keep it false (benchmarks.metrics.subjective provides the G-Eval scorer)."
-        )
-    subjective = SubjectiveConfig(enabled=subjective_enabled, scoring=subjective_scoring)
+    subjective_max_items = _as_optional_int(
+        subjective_raw.get("max_items"), "subjective.max_items", minimum=1
+    )
+    subjective = SubjectiveConfig(
+        enabled=subjective_enabled,
+        scoring=subjective_scoring,
+        max_items=subjective_max_items,
+    )
 
     cache_raw = _section(data, "cache", _CACHE_KEYS)
     cache = CacheConfig(
@@ -542,6 +572,12 @@ def parse_config(data: Any) -> RunnerConfig:
     n = _as_int(data.get("n", DEFAULT_N), "n", minimum=1)
     max_tokens = _as_int(data.get("max_tokens", DEFAULT_MAX_TOKENS), "max_tokens", minimum=1)
     optimizers = _parse_optimizers(data)
+    raw_budget = data.get("budget_usd")
+    budget_usd = (
+        None
+        if raw_budget is None
+        else _as_number(raw_budget, "budget_usd", minimum=0.0, exclusive_minimum=True)
+    )
 
     return RunnerConfig(
         dataset=dataset,
@@ -559,7 +595,26 @@ def parse_config(data: Any) -> RunnerConfig:
         experiments_dir=_as_str(
             data.get("experiments_dir", DEFAULT_EXPERIMENTS_DIR), "experiments_dir"
         ),
+        budget_usd=budget_usd,
     )
+
+
+def apply_overrides(
+    config: RunnerConfig,
+    *,
+    limit: int | None = None,
+    experiments_dir: str | None = None,
+) -> RunnerConfig:
+    """Return *config* with optional CLI overrides applied and validated."""
+    if limit is not None:
+        validated_limit = _as_int(limit, "dataset.limit", minimum=0)
+        config = replace(config, dataset=replace(config.dataset, limit=validated_limit))
+    if experiments_dir is not None:
+        config = replace(
+            config,
+            experiments_dir=_as_str(experiments_dir, "experiments_dir"),
+        )
+    return config
 
 
 def load_config(path: str | os.PathLike[str] = DEFAULT_CONFIG_PATH) -> RunnerConfig:
@@ -800,6 +855,26 @@ def _combine_costs(costs: Sequence[float | None]) -> float | None:
     return sum(cost for cost in costs if cost is not None)
 
 
+def _check_budget(
+    tracker: _UsageTracker,
+    pricing: PricingTable,
+    budget_usd: float | None,
+) -> None:
+    """Raise :class:`BudgetExceededError` when cumulative cost exceeds the limit.
+
+    A ``None`` budget disables the check. An unknown cost (a billable model
+    without a pricing entry) is left to the warning emitted by
+    :func:`_cost_for_usage` and does not trigger the budget guard.
+    """
+    if budget_usd is None:
+        return
+    cost = _cost_for_usage(tracker.snapshot(), pricing)
+    if cost is not None and cost > budget_usd:
+        raise BudgetExceededError(
+            f"cumulative recorded cost {cost:.6f} USD exceeded budget_usd={budget_usd:.6f}"
+        )
+
+
 def _replace_target_source(item: BenchItem, optimized_text: str) -> BenchItem:
     """Return *item* with only the target source's ``cleaned_text`` replaced."""
     target = item.sources[item.target_index]
@@ -904,6 +979,111 @@ def _comparison_deltas(
         metric: _metric_value(optimized, metric) - _metric_value(baseline, metric)
         for metric in NUMERIC_METRICS
     }
+
+
+def _subjective_scores_for_answers(
+    item: BenchItem,
+    answers: Sequence[GeneratedAnswer],
+    *,
+    llm: LLMClient,
+    model: str,
+    scoring: str,
+) -> dict[str, Any]:
+    """Score *answers* on the seven G-Eval metrics for the target source.
+
+    Returns per-answer scores, per-metric means over non-``None`` scores, and
+    the overall mean of per-answer averages (``score``). Failed scores stay
+    ``None`` and are excluded from the means.
+    """
+    metric_names = list(GEVAL_PROMPT_NAMES)
+    per_metric_values: dict[str, list[float]] = {metric: [] for metric in metric_names}
+    answer_scores: list[dict[str, Any]] = []
+    for answer in answers:
+        scores = subjective_impression(
+            item,
+            answer.text,
+            source_index=item.target_index,
+            llm=llm,
+            model=model,
+            scoring=scoring,  # type: ignore[arg-type]
+        )
+        mean = average_subjective_score(scores)
+        for metric in metric_names:
+            value = scores.get(metric)
+            if value is not None:
+                per_metric_values[metric].append(value)
+        answer_scores.append(
+            {
+                "answer_index": answer.answer_index,
+                "metrics": {metric: scores.get(metric) for metric in metric_names},
+                "mean": mean,
+            }
+        )
+    metric_means: dict[str, float | None] = {
+        metric: (sum(values) / len(values) if values else None)
+        for metric, values in per_metric_values.items()
+    }
+    valid_means = [entry["mean"] for entry in answer_scores if entry["mean"] is not None]
+    score = sum(valid_means) / len(valid_means) if valid_means else None
+    return {
+        "source_index": item.target_index,
+        "answer_count": len(answers),
+        "scored_answer_count": len(valid_means),
+        "answer_scores": answer_scores,
+        "metric_means": metric_means,
+        "score": score,
+    }
+
+
+def _subjective_delta(
+    baseline: Mapping[str, Any],
+    optimized: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Return the optimized minus baseline G-Eval difference."""
+    baseline_score = baseline.get("score")
+    optimized_score = optimized.get("score")
+    score_delta = (
+        float(optimized_score) - float(baseline_score)
+        if baseline_score is not None and optimized_score is not None
+        else None
+    )
+    baseline_means = baseline.get("metric_means", {})
+    optimized_means = optimized.get("metric_means", {})
+    metric_deltas: dict[str, float | None] = {}
+    for metric in GEVAL_PROMPT_NAMES:
+        baseline_value = baseline_means.get(metric)
+        optimized_value = optimized_means.get(metric)
+        metric_deltas[metric] = (
+            float(optimized_value) - float(baseline_value)
+            if baseline_value is not None and optimized_value is not None
+            else None
+        )
+    return {"score": score_delta, "metric_means": metric_deltas}
+
+
+def _measure_subjective(
+    item: BenchItem,
+    answers: Sequence[GeneratedAnswer],
+    *,
+    llm: LLMClient,
+    model: str,
+    scoring: str,
+    tracker: _UsageTracker,
+    pricing: PricingTable,
+) -> tuple[dict[str, Any], dict[str, int], float | None, float]:
+    """Score *answers*, returning scores, usage, cost and wall time."""
+    started = time.perf_counter()
+    before = tracker.snapshot()
+    scores = _subjective_scores_for_answers(
+        item,
+        answers,
+        llm=llm,
+        model=model,
+        scoring=scoring,
+    )
+    wall = time.perf_counter() - started
+    usage_map = _usage_delta(tracker.snapshot(), before)
+    return scores, _aggregate_usage(usage_map), _cost_for_usage(usage_map, pricing), wall
 
 
 class _ResultWriter:
@@ -1014,6 +1194,8 @@ def run_benchmark(
                     "limit": resolved_config.dataset.limit,
                     "seed": resolved_config.dataset.seed,
                     "item_count": len(items),
+                    "subjective_enabled": resolved_config.subjective.enabled,
+                    "subjective_max_items": resolved_config.subjective.max_items,
                 }
             )
 
@@ -1032,10 +1214,20 @@ def run_benchmark(
                 name: {metric: [] for metric in NUMERIC_METRICS}
                 for name in resolved_config.optimizers
             }
+            subjective_pairs: dict[str, list[tuple[float, float]]] = {
+                name: [] for name in resolved_config.optimizers
+            }
+            subjective_item_count = 0
 
-            for item in items:
+            for item_index, item in enumerate(items):
                 n_sources = len(item.sources)
                 target_index = item.target_index
+                subjective_for_item = resolved_config.subjective.enabled and (
+                    resolved_config.subjective.max_items is None
+                    or item_index < resolved_config.subjective.max_items
+                )
+                baseline_subjective: dict[str, Any] | None = None
+                baseline_subjective_summary: dict[str, Any] | None = None
 
                 # Step 2: baseline answers with the unoptimized target document.
                 baseline_started = time.perf_counter()
@@ -1065,8 +1257,46 @@ def run_benchmark(
                         "wall_time_sec": baseline_wall,
                     }
                 )
+                _check_budget(tracker, pricing, resolved_config.budget_usd)
                 baseline_metrics = _evaluate_answers(item, baseline_answers, resolved_config)
                 baseline_citations = _serialize_citations(baseline_answers, n_sources)
+
+                if subjective_for_item:
+                    subjective_item_count += 1
+                    (
+                        baseline_subjective,
+                        baseline_subj_usage,
+                        baseline_subj_cost,
+                        baseline_subj_wall,
+                    ) = _measure_subjective(
+                        item,
+                        baseline_answers,
+                        llm=tracked_llm,
+                        model=resolved_config.model,
+                        scoring=resolved_config.subjective.scoring,
+                        tracker=tracker,
+                        pricing=pricing,
+                    )
+                    _check_budget(tracker, pricing, resolved_config.budget_usd)
+                    writer.write(
+                        {
+                            "type": "subjective_baseline",
+                            "step": 6,
+                            "item_id": item.item_id,
+                            "target_index": target_index,
+                            "source_index": target_index,
+                            "scores": baseline_subjective,
+                            "usage": baseline_subj_usage,
+                            "cost_usd": baseline_subj_cost,
+                            "wall_time_sec": baseline_subj_wall,
+                        }
+                    )
+                    baseline_subjective_summary = {
+                        "score": baseline_subjective["score"],
+                        "metric_means": baseline_subjective["metric_means"],
+                        "answer_count": baseline_subjective["answer_count"],
+                        "scored_answer_count": baseline_subjective["scored_answer_count"],
+                    }
 
                 for optimizer_name in resolved_config.optimizers:
                     optimizer = optimizers[optimizer_name]
@@ -1097,6 +1327,7 @@ def run_benchmark(
                             "wall_time_sec": optimize_wall,
                         }
                     )
+                    _check_budget(tracker, pricing, resolved_config.budget_usd)
 
                     # Step 4: generate answers for the optimized item.
                     optimized_item = _replace_target_source(item, optimized_document.text)
@@ -1127,6 +1358,7 @@ def run_benchmark(
                             "wall_time_sec": answers_wall,
                         }
                     )
+                    _check_budget(tracker, pricing, resolved_config.budget_usd)
 
                     # Step 5: citation extraction for baseline and optimized answers.
                     optimized_citations = _serialize_citations(optimized_answers, n_sources)
@@ -1156,10 +1388,57 @@ def run_benchmark(
                         }
                     )
 
+                    segment_costs: list[float | None] = [optimize_cost, answers_cost]
+                    if subjective_for_item and baseline_subjective is not None:
+                        assert baseline_subjective_summary is not None
+                        (
+                            optimized_subjective,
+                            optimized_subj_usage,
+                            optimized_subj_cost,
+                            optimized_subj_wall,
+                        ) = _measure_subjective(
+                            item,
+                            optimized_answers,
+                            llm=tracked_llm,
+                            model=resolved_config.model,
+                            scoring=resolved_config.subjective.scoring,
+                            tracker=tracker,
+                            pricing=pricing,
+                        )
+                        _check_budget(tracker, pricing, resolved_config.budget_usd)
+                        delta = _subjective_delta(baseline_subjective, optimized_subjective)
+                        writer.write(
+                            {
+                                "type": "subjective",
+                                "step": 6,
+                                "item_id": item.item_id,
+                                "optimizer": optimizer_name,
+                                "target_index": target_index,
+                                "source_index": target_index,
+                                "baseline": baseline_subjective_summary,
+                                "optimized": optimized_subjective,
+                                "delta": delta,
+                                "usage": optimized_subj_usage,
+                                "cost_usd": optimized_subj_cost,
+                                "wall_time_sec": optimized_subj_wall,
+                            }
+                        )
+                        segment_costs.append(optimized_subj_cost)
+                        if (
+                            baseline_subjective["score"] is not None
+                            and optimized_subjective["score"] is not None
+                        ):
+                            subjective_pairs[optimizer_name].append(
+                                (
+                                    float(baseline_subjective["score"]),
+                                    float(optimized_subjective["score"]),
+                                )
+                            )
+
                     # Step 7: per-item comparison and unit result record.
                     segment_usage_map = _usage_delta(tracker.snapshot(), optimizer_before)
                     segment_usage = _aggregate_usage(segment_usage_map)
-                    segment_cost = _combine_costs([optimize_cost, answers_cost])
+                    segment_cost = _combine_costs(segment_costs)
                     segment_wall = time.perf_counter() - optimizer_started
                     writer.write(
                         {
@@ -1220,6 +1499,38 @@ def run_benchmark(
                         }
                     )
 
+            if resolved_config.subjective.enabled:
+                for optimizer_name in resolved_config.optimizers:
+                    pairs = subjective_pairs[optimizer_name]
+                    if pairs:
+                        baseline_values = [baseline for baseline, _ in pairs]
+                        optimized_values = [optimized for _, optimized in pairs]
+                        subjective_values: dict[str, float | None] = {
+                            "mean_gain": mean_gain(baseline_values, optimized_values),
+                            "win_tie_rate": win_tie_rate(baseline_values, optimized_values),
+                            "worst_case_performance": worst_case_performance(
+                                baseline_values, optimized_values
+                            ),
+                            "downside_risk": downside_risk(baseline_values, optimized_values),
+                        }
+                    else:
+                        subjective_values = {
+                            "mean_gain": None,
+                            "win_tie_rate": None,
+                            "worst_case_performance": None,
+                            "downside_risk": None,
+                        }
+                    writer.write(
+                        {
+                            "type": "derived_metrics",
+                            "step": 7,
+                            "optimizer": optimizer_name,
+                            "metric": "subjective",
+                            "item_count": len(pairs),
+                            "values": subjective_values,
+                        }
+                    )
+
             # Step 8: final summary record; manifest is written after closing.
             total_usage_map = tracker.snapshot()
             total_usage = _aggregate_usage(total_usage_map)
@@ -1234,6 +1545,8 @@ def run_benchmark(
                     "dataset_revision": resolved_config.dataset.revision,
                     "item_count": len(items),
                     "optimizers": list(resolved_config.optimizers),
+                    "subjective_enabled": resolved_config.subjective.enabled,
+                    "subjective_item_count": subjective_item_count,
                     "usage_total": total_usage,
                     "cost_usd": total_cost,
                     "wall_time_sec": total_wall,
@@ -1269,14 +1582,39 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="validate the configuration without running the pipeline",
     )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="override dataset.limit for this run (small-scale validation)",
+    )
+    parser.add_argument(
+        "--experiments-dir",
+        default=None,
+        help="override experiments_dir for this run",
+    )
     return parser
 
 
-def _dry_run(config_path: str) -> int:
-    config = load_config(config_path)
+def _dry_run(
+    config_path: str,
+    *,
+    limit: int | None = None,
+    experiments_dir: str | None = None,
+) -> int:
+    config = apply_overrides(
+        load_config(config_path),
+        limit=limit,
+        experiments_dir=experiments_dir,
+    )
+    budget = "null" if config.budget_usd is None else f"{config.budget_usd:g}"
     print(
         f"dry_run=true model={config.model} optimizers={','.join(config.optimizers)} "
         f"n={config.n} max_tokens={config.max_tokens} "
+        f"dataset_limit={config.dataset.limit} dataset_seed={config.dataset.seed} "
+        f"subjective_enabled={str(config.subjective.enabled).lower()} "
+        f"subjective_max_items={config.subjective.max_items} "
+        f"budget_usd={budget} "
         f"qi_geo_max_gaps={config.qi_geo.config.max_gaps} "
         f"qi_geo_diagnostics={str(config.qi_geo.diagnostics).lower()} "
         f"experiments_dir={config.experiments_dir}"
@@ -1289,8 +1627,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         if args.dry_run:
-            return _dry_run(args.config)
-        outcome = run_benchmark(args.config)
+            return _dry_run(
+                args.config,
+                limit=args.limit,
+                experiments_dir=args.experiments_dir,
+            )
+        config = apply_overrides(
+            load_config(args.config),
+            limit=args.limit,
+            experiments_dir=args.experiments_dir,
+        )
+        outcome = run_benchmark(config)
     except Exception as exc:
         print(f"runner error: {_format_error(exc)}", file=sys.stderr)
         return 1

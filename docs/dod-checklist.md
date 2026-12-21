@@ -131,7 +131,7 @@
   - `tests/unit/test_objective_metrics.py`（9 件。`test_word_count_impression_matches_paper_equation`, `test_pawc_matches_paper_equation`, `test_legacy_upstream_mode_returns_upstream_values` など）
   - `tests/unit/test_derived_metrics.py`（7 件）、`tests/unit/test_subjective.py`（16 件）、`tests/unit/test_cost.py`（10 件）、`tests/unit/test_upstream_metrics.py`（6 件）
 - 実行記録: E19 / E20 の `results.jsonl` に `evaluation`（`citation_rate` / `word_count_impression` / `pawc`）と `comparison` / `derived_metrics` を記録（`docs/reproduction-protocol.md` §6.1, §7.2）。E19 の `paper` モード値は baseline `citation_rate: 1.0`, `word_count_impression: 0.25685`, `pawc: 0.19177`、optimized `1.0`, `0.16770`, `0.11983`（m=1 の参考値）。
-- 制約: 主観指標（G-Eval）は既定無効（U9）で、現フェーズのランナーは `subjective.enabled: true` を受け付けない（`configs/default.yaml`、`benchmarks/runner.py`）。README §5 の Mention Rate / Factual Accuracy / Semantic Preservation はスコープ外（U11）。
+- 制約: 主観指標（G-Eval）は既定無効（U9、`configs/default.yaml`）。issue #33 で `benchmarks/runner.py` は `subjective.enabled: true`（対象文書を 7 観点 × `n` 回答 × 2 条件、`subjective.max_items` で先頭 N 件に限定）を受け付けるようにした。README §5 の Mention Rate / Factual Accuracy / Semantic Preservation はスコープ外（U11）。
 
 ### 2.10 独自アルゴリズムを追加できる
 
@@ -199,11 +199,11 @@
 - **初回コミット前の Git 状態**: `manifest.json` の `git_sha` は `null`、`dirty` は `true`。初回コミット後に 40 桁のコミット SHA が記録される。再現時は `git_sha` / `dirty` / `uv_lock_sha256` / `dataset_revision` / `upstream_commit` / `config` を照合する（`docs/reproduction-protocol.md` §2.7, §7.4）。
 - **単価はサンプル・要確認**: `configs/pricing.yaml` の `gpt-5.4-mini` / `gpt-5.4-mini-2026-03-17` の単価は 2026-12-20 時点のサンプル値。`web_search` は #17 で `web_search_per_1000_calls_usd: 10.00`（確認日 2026-12-21 UTC、`gpt-5.4-mini` 固有料率は未公表のため GA `web_search` の既定料金を前提）を追加し、呼び出し回数と費用を記録する。実際の請求額は利用するエンドポイントの価格ページで確認し、必要なら単価表と `docs/real-smoke-cost-estimate.md` を更新する。単価未登録のまま課金トークンが発生すると `cost_usd` は `null` になる（警告あり）。
 - **QI-GEO 本体**: QI-GEO 実装フェーズ（issue #8〜#10・#15・#16）で `src/qigeo/optimizers/qi_geo/` に段階 01〜08 を実装済み（`documents/plan.md` §9 は Phase 5 時点のスコープ記述）。次期検証（issue #17〜#22）で `web_search` 追加課金の pricing 反映、H3 言い換えクエリでの H1 パイロット（不支持）、固定プール H2 本実験（17 クエリ × 12 optimizer、9 評価クエリ・回答 324 本、`qi_geo` は `identity` 比 `pawc` -0.0304 で改善の証拠なし）、保護セクションの人手レビュー運用、H1 人手判定キットを整備した。H1 は LLM 判定で不支持（人手 2 名の判定の実施・回収は未実施）、H2 は本実験でも改善の証拠なしで、H2 の独立 2 回目・H3 本格検証・H4・L2・`web_search` 実請求額の確認は未実施。詳細は `docs/live-validation-protocol.md` §11 と `documents/qi-geo-checklist.md` §4。`documents/plan.md` は変更せず、既存の記述との矛盾はない。
-- **主観指標（G-Eval）**: `benchmarks/metrics/subjective.py` に実装・テスト済みだが、既定で無効（`subjective.enabled: false`、U9）。現フェーズのランナーは `subjective.enabled: true` を受け付けない（`benchmarks/runner.py`）。有効化時は 175 呼び出し/クエリの費用と実 LLM での検証が必要。
+- **主観指標（G-Eval）**: `benchmarks/metrics/subjective.py` に実装・テスト済みで既定は無効（`subjective.enabled: false`、U9）。issue #33 で `benchmarks/runner.py` が `subjective.enabled: true` を受け付け、`subjective.max_items` で対象 item を先頭 N 件に限定して 7 観点 × `n` 回答 × 2 条件を採点するようにした（`configs/geobench-qi-geo.yaml` は 5 件。`docs/reproduction-protocol.md` §8）。
 - **README §5 の 3 指標**: Mention Rate / Factual Accuracy / Semantic Preservation は今回のスコープ外（U11、`README.md` §5 の注記）。
 - **GEO-Bench の取得**: 初回は約 87.6 MB のダウンロード、またはローカル HF キャッシュが必要。データ内容（CC BY-SA 4.0）はコミットしない。
 - **実 LLM の再現性**: `temperature: 0.7` のため、同一条件・キャッシュなしでは完全一致しない（E20 で確認。baseline 客観指標の相対差は約 6〜10%、optimized では約 76〜79%）。ライブ検証・次期検証では複数クエリ・複数反復の実測を追加したが、H2 本実験は 1 回のみで独立 2 回目の再現性確認は未実施。
-- **実 LLM 実行の規模**: E19 / E20 は 1 クエリ・5 文書・2 オプティマイザ・回答 5 本の最小スモーク。ライブ検証（issue #1〜#7、#17〜#22）で 17 クエリ × 12 optimizer × n=3 の固定プール実験（回答 324 本）まで実施したが、GEO-Bench の大規模ベンチマーク（全 1,000 件、9 手法など）は未実行であり、費用見積りと実行計画が別途必要。
+- **実 LLM 実行の規模**: E19 / E20 は 1 クエリ・5 文書・2 オプティマイザ・回答 5 本の最小スモーク。ライブ検証（issue #1〜#7、#17〜#22）で 17 クエリ × 12 optimizer × n=3 の固定プール実験（回答 324 本）、issue #33 で GEO-Bench test 30 件 × 12 optimizer × n=3（回答 1,170 本、主観は先頭 5 件）を実施した（`docs/reproduction-protocol.md` §8）。GEO-Bench 全 1,000 件・ExtendedGEOBench・multi-query ×5 は未実行であり、費用見積りと実行計画が別途必要。
 - **上流 LICENSE の著作権者行**: 未記入テンプレートのため、git 履歴と BibTeX を根拠に帰属を記載している（`docs/adr/0001-upstream-integration.md` §6）。法的な確認は別途必要。
 - **上流の更新追従**: 選択的 Vendoring のため自動追従しない。上流の更新時は手動で差分確認が必要。
 

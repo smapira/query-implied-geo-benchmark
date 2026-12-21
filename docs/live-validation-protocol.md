@@ -2,14 +2,14 @@
 
 | 項目 | 値 |
 |---|---|
-| 文書ステータス | 第 6 版（live 1/6〜6/6＋QI-GEO #8〜#16＋次期検証 #17〜#22 完了、2026-12-21 最終化）。§6 は #3 のベースライン計測と #17 の `web_search` 換算表、§7 は #4 の固定プール GEO 比較、§8〜§9 は #5 の公開後効果測定手順と QI-GEO 接続設計、§11 は #8〜#22 の実装・検証記録（H1 主クエリ 3 回・H2 パイロット・H2 本実験・H3 言い換えクエリ H1 パイロット）、保護セクションのレビュー手順（§11.10）、H1 人手判定キット（§11.11）および全体サマリ |
-| 作成日 | 2026-12-20（更新: 2026-12-21、issue #11・#12・#13・#15・#16・#17〜#22） |
+| 文書ステータス | 第 7 版（live 1/6〜6/6＋QI-GEO #8〜#16＋次期検証 #17〜#22 完了、2026-12-21 最終化に issue #33 の GEO-Bench QI-GEO 再現実験（§12）を追記）。§6 は #3 のベースライン計測と #17 の `web_search` 換算表、§7 は #4 の固定プール GEO 比較、§8〜§9 は #5 の公開後効果測定手順と QI-GEO 接続設計、§11 は #8〜#22 の実装・検証記録（H1 主クエリ 3 回・H2 パイロット・H2 本実験・H3 言い換えクエリ H1 パイロット）、保護セクションのレビュー手順（§11.10）、H1 人手判定キット（§11.11）および全体サマリ、§12 は #33 の GEO-Bench 上での QI-GEO 再現実験 |
+| 作成日 | 2026-12-20（更新: 2026-12-21、issue #11・#12・#13・#15・#16・#17〜#22・#33） |
 | 対象ページ | https://www.thch-vape.shop/guide/substance/cbx（物質辞典 CBX ページ） |
 | クエリセット | `configs/live-cbx-queries.yaml`（17 本: `gsc` 14 / `article` 3） |
-| 関連 issue | #7（全体ゴール: 自社サイト CBX ページでの GEO/QI-GEO ライブ検証）/ #1（対象データの取り込みと検証設計）/ #2（`web_search` クライアント）/ #3（ベースライン計測）/ #4（固定プール GEO 比較）/ #5（公開後の効果測定手順と QI-GEO 接続設計）/ #6（ドキュメント整備と完了確認）/ #8〜#11（QI-GEO 実装 01〜08・ランナー統合・H1 パイロット）/ #12（固定プール H2 パイロット）/ #13（QI-GEO ドキュメント整備・完了確認）/ #14（QI-GEO トラッキング）/ #15（QI-GEO 不具合修正と H1 再評価）/ #16（追記型局所編集と段階 03 スキーマ簡潔化）/ #17（web_search 追加課金）/ #18（H3 言い換えクエリセットと H1 カバレッジ評価）/ #19（固定プール H2 本実験）/ #20（保護セクション編集の人手レビュー運用）/ #21（人手 H1 判定キット）/ #22（次期検証のドキュメント整備と完了確認）/ #23（次期検証トラッキング） |
-| 完了チェック | `documents/live-validation-checklist.md`（issue #1〜#7）と `documents/qi-geo-checklist.md`（issue #8〜#13・#15・#16・#17〜#22、トラッキング #14・#23）の完了状況・実測値・未実施事項・混入チェック |
-| 実装 | `benchmarks/live/article.py`、`benchmarks/live/queries.py`、`benchmarks/live/runner.py`、`benchmarks/live/pool.py`、`benchmarks/live/pool_runner.py`、`benchmarks/live/_common.py`、`benchmarks/live/qi_geo_h1.py`、`benchmarks/live/qi_geo_review.py`、`benchmarks/live/qi_geo_h1_human.py`、`benchmarks/qi_geo_config.py`、`benchmarks/metrics/cost.py`、`src/qigeo/optimizers/qi_geo/`、`src/qigeo/llm/web_search.py`、`configs/pricing.yaml`、`configs/live-cbx.yaml`、`configs/live-cbx-pool.yaml`、`configs/live-cbx-qi-geo-h1.yaml`、`configs/live-cbx-qi-geo.yaml`、`configs/live-cbx-paraphrases.yaml`、`configs/live-cbx-full-pool.yaml` |
-| 既存評価との関係 | `README.md` §5（評価指標）・§12.5（ライブ検証）、`docs/reproduction-protocol.md`（固定プール GEO-Bench の再現手順）、`documents/plan.md` §9（評価用クエリのデータリーク防止） |
+| 関連 issue | #7（全体ゴール: 自社サイト CBX ページでの GEO/QI-GEO ライブ検証）/ #1（対象データの取り込みと検証設計）/ #2（`web_search` クライアント）/ #3（ベースライン計測）/ #4（固定プール GEO 比較）/ #5（公開後の効果測定手順と QI-GEO 接続設計）/ #6（ドキュメント整備と完了確認）/ #8〜#11（QI-GEO 実装 01〜08・ランナー統合・H1 パイロット）/ #12（固定プール H2 パイロット）/ #13（QI-GEO ドキュメント整備・完了確認）/ #14（QI-GEO トラッキング）/ #15（QI-GEO 不具合修正と H1 再評価）/ #16（追記型局所編集と段階 03 スキーマ簡潔化）/ #17（web_search 追加課金）/ #18（H3 言い換えクエリセットと H1 カバレッジ評価）/ #19（固定プール H2 本実験）/ #20（保護セクション編集の人手レビュー運用）/ #21（人手 H1 判定キット）/ #22（次期検証のドキュメント整備と完了確認）/ #23（次期検証トラッキング）/ #33（GEO-Bench 上での QI-GEO 再現実験） |
+| 完了チェック | `documents/live-validation-checklist.md`（issue #1〜#7）と `documents/qi-geo-checklist.md`（issue #8〜#13・#15・#16・#17〜#22・#33、トラッキング #14・#23）の完了状況・実測値・未実施事項・混入チェック |
+| 実装 | `benchmarks/live/article.py`、`benchmarks/live/queries.py`、`benchmarks/live/runner.py`、`benchmarks/live/pool.py`、`benchmarks/live/pool_runner.py`、`benchmarks/live/_common.py`、`benchmarks/live/qi_geo_h1.py`、`benchmarks/live/qi_geo_review.py`、`benchmarks/live/qi_geo_h1_human.py`、`benchmarks/qi_geo_config.py`、`benchmarks/metrics/cost.py`、`src/qigeo/optimizers/qi_geo/`、`src/qigeo/llm/web_search.py`、`configs/pricing.yaml`、`configs/live-cbx.yaml`、`configs/live-cbx-pool.yaml`、`configs/live-cbx-qi-geo-h1.yaml`、`configs/live-cbx-qi-geo.yaml`、`configs/live-cbx-paraphrases.yaml`、`configs/live-cbx-full-pool.yaml`、`benchmarks/runner.py`、`benchmarks/metrics/subjective.py`、`configs/geobench-qi-geo.yaml` |
+| 既存評価との関係 | `README.md` §5（評価指標）・§12.5（ライブ検証）、`docs/reproduction-protocol.md`（固定プール GEO-Bench の再現手順、§8 に #33 の実測）、`documents/plan.md` §9（評価用クエリのデータリーク防止） |
 
 本書は、固定プール評価（GEO-Bench）とは別に、公開済みの自社記事を対象として
 生成 AI 検索（GSE）での引用状況を測るための設計と計測記録である。issue #1 で
@@ -2572,3 +2572,125 @@ uv run python benchmarks/live/qi_geo_h1_human.py score --run-id <run_id> \
   各入力検証エラー、生成物が `experiments/` 以外の追跡ファイルに出ないこと。
 - 残課題: 人手 2 名の判定結果の回収。回収後に `score` を実行し、§11.3 / §11.5 に
   結果を追記する。
+
+---
+
+## 12. GEO-Bench 上での QI-GEO 再現実験（issue #33）
+
+### 12.1 目的と範囲
+
+論文 QI-GEO（arXiv:2609.27845v1）の主張値（客観 PAWC +15.9%、主観 +17.6%、cited
+rate 0.657→0.726）を、このリポジトリの評価基盤で GEO-Bench test split 上に追試した
+記録である。GEO-Bench の条件・論文 §V〜§VI の詳細・実測値は
+`docs/reproduction-protocol.md` §8 を正とし、本節には設計上の位置づけと結果の要約を
+置く。
+
+- 対象: GEO-Bench test split（1,000 件）から固定 seed で選んだ 30 件。optimizer は
+  レジストリ 12 件（`identity`、`original_geo_*` 9 件、`generic_llm`、`qi_geo`）。
+  回答は各条件 `n: 3`、モデルは `gpt-5.4-mini`（temperature 0.7）。
+- 主観指標は G-Eval 7 観点（`benchmarks/metrics/subjective.py`）を対象文書について
+  実行し、baseline と optimized の差分を取る。費用と時間を抑えるため、採点する item
+  は先頭 5 件（`subjective.max_items: 5`）に限定する。
+- 対象外: ExtendedGEOBench（公開を確認できず、U1）、論文の multi-query ×5 設定
+  （同じ情報需要の 5 言い換えクエリ）、公式実装（非公開のため、§9 の自前実装）。
+- 判定基準・プロンプト・ガードレールは結果に合わせて変更しない。改善が見られない
+  場合もそのまま記録する。
+
+### 12.2 実験条件（論文との対応）
+
+| 項目 | 設定（`configs/geobench-qi-geo.yaml`） | 論文（arXiv:2609.27845v1） |
+|---|---|---|
+| データ | GEO-Bench test split、`limit: 30`、`seed: 42`、revision `d60a5051227ab4b7e8f63429a3d25a574a827f9f` | GEO-Bench（10K）＋ ExtendedGEOBench（5 言い換え） |
+| optimizer | 12 件（`identity` / `original_geo_*` 9 / `generic_llm` / `qi_geo`） | QI-GEO と比較手法・baseline |
+| 回答生成 | `gpt-5.4-mini`、temperature 0.7、`n: 3`、`max_tokens: 1024` | 論文にモデル・n の明示なし（GEO 原論文は gpt-3.5-turbo、n=5） |
+| QI-GEO | §9.3 の既定値（chunk 8000、overlap 500、max_expansion_terms 20、max_gaps 5、max_edits 5、max_tokens_per_call 1024、kg_vocabulary_path null、ガードレール既定有効、diagnostics true） | 関係抽出 REBEL 等、KG 1 ホップ、Qwen2.5 7B で局所書き換え（公式コード非公開） |
+| 客観指標 | `paper` モードの `word_count_impression` / `pawc`（対象 `target_index`）と `citation_rate` | WC / PI / PAWC（主指標 PAWC） |
+| 主観指標 | G-Eval 7 観点の生 1〜5 点平均（`parse` 方式、`gpt-5.4-mini` 判定、先頭 5 件、対象文書のみ） | 7 次元 5 点平均（LLM judge。正規化の記載あり） |
+| 派生指標 | Mean Gain / WTR / WCP / Downside Risk（IF-GEO 式）＋クエリ単位ブートストラップ 95% CI | Mean Gain / WTR / WCP / DR |
+| 費用 | 上限 `budget_usd: 15.0`（超えたら中止）、`web_search` 不使用 | — |
+
+### 12.3 ランナー実装と実行方法
+
+- `benchmarks/runner.py` が `subjective.enabled: true` を受け付けるようにした。
+  `subjective_impression` を `item.target_index` に対して 7 観点 × `n` 回答 × 2
+  条件で呼び、`subjective_baseline`（item ごと）と `subjective`（item × optimizer）
+  を `results.jsonl` の step 6 に、`derived_metrics`（`metric: "subjective"`）を
+  step 7 に記録する。失敗（`None`）のスコアは平均から除外する。
+- `subjective.max_items`（先頭 N 件、null は全件）で主観評価の対象を限定できる。
+- トップレベル任意キー `budget_usd` を追加した。LLM 操作の後に累積の記録費用が上限
+  を超えたら `BudgetExceededError` で中止し、`manifest.json` に `error` と部分的な
+  usage / cost を残す（`pricing` にないモデルで費用が `None` のときはガードしない
+  ）。CLI に `--limit` / `--experiments-dir` を追加し、YAML を書き換えずに小規模
+  実行・出力先変更ができる。
+- コマンド:
+
+```sh
+uv run python benchmarks/runner.py --config configs/geobench-qi-geo.yaml --dry-run
+set -a; . ./.env; set +a
+uv run python benchmarks/runner.py --config configs/geobench-qi-geo.yaml --limit 3
+uv run python benchmarks/runner.py --config configs/geobench-qi-geo.yaml
+```
+
+- 出力は `experiments/<run_id>/manifest.json`、`results.jsonl`、`qi_geo/*.json`
+  のみ。モデル・温度・n・seed・設定・usage・費用・時間は `manifest.json` に記録され
+  る。
+
+### 12.4 結果（2026-12-21、`run_id: 20261221T150007Z-7c5b2dd1`）
+
+- 本実行: 30 件（test split、seed 42）、回答は baseline 90 本 + optimized 1,080 本
+  = 1,170 本、12 optimizer × n=3。主観 G-Eval は先頭 5 件（5 items × n=3、対象
+  文書のみ）で baseline / optimized の両方を採点した。記録費用 4.16297625 USD
+  （上限 15 USD、`web_search` 不使用）、wall time 4,365.61 s（72.8 分）、`error`
+  なし。pilot（`run_id: 20261221T144021Z-a208da72`、limit 3、0.8646135 USD）は
+  動作確認で、parse 修正前の主観スコアは結果に使わない。記録費用の合計は
+  5.02758975 USD。
+- 主指標 PAWC の平均（詳細な全 12 optimizer の表・派生指標・主観 7 観点は
+  `docs/reproduction-protocol.md` §8.4）:
+
+| optimizer | PAWC baseline | PAWC optimized | ΔPAWC [95% CI] | WTR | WCP | DR |
+|---|---:|---:|---:|---:|---:|---:|
+| `identity` | 0.0866 | 0.0866 | +0.0000 [+0.0000, +0.0000] | 1.0000 | +0.0000 | 0.0000 |
+| `generic_llm` | 0.0866 | 0.0950 | +0.0084 [-0.0146, +0.0306] | 0.6333 | -0.1817 | 0.0017 |
+| `qi_geo` | 0.0866 | 0.1067 | +0.0202 [-0.0038, +0.0510] | 0.6000 | -0.0944 | 0.0006 |
+
+- `qi_geo` の点推定は PAWC +0.0202（相対 +23.3%）、`word_count_impression`
+  0.1214 → 0.1513（+0.0299、+24.7%）、`citation_rate` 0.7222 → 0.7667
+  （+4.44 ポイント、+6.2%）で正方向。ただし PAWC のクエリ単位ブートストラップ
+  95% CI は 0 を含む（13 件正 / 5 件同値 / 12 件負）。他の optimizer では
+  `original_geo_quotation_addition` が大きく悪化（PAWC -0.0737、citation rate
+  0.1333）した。
+- 主観 G-Eval（7 観点平均、5 件）: baseline 2.9905、`qi_geo` optimized 3.0286、
+  Δ +0.0381（相対 +1.27%、95% CI [-0.2095, +0.2286]、WTR 0.80、WCP -0.4286、
+  DR 0.0367）。item 別 Δ は +0.2381、-0.4286、+0.2857、0.0000、+0.0952。
+  `original_geo_technical_terms`（+0.2095）と `original_geo_unique_words`
+  （+0.1984）は CI が 0 の上だったが、`qi_geo` は CI が 0 を含む。
+- QI-GEO の段階 01〜08 は英語の GEO-Bench 文書 30 件すべてで完走した（抽出
+  fallback 0、段階 02 は 35 ok / 1 skipped、段階 03・06 は 40 ok、段階 04・05 は
+  30 ok、LLM 呼び出し 371 回）。段階 08 は提案 139 件のうち 78 件を適用、61 件を
+  ガードレールで破棄（`anchor_already_edited` 40、`claim_changed` 18、
+  `number_added` 3）。30/30 件で文書が変化し、合計 +17,857 文字（平均 +595.23
+  文字/件）。プロンプト・閾値・ガードレールは変更していない。
+
+### 12.5 論文の主張との比較・結論・限界
+
+| 指標 | 論文（QI-GEO, arXiv:2609.27845v1） | 本実験（`qi_geo`） |
+|---|---|---|
+| cited rate | 0.657→0.726（+10.5%）/ multi 0.713→0.772（+8.3%） | 0.7222→0.7667（+4.44pt、+6.2%）、95% CI [-0.0111, +0.1111] |
+| PAWC 相対改善 | 単一 +12.6%、multi +15.9% | +23.3%（+0.0202、95% CI [-0.0038, +0.0510]） |
+| 主観（7 観点平均） | 2.332→2.743（+17.6%）/ multi 2.137→2.503（+17.1%） | 2.9905→3.0286（+1.27%、95% CI [-0.2095, +0.2286]） |
+| WTR / DR（PAWC） | WTR 0.70、DR 0.011 | WTR 0.60、DR 0.0006（WCP -0.0944） |
+
+- **結論**: `qi_geo` の点推定は PAWC・word count・citation rate・主観のいずれも
+  正方向で、論文と同方向だった。しかし 30 件（主観 5 件）では PAWC と主観の 95%
+  CI が 0 を含み、主観の +17.6% と WTR 0.70 は再現できなかった。**論文の主張値の
+  再現としては部分的一致（結論不能）** と記録する。判断基準や QI-GEO のプロンプト・
+  閾値・ガードレールは結果に合わせて変更していない。
+- **限界**: 30/1,000 件の固定サブセット、n=3、1 回実行、回答・主観判定が同じ
+  `gpt-5.4-mini`、主観は 5 件・生スコア、ExtendedGEOBench と multi-query ×5 は
+  未実施、公式実装は非公開のため自前実装（REBEL / Qwen2.5 7B とは異なる）、
+  `citation_rate` は回答単位で集計（論文のクエリ単位と異なる）、ベースラインの
+  絶対水準も論文と異なる（PAWC 0.0866 対 0.21、主観 2.99 対 2.33）。主観 G-Eval
+  は pilot で見つかった parse の引用番号誤認と `max_tokens=16` の切れを実装側で
+  直してから本実行した（評価基準・プロンプトは不変。詳細は
+  `docs/reproduction-protocol.md` §8.3・§8.5）。費用はサンプル単価による記録額で、
+  実請求額は未確認。

@@ -13,9 +13,11 @@ Scoring:
   ``[1]`` in the template is replaced with ``[{source_index + 1}]`` and the
   ``{query}`` and ``{answer}`` placeholders are filled.
 - ``scoring="parse"`` (default) asks the LLM for a 1-5 score and parses a
-  number from its text. A response without a valid 1-5 number is retried
-  once; if the retry also fails, the metric returns ``None`` so callers can
-  exclude it from averages.
+  number from its text. Bracketed citation indices such as ``[1]`` are ignored
+  so a response that echoes the evaluation label (``- Relevance for Source
+  [1]: 4``) yields ``4``, and a number after the last colon is preferred.
+  A response without a valid 1-5 number is retried once; if the retry also
+  fails, the metric returns ``None`` so callers can exclude it from averages.
 - ``scoring="logprob"`` reproduces the upstream logprob-weighting path: a
   client implementing ``complete_with_logprobs`` supplies top-token natural
   log probabilities for the first generated token, and the expected score is
@@ -66,13 +68,14 @@ ScoringMode = Literal["parse", "logprob"]
 SCORE_MIN = 1.0
 SCORE_MAX = 5.0
 SCORE_TEMPERATURE = 0.0
-PARSE_MAX_TOKENS = 16
+PARSE_MAX_TOKENS = 64
 LOGPROB_MAX_TOKENS = 3
 DEFAULT_TOP_LOGPROBS = 5
 SCORE_ATTEMPTS = 2
 
 _SCORING_MODES = ("parse", "logprob")
 _NUMBER_RE = re.compile(r"[+-]?(?:\d+(?:\.\d+)?|\.\d+)")
+_CITATION_INDEX_RE = re.compile(r"\[\d+\]")
 
 
 class LogprobUnsupportedError(RuntimeError):
@@ -145,10 +148,17 @@ def build_geval_prompt(
 def parse_score(text: str) -> float | None:
     """Parse a 1-5 score from LLM output, returning ``None`` if invalid.
 
-    The first number in *text* is used. Output with no number, a non-finite
+    Bracketed citation indices such as ``[1]`` are ignored. When a colon is
+    present, the first number after the last colon is used; otherwise the
+    first number in the text is used. Output with no number, a non-finite
     number, or a value outside 1..5 returns ``None``.
     """
-    match = _NUMBER_RE.search(text)
+    cleaned = _CITATION_INDEX_RE.sub(" ", text)
+    match: re.Match[str] | None = None
+    if ":" in cleaned:
+        match = _NUMBER_RE.search(cleaned.rsplit(":", 1)[1])
+    if match is None:
+        match = _NUMBER_RE.search(cleaned)
     if match is None:
         return None
     value = float(match.group(0))

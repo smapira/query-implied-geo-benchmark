@@ -336,6 +336,7 @@ def environment_checks(
 CONFIG_DRY_RUNS: tuple[tuple[str, str], ...] = (
     ("configs/smoke.yaml", "benchmarks/runner.py"),
     ("configs/real-smoke.yaml", "benchmarks/runner.py"),
+    ("configs/geobench-qi-geo.yaml", "benchmarks/runner.py"),
     ("configs/default.yaml", "benchmarks/runner.py"),
     ("configs/live-cbx.yaml", "benchmarks/live/runner.py"),
     ("configs/live-cbx-pool.yaml", "benchmarks/live/pool_runner.py"),

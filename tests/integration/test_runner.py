@@ -21,7 +21,8 @@ import yaml
 from benchmarks import runner as runner_module
 from benchmarks.datasets import geobench
 from benchmarks.datasets.geobench import DEFAULT_REVISION, BenchItem, Source
-from benchmarks.runner import load_config, run_benchmark
+from benchmarks.runner import BudgetExceededError, load_config, run_benchmark
+from qigeo.adapters.upstream_prompts import GEVAL_PROMPT_NAMES
 from qigeo.llm import FakeLLMClient, LLMResponse, Usage
 from qigeo.manifest import MANIFEST_FIELDS, UPSTREAM_COMMIT, sha256_file
 
@@ -94,8 +95,14 @@ def _write_config(
     limit: int = 1,
     seed: int = 7,
     n: int = 2,
+    subjective_enabled: bool = False,
+    subjective_max_items: int | None = None,
+    budget_usd: float | None = None,
 ) -> Path:
-    data = {
+    subjective: dict[str, Any] = {"enabled": subjective_enabled, "scoring": "parse"}
+    if subjective_max_items is not None:
+        subjective["max_items"] = subjective_max_items
+    data: dict[str, Any] = {
         "dataset": {
             "split": "test",
             "revision": DEFAULT_REVISION,
@@ -113,11 +120,13 @@ def _write_config(
             "pos_index_base": 0,
             "word_count_definition": "all_tokens",
         },
-        "subjective": {"enabled": False, "scoring": "parse"},
+        "subjective": subjective,
         "cache": {"enabled": cache_enabled, "path": None},
         "pricing_path": str(pricing_path),
         "experiments_dir": str(experiments_dir),
     }
+    if budget_usd is not None:
+        data["budget_usd"] = budget_usd
     config_path = tmp_path / "config.yaml"
     config_path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
     return config_path
@@ -183,6 +192,49 @@ class _MeteredLLMClient:
                 completion_tokens=self.completion_tokens,
                 total_tokens=self.prompt_tokens + self.completion_tokens,
             ),
+            model=model,
+            provider=self.provider,
+        )
+
+
+class _SubjectiveTestLLMClient:
+    """Local deterministic client for G-Eval integration tests."""
+
+    provider = "test_provider"
+
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    def complete(
+        self,
+        *,
+        prompt: str,
+        system: str | None = None,
+        model: str,
+        temperature: float,
+        n: int,
+        max_tokens: int,
+    ) -> LLMResponse:
+        self.calls.append(
+            {
+                "prompt": prompt,
+                "system": system,
+                "model": model,
+                "temperature": temperature,
+                "n": n,
+                "max_tokens": max_tokens,
+            }
+        )
+        if "### Source" in prompt:
+            suffix = " fine" if "OPTIMIZED" in prompt else ""
+            texts = tuple(f"Synthetic answer [3]{suffix}." for _ in range(n))
+        elif "Evaluation Form" in prompt or "Evaluation Criteria" in prompt:
+            texts = ("5" if "fine" in prompt else "4",)
+        else:
+            texts = ("```\nOPTIMIZED synthetic document.\n```",)
+        return LLMResponse(
+            texts=texts,
+            usage=Usage(prompt_tokens=10, completion_tokens=5, total_tokens=15),
             model=model,
             provider=self.provider,
         )
@@ -729,3 +781,168 @@ def test_runner_records_citations_and_nonzero_metrics(
         "completion_tokens": 0,
         "total_tokens": 0,
     }
+
+
+def test_runner_subjective_enabled_scores_target_and_subset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """subjective.enabled で max_items 件だけ G-Eval を採点し差分を記録する。"""
+    items = [_make_item("test:0"), _make_item("test:1")]
+    _install_dataset(monkeypatch, items)
+    config_path = _write_config(
+        tmp_path,
+        experiments_dir=tmp_path / "experiments",
+        optimizers=("identity", "original_geo_statistics_addition"),
+        cache_enabled=False,
+        n=2,
+        subjective_enabled=True,
+        subjective_max_items=1,
+    )
+    client = _SubjectiveTestLLMClient()
+
+    outcome = run_benchmark(config_path, llm=client)
+
+    records = _read_jsonl(outcome.results_path)
+    baseline_records = [r for r in records if r["type"] == "subjective_baseline"]
+    assert len(baseline_records) == 1
+    assert baseline_records[0]["item_id"] == "test:0"
+    assert baseline_records[0]["step"] == 6
+    assert baseline_records[0]["source_index"] == items[0].target_index
+    baseline_scores = baseline_records[0]["scores"]
+    assert baseline_scores["score"] == pytest.approx(4.0)
+    assert baseline_scores["answer_count"] == 2
+    assert baseline_scores["scored_answer_count"] == 2
+    assert set(baseline_scores["metric_means"]) == set(GEVAL_PROMPT_NAMES)
+    assert all(value == pytest.approx(4.0) for value in baseline_scores["metric_means"].values())
+
+    subjective = [r for r in records if r["type"] == "subjective"]
+    assert {(r["item_id"], r["optimizer"]) for r in subjective} == {
+        ("test:0", "identity"),
+        ("test:0", "original_geo_statistics_addition"),
+    }
+    by_optimizer = {r["optimizer"]: r for r in subjective}
+    assert by_optimizer["identity"]["delta"]["score"] == pytest.approx(0.0)
+    original = by_optimizer["original_geo_statistics_addition"]
+    assert original["optimized"]["score"] == pytest.approx(5.0)
+    assert original["delta"]["score"] == pytest.approx(1.0)
+    assert all(
+        value == pytest.approx(1.0)
+        for value in by_optimizer["original_geo_statistics_addition"]["delta"][
+            "metric_means"
+        ].values()
+    )
+
+    derived = [r for r in records if r["type"] == "derived_metrics" and r["metric"] == "subjective"]
+    assert len(derived) == 2
+    identity_derived = next(r for r in derived if r["optimizer"] == "identity")
+    assert identity_derived["item_count"] == 1
+    assert identity_derived["values"] == {
+        "mean_gain": 0.0,
+        "win_tie_rate": 1.0,
+        "worst_case_performance": 0.0,
+        "downside_risk": 0.0,
+    }
+    delta_derived = next(r for r in derived if r["optimizer"] == "original_geo_statistics_addition")
+    assert delta_derived["values"]["mean_gain"] == pytest.approx(1.0)
+    assert delta_derived["values"]["win_tie_rate"] == pytest.approx(1.0)
+
+    summary = records[-1]
+    assert summary["subjective_enabled"] is True
+    assert summary["subjective_item_count"] == 1
+    # Item 1: baseline 1 answer + 14 G-Eval; identity 1 answer + 14 G-Eval;
+    # original_geo 1 optimize + 1 answer + 14 G-Eval. Item 2: baseline 1 answer;
+    # identity 1 answer; original_geo 1 optimize + 1 answer. Total = 50.
+    assert len(client.calls) == 50
+
+
+def test_runner_subjective_disabled_writes_no_subjective_records(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """subjective.enabled=false では主観レコードを書かない。"""
+    item = _make_item()
+    _install_dataset(monkeypatch, [item])
+    config_path = _write_config(
+        tmp_path,
+        experiments_dir=tmp_path / "experiments",
+        optimizers=("identity",),
+        cache_enabled=False,
+        n=1,
+    )
+
+    outcome = run_benchmark(config_path, llm=_SubjectiveTestLLMClient())
+
+    records = _read_jsonl(outcome.results_path)
+    assert not any(r["type"] in {"subjective", "subjective_baseline"} for r in records)
+    assert not any(r["type"] == "derived_metrics" and r["metric"] == "subjective" for r in records)
+
+
+def test_runner_budget_exceeded_stops_with_error_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """記録費用が budget_usd を超えたら中止し、error 付き manifest を残す。"""
+    item = _make_item()
+    _install_dataset(monkeypatch, [item])
+    pricing_path = _write_pricing(
+        tmp_path,
+        models={
+            "priced-model": {
+                "prompt_per_million": 2.0,
+                "completion_per_million": 4.0,
+            }
+        },
+    )
+    config_path = _write_config(
+        tmp_path,
+        experiments_dir=tmp_path / "experiments",
+        optimizers=("identity",),
+        model="priced-model",
+        pricing_path=pricing_path,
+        cache_enabled=False,
+        n=1,
+        budget_usd=0.001,
+    )
+
+    with pytest.raises(BudgetExceededError, match="budget_usd"):
+        run_benchmark(config_path, llm=_MeteredLLMClient())
+
+    run_dirs = list((tmp_path / "experiments").iterdir())
+    assert len(run_dirs) == 1
+    manifest = json.loads((run_dirs[0] / "manifest.json").read_text(encoding="utf-8"))
+    assert "BudgetExceededError" in manifest["error"]
+    assert manifest["cost_usd"] == pytest.approx(0.004)
+    records = _read_jsonl(run_dirs[0] / "results.jsonl")
+    assert {r["type"] for r in records} == {"dataset", "baseline_answers"}
+
+
+def test_runner_cli_dry_run_accepts_limit_and_experiments_overrides(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """--limit / --experiments-dir は dry-run でも実効設定に反映される。"""
+    config_path = _write_config(
+        tmp_path,
+        experiments_dir=tmp_path / "experiments",
+        optimizers=("identity",),
+        n=1,
+    )
+    target_dir = tmp_path / "override-exp"
+
+    code = runner_module.main(
+        [
+            "--config",
+            str(config_path),
+            "--dry-run",
+            "--limit",
+            "2",
+            "--experiments-dir",
+            str(target_dir),
+        ]
+    )
+
+    assert code == 0
+    output = capsys.readouterr().out
+    assert "dataset_limit=2" in output
+    assert f"experiments_dir={target_dir}" in output
+    assert not target_dir.exists()
+
+    assert runner_module.main(["--config", str(config_path), "--dry-run", "--limit", "-1"]) == 1
+    assert "dataset.limit" in capsys.readouterr().err

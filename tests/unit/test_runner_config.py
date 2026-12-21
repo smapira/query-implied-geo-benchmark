@@ -16,6 +16,7 @@ from benchmarks.datasets.geobench import DEFAULT_REVISION
 from benchmarks.runner import (
     ConfigError,
     RunnerConfig,
+    apply_overrides,
     create_llm_client,
     load_config,
     parse_config,
@@ -27,9 +28,12 @@ from qigeo.llm import (
     MissingApiKeyError,
     OpenAICompatibleClient,
 )
+from qigeo.optimizers import list_optimizers
+from qigeo.optimizers.qi_geo import QiGeoConfig
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG_PATH = REPO_ROOT / "configs" / "default.yaml"
+GEOBENCH_QI_GEO_CONFIG_PATH = REPO_ROOT / "configs" / "geobench-qi-geo.yaml"
 
 
 @pytest.fixture(autouse=True)
@@ -282,9 +286,15 @@ def test_create_llm_client_openai_provider_requires_api_key(
         {"model": "m", "metrics": {"objective_mode": "other"}},
         {"model": "m", "metrics": {"pos_index_base": 2}},
         {"model": "m", "metrics": {"word_count_definition": "other"}},
-        {"model": "m", "subjective": {"enabled": True}},
         {"model": "m", "subjective": {"enabled": "false"}},
         {"model": "m", "subjective": {"scoring": "other"}},
+        {"model": "m", "subjective": {"max_items": 0}},
+        {"model": "m", "subjective": {"max_items": "5"}},
+        {"model": "m", "subjective": {"max_items": True}},
+        {"model": "m", "budget_usd": 0},
+        {"model": "m", "budget_usd": -1},
+        {"model": "m", "budget_usd": "15"},
+        {"model": "m", "budget_usd": True},
         {"model": "m", "cache": {"enabled": "yes"}},
         {"model": "m", "cache": {"path": ""}},
         {"model": "m", "pricing_path": ""},
@@ -301,6 +311,100 @@ def test_invalid_config_raises_config_error(data: Any) -> None:
     """不正な設定は ConfigError（ValueError サブクラス）になる。"""
     with pytest.raises(ConfigError):
         parse_config(data)
+
+
+def test_subjective_enabled_and_max_items_parse() -> None:
+    """subjective.enabled=true と max_items が検証・保持される。"""
+    config = parse_config(
+        {
+            "model": "m",
+            "subjective": {"enabled": True, "scoring": "parse", "max_items": 5},
+        }
+    )
+
+    assert config.subjective.enabled is True
+    assert config.subjective.scoring == "parse"
+    assert config.subjective.max_items == 5
+    assert config.to_dict()["subjective"] == {
+        "enabled": True,
+        "scoring": "parse",
+        "max_items": 5,
+    }
+
+    default = parse_config({"model": "m", "subjective": {"enabled": True}})
+    assert default.subjective.max_items is None
+
+
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        ({"model": "m"}, None),
+        ({"model": "m", "budget_usd": None}, None),
+        ({"model": "m", "budget_usd": 15}, 15.0),
+        ({"model": "m", "budget_usd": 0.5}, 0.5),
+    ],
+)
+def test_budget_usd_parses_optional_limit(data: dict[str, Any], expected: float | None) -> None:
+    """budget_usd は省略・null・正数を受け付け、実効値に保持する。"""
+    config = parse_config(data)
+
+    assert config.budget_usd == expected
+    assert config.to_dict()["budget_usd"] == expected
+
+
+def test_geobench_qi_geo_config_matches_issue_requirements() -> None:
+    """configs/geobench-qi-geo.yaml が issue #33 の条件を満たす。"""
+    config = load_config(GEOBENCH_QI_GEO_CONFIG_PATH)
+
+    assert config.dataset.split == "test"
+    assert config.dataset.revision == DEFAULT_REVISION
+    assert config.dataset.limit == 30
+    assert config.dataset.seed == 42
+    assert config.llm.provider == "openai_compatible"
+    assert config.model == "gpt-5.4-mini"
+    assert config.temperature == pytest.approx(0.7)
+    assert config.n == 3
+    assert config.max_tokens == 1024
+    assert len(config.optimizers) == 12
+    assert set(config.optimizers) == set(list_optimizers())
+    assert config.optimizers[0] == "identity"
+    assert "qi_geo" in config.optimizers
+    assert config.metrics.objective_mode == "paper"
+    assert config.metrics.pos_index_base == 0
+    assert config.metrics.word_count_definition == "all_tokens"
+    assert config.subjective.enabled is True
+    assert config.subjective.scoring == "parse"
+    assert config.subjective.max_items == 5
+    assert config.budget_usd == pytest.approx(15.0)
+    assert config.qi_geo.config == QiGeoConfig()
+    assert config.qi_geo.diagnostics is True
+    assert config.cache.enabled is True
+    assert config.cache.path is None
+    assert config.pricing_path == "configs/pricing.yaml"
+    assert config.experiments_dir == "experiments"
+
+
+def test_apply_overrides_limit_and_experiments_dir() -> None:
+    """CLI 上書きは dataset.limit と experiments_dir だけを変える。"""
+    base = parse_config({"model": "m", "dataset": {"limit": 30}})
+
+    overridden = apply_overrides(
+        base,
+        limit=2,
+        experiments_dir="/tmp/geobench-pilot",
+    )
+
+    assert base.dataset.limit == 30
+    assert base.experiments_dir == "experiments"
+    assert overridden.dataset.limit == 2
+    assert overridden.experiments_dir == "/tmp/geobench-pilot"
+    assert overridden.model == "m"
+    assert apply_overrides(base) == base
+
+    with pytest.raises(ConfigError, match="dataset.limit"):
+        apply_overrides(base, limit=-1)
+    with pytest.raises(ConfigError, match="experiments_dir"):
+        apply_overrides(base, experiments_dir="")
 
 
 def test_load_config_invalid_yaml_raises_config_error(tmp_path: Path) -> None:

@@ -198,6 +198,7 @@ def test_score_parses_four_from_fake_client() -> None:
     assert call["model"] == "stub-model-a"
     assert call["temperature"] == 0.0
     assert call["n"] == 1
+    assert call["max_tokens"] == 64
 
 
 def test_second_identical_call_is_served_from_cache(tmp_path: Path) -> None:
@@ -295,6 +296,13 @@ def test_invalid_then_valid_output_returns_retry_score() -> None:
         ("3/5", 3.0),
         ("1", 1.0),
         ("5", 5.0),
+        ("- Relevance for Source [1]: 4", 4.0),
+        ("- Uniqueness for Source [4]: 3", 3.0),
+        ("- Diversity for Source [1]: 5", 5.0),
+        ("- Follow-Up Likelihood for Source [1]: 2", 2.0),
+        ("- Influence for Source [1]:", None),
+        ("- Subjective Count/Rememberance for Source [1]: ", None),
+        ("- Follow-Up Likelihood for Source", None),
         ("no number here", None),
         ("6", None),
         ("0.5", None),
