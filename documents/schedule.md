@@ -93,13 +93,13 @@
 | # | 状態 | タスク（issue） | 主な成果物 |
 |---|---|---|---|
 | S1 | 完了 | ドキュメント整合チェックの恒久化（#30） | `tools/check_docs_consistency.py`, `tests/unit/test_docs_consistency.py`, 既存の不整合修正 |
-| S2 | 完了 | オーナー向けワンストップ検証（#31） | `tools/owner_check.py`（21 項目オフライン確認）, `docs/owner-runbook.md`, `tests/unit/test_owner_check.py` |
+| S2 | 完了 | オーナー向けワンストップ検証（#31） | `tools/owner_check.py`（オフライン確認。S4 で新設定を追加したため 22 項目）, `docs/owner-runbook.md`, `tests/unit/test_owner_check.py` |
 | S3 | 完了 | 承認済み編集を H2/H1 計測に反映（#32） | `apply_approved_edits` 共通化、`review_file` キー（`pool_runner.py` / `qi_geo_h1.py`）、manifest の `review` 記録、protocol §11.10.9 |
-| S4 | 未着手 | GEO-Bench 上での QI-GEO 再現実験（#33） | `configs/geobench-qi-geo.yaml`, G-Eval 有効化, `docs/reproduction-protocol.md` 追記（上限 15 USD） |
+| S4 | 完了 | GEO-Bench 上での QI-GEO 再現実験（#33） | `configs/geobench-qi-geo.yaml`, `benchmarks/runner.py` の G-Eval 有効化・`subjective.max_items`・`budget_usd`、`benchmarks/metrics/subjective.py` の parse 修正、`docs/reproduction-protocol.md` §8、protocol §12（pilot 0.865 + 本実行 4.163 = 5.028 USD、30 件・n=3。`qi_geo` PAWC +23.3%・主観 +1.27% で **部分的一致・結論不能**） |
 | S5 | 未着手 | QA と最終整備（#34） | 6 コマンド確認, チェックリスト・AGENTS.md・schedule 最終化 |
 
 - 全体ゴールは #35。人手待ち（`human-action`）: #24 H1 人手判定、#25 保護セクション実レビュー、#26 L2 公開後計測、#27 H2 独立 2 回目、#28 H3/H4 本格検証、#29 実請求額確認。
-- 実 API を使うのは S4（上限 15 USD）のみ。S1〜S3・S5 は Fake ・オフライン。
+- 実 API を使うのは S4（上限 15 USD、実際の記録費用は pilot + 本実行 = 5.02758975 USD）のみ。S1〜S3・S5 は Fake ・オフライン。
 - 優先順位と issue 番号の対応は `AGENTS.md` §3.4・§3.5 と一致させ、`tools/check_docs_consistency.py`（S1）で検査する。
 
 ## 3. タスク詳細

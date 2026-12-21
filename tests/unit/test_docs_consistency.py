@@ -236,9 +236,42 @@ def test_section_references_outside_protocol_are_not_checked(tmp_path: Path) -> 
 
 
 def test_matching_issue_lists_pass(tmp_path: Path) -> None:
-    """AGENTS.md §3.4 のオープン一覧と schedule.md §2.3 が一致すれば通る。"""
+    """AGENTS.md §3.4 と schedule.md §2.3 の issue が整合していれば通る。"""
     root = _make_repo(tmp_path / "repo")
     assert check_docs_consistency(root) == []
+
+
+def test_completed_s_row_must_be_closed_in_agents(tmp_path: Path) -> None:
+    """S 表で完了の行の issue が AGENTS.md §3.4 のオープンにだけあると失敗。"""
+    root = _make_repo(tmp_path / "repo")
+    _write(
+        root,
+        "documents/schedule.md",
+        MINIMAL_SCHEDULE.replace("| S1 | 未着手 |", "| S1 | 完了 |"),
+    )
+    violations = check_docs_consistency(root)
+    assert _kinds(violations) == ["issue 一覧"]
+    assert "完了済み一覧に無い" in violations[0].message
+    assert "#10" in violations[0].message
+
+
+def test_pending_s_row_must_be_open_in_agents(tmp_path: Path) -> None:
+    """S 表で未完了の行の issue が AGENTS.md §3.4 の完了済みだけにあると失敗。"""
+    root = _make_repo(tmp_path / "repo")
+    _write(
+        root,
+        "AGENTS.md",
+        MINIMAL_AGENTS.replace(
+            "- #1〜#7: 初期フェーズ",
+            "- #1〜#7: 初期フェーズ\n- #10 恒久対応",
+        )
+        .replace("- #10 何かしらの作業\n", "")
+        .replace("1. **#10 何かしらの作業**", "1. **未着手の項目なし**"),
+    )
+    violations = check_docs_consistency(root)
+    assert [violation.kind for violation in violations] == ["issue 一覧"]
+    assert "オープン一覧に無い" in violations[0].message
+    assert "#10" in violations[0].message
 
 
 def test_issue_only_in_schedule_is_reported(tmp_path: Path) -> None:

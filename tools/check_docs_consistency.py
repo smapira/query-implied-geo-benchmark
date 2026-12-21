@@ -53,13 +53,17 @@ Checks
    headings instead. Section references in other files are out of scope.
 4. **Issue lists**:
 
-   - the issue numbers in the open-issue blocks of ``AGENTS.md`` §3.4 (lines
-     from the first line starting with ``オープン`` to the end of the section)
-     must equal the issue numbers of ``documents/schedule.md`` §2.3 (the S
-     table, its heading and its notes); ranges like ``#17〜#22`` are expanded;
+   - every issue number of ``documents/schedule.md`` §2.3 (the S table, its
+     heading and its notes) must appear in ``AGENTS.md`` §3.4 (closed or open
+     blocks); ranges like ``#17〜#22`` are expanded;
+   - the issues of an S table row whose status column is ``完了`` must appear
+     in the closed-issue portion of ``AGENTS.md`` §3.4, and the issues of any
+     other S table row must appear in its open-issue portion (the lines from
+     the first line starting with ``オープン`` to the end of the section);
+   - every open issue of ``AGENTS.md`` §3.4 must be named in
+     ``documents/schedule.md`` §2.3;
    - the issue numbers of ``documents/schedule.md`` §2.2 (the R table) must
-     appear in the closed-issue portion of ``AGENTS.md`` §3.4 (the lines
-     before the first ``オープン`` line);
+     appear in the closed-issue portion of ``AGENTS.md`` §3.4;
    - every issue number in ``AGENTS.md`` §3.5 must be one of the open issues
      of §3.4.
 """
@@ -286,6 +290,17 @@ def _section_lines(lines: list[tuple[str, bool]], number: str) -> tuple[int, lis
     raise ValueError(f"heading {number} not found")
 
 
+def _s_table_rows(section: Sequence[str]) -> list[tuple[bool, set[int]]]:
+    """Return ``(done, issues)`` for every ``| S<N> | status | ... |`` row."""
+    rows: list[tuple[bool, set[int]]] = []
+    for line in section:
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) < 3 or not re.fullmatch(r"S\d+", cells[0]):
+            continue
+        rows.append((cells[1] == "完了", _issue_numbers(" ".join(cells[2:]))))
+    return rows
+
+
 def _check_issue_lists(root: Path) -> list[Violation]:
     violations: list[Violation] = []
     for rel in (AGENTS_RELPATH, SCHEDULE_RELPATH):
@@ -316,23 +331,59 @@ def _check_issue_lists(root: Path) -> list[Violation]:
     schedule_lines = _read_lines_with_fences(root / SCHEDULE_RELPATH)
     r_heading_line, r_section = _section_lines(schedule_lines, "2.2")
     r_issues = _issue_numbers("\n".join(r_section))
-    _, s_section = _section_lines(schedule_lines, "2.3")
+    s_heading_line, s_section = _section_lines(schedule_lines, "2.3")
     s_issues = _issue_numbers("\n".join(s_section))
 
-    if agents_open != s_issues:
-        parts: list[str] = []
-        only_agents = sorted(agents_open - s_issues)
-        only_schedule = sorted(s_issues - agents_open)
-        if only_agents:
-            parts.append(f"AGENTS.md §3.4 のみ: {_format_issues(only_agents)}")
-        if only_schedule:
-            parts.append(f"schedule.md §2.3 のみ: {_format_issues(only_schedule)}")
+    s_done: set[int] = set()
+    s_pending: set[int] = set()
+    for done, row_issues in _s_table_rows(s_section):
+        (s_done if done else s_pending).update(row_issues)
+
+    extra_in_schedule = sorted(s_issues - agents_open - agents_closed)
+    if extra_in_schedule:
+        violations.append(
+            Violation(
+                "issue 一覧",
+                SCHEDULE_RELPATH.as_posix(),
+                s_heading_line,
+                "schedule.md §2.3 の issue が AGENTS.md §3.4 のどちらにも無い: "
+                + _format_issues(extra_in_schedule),
+            )
+        )
+
+    done_not_closed = sorted(s_done - agents_closed)
+    if done_not_closed:
+        violations.append(
+            Violation(
+                "issue 一覧",
+                SCHEDULE_RELPATH.as_posix(),
+                s_heading_line,
+                "§2.3（S 表）で完了の issue が AGENTS.md §3.4 の完了済み一覧に無い: "
+                + _format_issues(done_not_closed),
+            )
+        )
+
+    pending_not_open = sorted(s_pending - agents_open)
+    if pending_not_open:
+        violations.append(
+            Violation(
+                "issue 一覧",
+                SCHEDULE_RELPATH.as_posix(),
+                s_heading_line,
+                "§2.3（S 表）で未完了の issue が AGENTS.md §3.4 のオープン一覧に無い: "
+                + _format_issues(pending_not_open),
+            )
+        )
+
+    open_not_in_schedule = sorted(agents_open - s_issues)
+    if open_not_in_schedule:
         violations.append(
             Violation(
                 "issue 一覧",
                 AGENTS_RELPATH.as_posix(),
                 agents_heading_line,
-                "オープン issue 一覧が schedule.md §2.3 と一致しない（" + " / ".join(parts) + "）",
+                "AGENTS.md §3.4 のオープン issue が schedule.md §2.3 に無い: "
+                + _format_issues(open_not_in_schedule),
             )
         )
 
