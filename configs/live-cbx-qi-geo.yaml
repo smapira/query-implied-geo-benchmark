@@ -1,0 +1,92 @@
+# 固定プール QI-GEO H2 パイロット設定（issue #12、live validation protocol
+# §9.5.2・§9.5.3 段階 2）。
+#
+# CBX 記事を対象に、§7（issue #4）と同じ 5 クエリ・同じプール条件
+# （max_competitors: 4、max_chars: 6000、n: 3、temperature: 0.7）で
+# identity / generic_llm / qi_geo を比較する。optimizer は 1 回だけ対象記事に
+# 適用し、全クエリで同じ最適化文書を使う。
+# target_url / target_site は queries_path の YAML から読む（ここには書かない）。
+#
+# パイロットは事前登録した設計のまま測る（#16 の H1 結果に合わせて QI-GEO の
+# プロンプト・閾値・ガードレールを調整しない）。qi_geo: の値は H1 設定
+# （configs/live-cbx-qi-geo-h1.yaml）と同じ既定値を使う。
+#
+# 実行前に環境変数で API キーを渡す（キーはファイルに書かない）:
+#   set -a; . ./.env; set +a
+#   uv run python benchmarks/live/pool_runner.py --config configs/live-cbx-qi-geo.yaml
+#
+# 設定の検証だけ行う場合:
+#   uv run python benchmarks/live/pool_runner.py \
+#     --config configs/live-cbx-qi-geo.yaml --dry-run
+#
+# 出力は experiments/<run_id>/（.gitignore 対象）:
+#   manifest.json / results.jsonl / report.md
+#   optimized_documents/<optimizer>.txt
+#   qi_geo/<sanitized source_id>.json（段階 01〜08 の診断）
+
+model: gpt-5.4-mini
+temperature: 0.7
+n: 3
+max_tokens: 1024
+queries_path: configs/live-cbx-queries.yaml
+# §7.3 で選んだ 5 クエリ（issue #4 と同じ順序）。
+queries:
+  - "cbx リキッド 違法"
+  - "cbx 成分"
+  - "cbx とは 大麻"
+  - "cbx 安全性"
+  - "cbx 指定薬物"
+
+# 比較対象。identity は比較基準（必須）で LLM を呼ばない。
+optimizers:
+  - identity
+  - generic_llm
+  - qi_geo
+
+# QI-GEO optimizer 設定（docs/live-validation-protocol.md §9.3）。
+# diagnostics は段階 01〜08 の出力を experiments/<run_id>/qi_geo/ に保存するため
+# true にする。
+qi_geo:
+  chunk_chars: 8000
+  chunk_overlap_chars: 500
+  max_expansion_terms: 20
+  max_gaps: 5
+  max_edits: 5
+  max_tokens_per_call: 1024
+  kg_vocabulary_path: null
+  preserve_numbers: true
+  preserve_citations: true
+  require_claim_check: true
+  diagnostics: true
+
+# 候補プール: 対象サイトを除いた引用 URL の上位 max_competitors 件を取得し、
+# 本文は max_chars 文字で切り詰める（§7 と同じ条件）。
+pool:
+  max_competitors: 4
+  max_chars: 6000
+  fetch_timeout_sec: 30.0
+
+# 最適化と回答生成の LLM（provider: openai_compatible | fake）。
+llm:
+  provider: openai_compatible
+  base_url: null
+  timeout_sec: 180.0
+  max_attempts: 3
+  max_tokens_param: auto
+
+# 候補プール構築に使うライブ web_search クライアント。
+web_search:
+  provider: openai_web_search
+  timeout_sec: 180.0
+  max_attempts: 3
+
+# LLM JSONL キャッシュ（最適化・回答生成のみ。web_search とページ取得は非キャッシュ）。
+cache:
+  enabled: true
+  path: null
+
+pricing_path: configs/pricing.yaml
+experiments_dir: experiments
+
+# 回答生成前の見積もりがこの上限を超える場合、または実測が超えた場合は中止する。
+budget_usd: 1.0

@@ -59,9 +59,12 @@ from qigeo.llm import (
     normalize_url,
 )
 from qigeo.manifest import sha256_file
+from qigeo.optimizers import QiGeoOptimizer
+from qigeo.optimizers.qi_geo import QiGeoConfig
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 POOL_CONFIG_PATH = REPO_ROOT / "configs" / "live-cbx-pool.yaml"
+QI_GEO_CONFIG_PATH = REPO_ROOT / "configs" / "live-cbx-qi-geo.yaml"
 TARGET_URL = "https://www.thch-vape.shop/guide/substance/cbx"
 TARGET_SITE = "https://www.thch-vape.shop"
 TARGET_SITE_HOST = "www.thch-vape.shop"
@@ -162,6 +165,14 @@ def _improvement_handler(prompt: str, system: str | None, n: int) -> tuple[str, 
     if "OPTIMIZED_TARGET" in prompt:
         return tuple("Improved answer cites target [1]." for _ in range(n))
     return tuple("Baseline answer cites competitor [2]." for _ in range(n))
+
+
+def _qi_geo_non_json_handler(prompt: str, system: str | None, n: int) -> tuple[str, ...]:
+    """Answers are synthetic; QI-GEO stage responses are non-JSON (fail closed)."""
+    del system
+    if "### Source" in prompt:
+        return tuple(f"Synthetic answer {index} [1]." for index in range(n))
+    return ("not json",)
 
 
 class _FakeFetcher:
@@ -331,6 +342,37 @@ def test_committed_config_loads_without_target_keys() -> None:
     assert config.cache.enabled is True
     assert config.budget_usd == pytest.approx(10.0)
     assert config.qi_geo.config.max_gaps == 5
+    assert config.qi_geo.diagnostics is True
+    json.dumps(config.to_dict())
+
+
+def test_committed_qi_geo_config_loads_without_target_keys() -> None:
+    """configs/live-cbx-qi-geo.yaml が §9.5.2 の H2 パイロット条件で読める。"""
+    raw = yaml.safe_load(QI_GEO_CONFIG_PATH.read_text(encoding="utf-8"))
+    assert "target_url" not in raw
+    assert "target_site" not in raw
+
+    config = load_config(QI_GEO_CONFIG_PATH)
+
+    assert isinstance(config, PoolRunnerConfig)
+    assert config.model == "gpt-5.4-mini"
+    assert config.n == 3
+    assert config.temperature == pytest.approx(0.7)
+    assert config.queries_path == "configs/live-cbx-queries.yaml"
+    assert config.queries == (
+        "cbx リキッド 違法",
+        "cbx 成分",
+        "cbx とは 大麻",
+        "cbx 安全性",
+        "cbx 指定薬物",
+    )
+    assert config.optimizers == ("identity", "generic_llm", "qi_geo")
+    assert config.pool == PoolLimits(max_competitors=4, max_chars=6000, fetch_timeout_sec=30.0)
+    assert config.llm.provider == "openai_compatible"
+    assert config.web_search.provider == "openai_web_search"
+    assert config.budget_usd == pytest.approx(1.0)
+    # QI-GEO は H1 設定と同じ既定値のまま（H1 の結果に合わせて調整しない）。
+    assert config.qi_geo.config == QiGeoConfig()
     assert config.qi_geo.diagnostics is True
     json.dumps(config.to_dict())
 
@@ -837,6 +879,98 @@ def test_optimizer_runs_once_and_never_sees_queries(tmp_path: Path) -> None:
     assert all(record["n_sources"] == 3 for record in result_records)
 
 
+def test_pool_runner_passes_qi_geo_config_and_experiments_run_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """qi_geo 設定が QiGeoConfig として渡り、診断先が experiments/<run_id>/ になる。"""
+    queries_path = _write_queries(tmp_path, ["q1"])
+    config_path = _write_config(
+        tmp_path,
+        queries_path=queries_path,
+        overrides={
+            "optimizers": ["identity", "qi_geo"],
+            "qi_geo": {
+                "chunk_chars": 64,
+                "chunk_overlap_chars": 8,
+                "max_gaps": 2,
+            },
+        },
+    )
+    created: dict[str, Any] = {}
+    original = pool_runner_module.create_optimizers
+
+    def spy(names: Any, *, llm: Any, qi_geo: Any, diagnostics_dir: Any = None) -> Any:
+        optimizers = original(names, llm=llm, qi_geo=qi_geo, diagnostics_dir=diagnostics_dir)
+        created["names"] = tuple(names)
+        created["qi_geo"] = qi_geo
+        created["diagnostics_dir"] = diagnostics_dir
+        created["optimizers"] = optimizers
+        return optimizers
+
+    monkeypatch.setattr(pool_runner_module, "create_optimizers", spy)
+
+    outcome = run_pool_benchmark(
+        config_path,
+        web_search_client=_FakeWebSearchClient(_pool_outcomes()),
+        llm=_FakeLLM(_qi_geo_non_json_handler),
+        fetcher=_FakeFetcher(_pages()),
+    )
+
+    assert created["diagnostics_dir"] == outcome.run_dir
+    assert outcome.run_dir == tmp_path / "experiments" / outcome.run_id
+    assert created["qi_geo"].diagnostics is True
+    assert isinstance(created["qi_geo"].config, QiGeoConfig)
+    qi_geo_optimizer = created["optimizers"]["qi_geo"]
+    assert isinstance(qi_geo_optimizer, QiGeoOptimizer)
+    assert qi_geo_optimizer.config == created["qi_geo"].config
+    assert qi_geo_optimizer.config.chunk_chars == 64
+    assert qi_geo_optimizer.config.chunk_overlap_chars == 8
+    assert qi_geo_optimizer.config.max_gaps == 2
+    assert qi_geo_optimizer.diagnostics_dir == outcome.run_dir
+    diagnostics_file = (
+        outcome.run_dir / "qi_geo" / f"{TARGET_ITEM_ID.replace(':', '_')}_source_0.json"
+    )
+    assert diagnostics_file.is_file()
+    data = json.loads(diagnostics_file.read_text(encoding="utf-8"))
+    assert data["config"]["max_gaps"] == 2
+
+
+def test_pool_runner_qi_geo_diagnostics_false_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """qi_geo.diagnostics: false では diagnostics_dir が None で診断を書かない。"""
+    queries_path = _write_queries(tmp_path, ["q1"])
+    config_path = _write_config(
+        tmp_path,
+        queries_path=queries_path,
+        overrides={
+            "optimizers": ["identity", "qi_geo"],
+            "qi_geo": {"diagnostics": False},
+        },
+    )
+    created: dict[str, Any] = {}
+    original = pool_runner_module.create_optimizers
+
+    def spy(names: Any, *, llm: Any, qi_geo: Any, diagnostics_dir: Any = None) -> Any:
+        optimizers = original(names, llm=llm, qi_geo=qi_geo, diagnostics_dir=diagnostics_dir)
+        created["optimizers"] = optimizers
+        return optimizers
+
+    monkeypatch.setattr(pool_runner_module, "create_optimizers", spy)
+
+    outcome = run_pool_benchmark(
+        config_path,
+        web_search_client=_FakeWebSearchClient(_pool_outcomes()),
+        llm=_FakeLLM(_qi_geo_non_json_handler),
+        fetcher=_FakeFetcher(_pages()),
+    )
+
+    qi_geo_optimizer = created["optimizers"]["qi_geo"]
+    assert isinstance(qi_geo_optimizer, QiGeoOptimizer)
+    assert qi_geo_optimizer.diagnostics_dir is None
+    assert not (outcome.run_dir / "qi_geo").exists()
+
+
 def test_mid_run_failure_records_error_manifest_and_keeps_partial_results(
     tmp_path: Path,
 ) -> None:
@@ -1158,6 +1292,27 @@ def test_cli_dry_run_does_not_call_api_or_create_experiments(
     assert "qi_geo_diagnostics=true" in output
     assert f"target_url={TARGET_URL}" in output
     assert not experiments_dir.exists()
+
+
+def test_cli_dry_run_reports_committed_qi_geo_config(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """committed の H2 設定が --dry-run で検証・表示される（API を呼ばない）。"""
+    returncode = main(["--config", str(QI_GEO_CONFIG_PATH), "--dry-run"])
+
+    output = capsys.readouterr().out
+    assert returncode == 0
+    assert "dry_run=true" in output
+    assert "queries=5" in output
+    assert "optimizers=identity,generic_llm,qi_geo" in output
+    assert "n=3" in output
+    assert "max_competitors=4" in output
+    assert "max_chars=6000" in output
+    assert "qi_geo_max_gaps=5" in output
+    assert "qi_geo_diagnostics=true" in output
+    assert "budget_usd=1" in output
+    assert f"target_url={TARGET_URL}" in output
+    assert f"target_site={TARGET_SITE}" in output
 
 
 def test_cli_dry_run_rejects_unknown_query(
