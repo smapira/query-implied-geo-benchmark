@@ -786,10 +786,14 @@ def test_stage08_appends_addition_and_keeps_other_blocks_byte_identical() -> Non
 
 
 def test_append_addition_separator_rules_preserve_original_prefix() -> None:
-    """追記の連結: 原文を先頭に保持し、ASCII 同士のみ空白で区切る。"""
+    """追記の連結: 原文を先頭に保持し、ASCII 同士のみ空白で区切る。
+
+    ブロック末尾の空行は次のブロックとの区切りなので、追記はその空行の前に置く。
+    """
     assert append_addition("Alpha.", "Beta.") == "Alpha. Beta."
     assert append_addition("これは文です。", "追記します。") == "これは文です。追記します。"
-    assert append_addition("Alpha.\n\n", "Beta.") == "Alpha.\n\nBeta."
+    assert append_addition("Alpha.\n\n", "Beta.") == "Alpha.\n\nBeta.\n\n"
+    assert append_addition("Alpha.\n\n", "Beta.") + "## Next" == "Alpha.\n\nBeta.\n\n## Next"
     assert append_addition("Alpha.", "   ") == "Alpha."
 
 
@@ -1346,7 +1350,7 @@ def test_optimizer_writes_diagnostics_with_all_keys_and_usage(tmp_path: Path) ->
     assert result.source_id == document.source_id
     extraction = extract_blocks(DOC_TEXT)
     expected = "".join(
-        block.text + DOC_ADDITION if block.anchor_id == "b0002" else block.text
+        append_addition(block.text, DOC_ADDITION) if block.anchor_id == "b0002" else block.text
         for block in extraction.blocks
     )
     assert result.text == expected
@@ -1390,7 +1394,7 @@ def test_optimizer_writes_diagnostics_with_all_keys_and_usage(tmp_path: Path) ->
     assert attempt["addition"] == DOC_ADDITION
     assert attempt["grounding"] == list(DOC_GROUNDING)
     assert attempt["original_text"]
-    assert attempt["proposed_text"] == extraction.blocks[1].text + DOC_ADDITION
+    assert attempt["proposed_text"] == append_addition(extraction.blocks[1].text, DOC_ADDITION)
     assert attempt["applied_text"] == attempt["proposed_text"]
     assert attempt["diff"]
     assert attempt["checks"]

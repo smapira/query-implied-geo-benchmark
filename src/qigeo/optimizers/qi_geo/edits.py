@@ -213,13 +213,20 @@ def append_addition(original: str, addition: str) -> str:
 
     A single space separates the two only when neither side already starts or
     ends with whitespace and the boundary characters are ASCII; Japanese text
-    is concatenated directly. An empty addition leaves *original* unchanged.
+    is concatenated directly. Block text owns the trailing blank lines of the
+    source document, so when *original* ends with newline whitespace the
+    addition is placed before that trailing whitespace (``original + added +
+    trailing``) to keep the following block separated. An empty addition leaves
+    *original* unchanged.
     """
     added = addition.strip()
     if not added:
         return original
     if not original:
         return added
+    trailing = original[len(original.rstrip()) :]
+    if "\n" in trailing:
+        return original + added + trailing
     last = original[-1]
     first = added[0]
     if last.isspace() or first.isspace():

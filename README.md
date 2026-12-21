@@ -298,9 +298,36 @@ uv run python benchmarks/runner.py --config configs/smoke.yaml
 
   2026-12-21 時点の結果（#19 `20261221T034350Z-b5f374d3`、費用 1.307671 USD、上限 5 USD、`web_search` 追加課金 0.11 USD を含む）: 17 クエリ中 9 クエリ評価・回答 324 本（8 クエリはスキップ: `no_external_citations` 6、`no_competitors_after_fetch` 2）。`pawc` 平均は `identity` 0.8304、`qi_geo` 0.8000（`identity` 比 mean_gain -0.0304、WTR 0.4444、クエリ単位ブートストラップ 95% CI [-0.0776, +0.0197]）、`generic_llm` 0.7387（-0.0917）。**H2 は支持されない（改善の証拠なし、点推定は悪化方向）**。`citation_rate` は固定プール条件で全条件 1.0000 の天井。`qi_geo` の編集は採用 1（+110 文字）・破棄 4（`protected_section` 2、`anchor_already_edited` 2）、`review_required` 2 試行。詳細は `docs/live-validation-protocol.md` §11.9。
 
+- QI-GEO 保護セクション編集の人手レビュー（issue #20）:
+
+  ```sh
+  # 1) 診断からレビューキューを書き出す（LLM 呼び出しなし、API キー不要）
+  uv run python benchmarks/live/qi_geo_review.py export --run-id <run_id>
+  # 2) 2 名のレビュアーが experiments/<run_id>/qi_geo_review.yaml の
+  #    decision / reviewer / note を記入する（decision: approve / reject / pending）
+  # 3) approve の追記だけを適用し候補文書を書き出す
+  uv run python benchmarks/live/qi_geo_review.py apply --run-id <run_id>
+  # 書き出しを伴わない確認（件数・サマリのみ）:
+  uv run python benchmarks/live/qi_geo_review.py export --run-id <run_id> --dry-run
+  uv run python benchmarks/live/qi_geo_review.py apply --run-id <run_id> --dry-run
+  ```
+
+  保護セクション（規制・法律・薬機法・指定薬物・安全性・医療・用量・用法・副作用）
+  の編集提案は自動採用されず `review_required` で診断に残る。`export` は
+  `experiments/<run_id>/qi_geo_review.yaml`（各項目に `anchor_id`・元ブロックの
+  抜粋・`addition`・`grounding`・ギャップの説明・破棄理由と `decision: pending` /
+  `reviewer` / `note`）を書き、`apply` は `approve` の追記だけを連結して
+  `experiments/<run_id>/cbx_candidate_<run_id>.txt` とサマリを出力する。
+  `approve` 以外は適用せず、アンカー・ブロック本文の不整合、同じアンカーへの
+  複数適用、数値・引用・URL・出典の追加は拒否する。出力先は `experiments/` 配下
+  のみ（外は `--force` が必要）。手順・確認観点・ロールバックは
+  `docs/live-validation-protocol.md` §11.10。2026-12-21 時点の worktree には
+  実データの `experiments/` が無いため、合成診断で手順を確認した（`review_items`
+  1 件・候補文書 149 → 245 文字）。
+
 - `qi_geo:` 設定（`configs/live-cbx-qi-geo-h1.yaml`・`configs/live-cbx-qi-geo.yaml`・`configs/live-cbx-full-pool.yaml`）は `chunk_chars` 8000、`chunk_overlap_chars` 500、`max_expansion_terms` 20、`max_gaps` 5、`max_edits` 5、`max_tokens_per_call` 1024、`kg_vocabulary_path` null、`preserve_numbers` true、`preserve_citations` true、`require_claim_check` true、`diagnostics` true（`benchmarks/qi_geo_config.py` で検証、未知キーは拒否）。`benchmarks/runner.py` と `benchmarks/live/pool_runner.py` の両方が受け付ける。診断は `experiments/<run_id>/qi_geo/` にのみ書き、コミットしない。
 
-- 出力先: `experiments/<run_id>/`（`.gitignore` 対象）。ベースラインは `live_manifest.json` / `live_results.jsonl` / `report.md`、固定プール比較は `manifest.json` / `results.jsonl` / `report.md` / `optimized_documents/`。`--dry-run` は API を呼ばず、`experiments/` にもファイルを作らない。
+- 出力先: `experiments/<run_id>/`（`.gitignore` 対象）。ベースラインは `live_manifest.json` / `live_results.jsonl` / `report.md`、固定プール比較は `manifest.json` / `results.jsonl` / `report.md` / `optimized_documents/`、保護セクションのレビューは `qi_geo_review.yaml` / `cbx_candidate_<run_id>.txt`。`--dry-run` は API を呼ばず、`experiments/` にもファイルを作らない。
 - 注意: 対象ページは本番サイトの公開記事であり、このリポジトリからは編集しない（本文の修正はサイト側の別リポジトリでコンテンツゲートを通す）。回答本文・取得した第三者ページ本文・GSC の生値・API キーはコミットしない（§10）。
 
 公開後の効果測定手順（L2）は同書 §8、QI-GEO の接続設計は §9、実装・検証記録は §11 を参照。QI-GEO は `src/qigeo/optimizers/qi_geo/` に実装済みで、完了確認と費用合計・未実施事項は `documents/qi-geo-checklist.md` にある。

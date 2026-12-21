@@ -1153,7 +1153,8 @@ QI-GEO 用の設定キー（`qi_geo:` セクション。#11 でランナーに�
 - **保護セクション**: 見出しや本文に規制・法律・薬機法・指定薬物・安全性・
   医療・用量・副作用などが含まれるブロックへの編集は、既定で自動採用
   しない（または人間レビュー必須フラグを立てる）。QI-GEO は提案までに
-  留め、公開の可否はコンテンツゲートで判断する。
+  留め、公開の可否はコンテンツゲートで判断する。提案の承認・却下と適用の
+  手順は §11.10。
 - **評価クエリの非混入**: 9.2 のとおり。テストでプロンプトと引数を検査する。
 - **データの扱い**: 診断・最適化文書は `experiments/` のみ。第三者本文・
   回答本文・GSC 生値はコミットしない。テストは合成データのみ。
@@ -2118,3 +2119,184 @@ uv run python benchmarks/live/pool_runner.py --config configs/live-cbx-full-pool
 `configs/live-cbx-full-pool.yaml` の読み込み・12 optimizer・17 クエリ・
 `--dry-run` 表示）と `tests/unit/test_live_article.py`（深い入れ子の HTML の
 抽出）で固定し、Fake LLM・合成データのみを使う（ネットワーク不要）。
+
+### 11.10 保護セクション編集の人手レビュー手順（issue #20）
+
+保護セクション（規制・法律・薬機法・指定薬物・安全性・医療・用量・用法・副作用）
+の編集提案は、ガードレール（§9.6）により自動採用されず、診断に
+`review_required: true` と破棄理由 `protected_section` で残る（#16・#18・#19
+では 5 試行中 2〜3 件が該当）。ここでは、その提案を人手で承認・却下し、承認分
+だけを文書に適用してコンテンツゲートへ渡すまでの手順とツールを定める。ツールは
+`benchmarks/live/qi_geo_review.py`（LLM 呼び出しなし、API キー不要）。
+
+#### 11.10.1 ツールとコマンド
+
+- レビューキューの書き出し（`export`）: 診断 JSON
+  （`experiments/<run_id>/qi_geo/*.json`）から、`review_required` な編集試行と
+  `protected_section` で破棄された編集試行を抽出し、既定で
+  `experiments/<run_id>/qi_geo_review.yaml` に書く。
+- 判定結果の適用（`apply`）: `decision: approve` の項目の `addition` だけを
+  アンカーブロックに連結し、既定で
+  `experiments/<run_id>/cbx_candidate_<run_id>.txt` に最適化後の文書テキストを
+  書く。サマリ（採用・却下・未承認・ガードレール拒否の件数と理由、保護セクション
+  提案であることの明示）を標準出力に出す。
+
+```bash
+# 1) レビューキューを書き出す（--dry-run は書き出さず件数だけ表示）
+uv run python benchmarks/live/qi_geo_review.py export --run-id <run_id>
+uv run python benchmarks/live/qi_geo_review.py export --run-id <run_id> --dry-run
+
+# 2) レビュアー 2 名が experiments/<run_id>/qi_geo_review.yaml の
+#    decision / reviewer / note を記入する（decision は approve / reject / pending）
+
+# 3) 承認分だけを適用して候補文書を書き出す（--dry-run は書き出さない）
+uv run python benchmarks/live/qi_geo_review.py apply --run-id <run_id>
+uv run python benchmarks/live/qi_geo_review.py apply --run-id <run_id> --dry-run
+```
+
+- `--run-id` の代わりに `--diagnostics <path>`（診断 JSON ファイル、`qi_geo`
+  ディレクトリ、または run ディレクトリ）を指定できる。出力先は `--output`、
+  experiments の場所は `--experiments-dir` で変えられる。
+- 出力先が experiments ディレクトリ外の場合は `ReviewError` で停止する
+  （`--force` で明示的に上書きしたときだけ標準エラーに警告を出して書く）。
+  本文・提案を含むため、既定の `experiments/` 以外には置かない（§5.1・§5.2）。
+- 1 つの run に source_id が複数ある場合は `apply` の対象が一意に決まらないため、
+  `--source-id` と `--output` を指定して source ごとに実行する。別 source の承認
+  を黙って落とさないよう、対象外の承認が残っていればエラーにする。
+
+#### 11.10.2 フロー
+
+1. ランナー（`benchmarks/live/qi_geo_h1.py` または
+   `benchmarks/live/pool_runner.py`）を実行し、
+   `experiments/<run_id>/qi_geo/*.json` の診断を残す。
+2. `export` でレビューキューを書き出す。件数（`review_items` /
+   `skipped_attempts`）を記録する。
+3. レビュアー 2 名が独立に全項目を判定する（`decision` を `approve` または
+   `reject`、`reviewer` に名前、`note` に判定理由）。`pending` は未判定。
+4. 2 名の判定が一致した項目だけを `approve` / `reject` とし、不一致は協議して
+   記録を残す（`note` に「不一致: 協議のうえ reject」等）。保護セクションの提案は
+   1 名の承認で適用しない。
+5. `apply` を実行し、候補文書
+   `experiments/<run_id>/cbx_candidate_<run_id>.txt` とサマリを確認する。
+   ガードレールで拒否された項目（数値・引用・URL・出典の追加、grounding なし、
+   局所性違反）は承認済みでも適用されないため、サマリの `guardrail_blocked` を
+   確認し、必要なら提案自体を `reject` に戻す。
+6. 候補文書をコンテンツゲート（サイト側の別リポジトリ）へ渡す。このリポジトリ
+   から本番記事は編集しない（§5.1）。公開可否は医療・薬機法の確認を含めて
+   コンテンツゲートが判断する。
+7. 公開後に L2 計測（§8）へ進む。QI-GEO の評価は H1/H2 の指標（§9.5）と混同
+   しない。
+
+#### 11.10.3 レビューキューのファイル形式
+
+`experiments/<run_id>/qi_geo_review.yaml`（YAML、`version: 1`）。トップレベルは
+`run_id`、`generated_from.diagnostics`、`counts`、`review_instructions`、
+`data_handling`、`items`、`skipped_attempts`。`items` の各項目:
+
+| キー | 内容 |
+|---|---|
+| `id` | キュー内の一意な ID（`r001`…）。判定と適用はこの ID で追う |
+| `source_id` / `anchor_id` / `anchor_kind` | 対象文書とアンカーブロック |
+| `rank` / `concept` / `status` / `reason` / `detail` | 段階 07 の順位・概念と段階 08 の試行結果（破棄理由） |
+| `review_required` / `protected_keywords` | `review_required` フラグと一致した保護キーワード |
+| `block_chars` / `block_sha256` / `block_excerpt` | 元ブロックの長さ・SHA-256・抜粋（先頭 3/5 と末尾 2/5、600 文字を超える場合は「中略 N 文字」を挿む） |
+| `addition` / `grounding` | 提案された追記と根拠 |
+| `gap` | ギャップの `concept` / `explanation` / `rationale` / `confidence` / `score` / `rank` |
+| `checks` | 段階 08 のガードレール結果（`name` / `status` / `detail`） |
+| `decision` / `reviewer` / `note` | 判定欄。既定は `pending` / 空欄 / 空欄 |
+| `alternatives` | 同じアンカーの 2 件目以降の提案（記録のみ、適用対象外） |
+
+- 同じアンカーへの提案が複数ある場合は、診断の出現順（rank 順）で先頭の 1 件だけを
+  `items` に残し、他は `alternatives` に記録する。アンカーにつき判定は 1 回。
+- 追記型（`mode: addition`）で `addition` が空の提案、旧来の `replacement` 提案、
+  診断に存在しないアンカーは `items` に入れず `skipped_attempts` に
+  `skip_reason`（`no_addition` / `unknown_anchor`）付きで記録する（本ツールは
+  追記のみを適用し、ブロックの書き換えはしない）。
+- `block_excerpt` / `block_sha256` / `anchor_id` は適用時に診断と照合するため
+  変更しない。
+
+#### 11.10.4 適用時のチェック
+
+`apply` は次の順で検査し、構造の不整合は `ReviewError`（終了コード 1、ファイルを
+書かない）、内容のガードレール違反はその項目だけを適用しない（サマリに理由を出す）。
+
+1. `decision` は前後の空白を除いて小文字化し、`approve` のときだけ適用する。
+   `reject` / `pending` / 空欄 / 未知の値は適用せず、`not_applied_reasons`
+   （`reviewer_reject` / `pending` / `invalid_decision`）に数える。
+2. 判定に関係なく全項目を診断と照合する: `source_id` が読み込んだ診断にあること、
+   `anchor_id` が `extraction.blocks` にあること、`block_sha256` と
+   `block_excerpt` が診断のブロック本文と一致すること（不一致はエラー）。
+3. 承認済みの項目に同じアンカーへの複数適用があればエラー。診断で既に自動採用
+   されたアンカー（`status: applied`）への承認もエラー（ブロック本文が変わって
+   いるため、レビューした提案の前提が崩れている）。
+4. 承認済みの項目を段階 08 と同じガードレールで再検査する: `addition` が空
+   （`no_change`）、`grounding` が空（`missing_grounding`）、引用・URL・出典ラベル
+   の追加（`citation_added`）、数値の追加（`number_added`）、対象アンカー以外の
+   ブロック変更（`locality_violation`）。
+5. 候補文書は `extraction.blocks` に診断の自動採用編集（`status: applied`）を
+   反映し、その後に承認済みの追記を `append_addition` で連結して作る（他のブロック
+   はバイト一致）。
+6. サマリに `auto_applied` / `approved_applied` / `not_applied` /
+   `guardrail_blocked` と理由別件数、適用した保護キーワードを出し、保護セクション
+   の提案であることと最終判断がコンテンツゲートにあることを明示する。
+
+#### 11.10.5 記録すべき項目
+
+- run_id、対象 `source_id`、診断 JSON のパス、使用した設定（`qi_geo:` の値）。
+- レビューキューの件数（`review_items` / `skipped_attempts`）と、項目ごとの
+  `decision` / `reviewer` / `note`（2 名分。不一致と協議結果を含む）。
+- `apply` のサマリ（採用・却下・未承認・ガードレール拒否の件数と理由、追記文字数、
+  元文書と候補文書の文字数差）。
+- 候補文書のパスと SHA-256、コンテンツゲートでの判断結果（承認・差し戻しと理由）。
+- L2 へ進む場合は公開日時・対象バージョン（§8.4）。
+
+#### 11.10.6 医療・薬機法の確認観点
+
+保護セクションの提案は、次のいずれかに当たれば `reject` とする（判断に迷う場合は
+`reject` とし、一次情報を確認してから別途提案する）。
+
+- 効能効果・用法用量・使用方法の断定や拡大（「〜に効く」「1 日 N mg」等の追加）。
+- 法令上の位置づけの変更（合法／違法、指定薬物・向精神薬・医薬品／医薬部外品の
+  区分、年齢制限、所持・輸入・販売の可否）。
+- 安全性・副作用・依存性・毒性に関する新しい断定、または既存の注意書きの弱化。
+- 数値・単位・年号・回数の追加（ガードレールでも拒否されるが、提案段階で確認）。
+- 引用・URL・出典ラベル・権威表現（「厚生労働省の見解」等）の追加。外部根拠を
+  足す必要がある場合は、QI-GEO の提案ではなく人間が一次情報を確認して書く
+  （§9.6）。
+- 元の主張の否定・条件の削除・表現の強化（`claim_check` と同じ観点）。
+- 読み手の行動を誘導する表現（購入・使用の推奨）や、医療従事者への受診を
+  妨げる表現。
+
+#### 11.10.7 ロールバック
+
+- 候補文書は `experiments/` 配下の独立ファイルであり、本番記事・Git 追跡ファイル
+  を変更しない。適用を取り消す場合は `qi_geo_review.yaml` の該当項目を `reject`
+  に戻して `apply` を再実行し、候補文書を作り直す（元の文書は
+  `experiments/<run_id>/qi_geo/*.json` の `extraction.blocks` から常に再現でき
+  る）。
+- コンテンツゲートへ渡した後で取り下げる場合は、サイト側のバージョン管理で戻し、
+  レビューキューの `note` に取り下げ理由と日時を記録する。
+- 公開後に問題が見つかった場合は、サイト側で公開前の版に戻し、L2 の計測を中止
+  して §8.5 の中止基準に従う。QI-GEO のプロンプト・閾値・ガードレールは結果に
+  合わせて変更しない（事前登録設計）。
+
+#### 11.10.8 動作確認
+
+- この worktree には実データの `experiments/` が無いため、実測の代わりに合成の
+  診断 JSON（5 ブロック・5 試行: 自動採用 1、`protected_section` 破棄 2（同一アンカー
+  への重複提案 1 を含む）、`number_added` 破棄 1、`replacement` 破棄 1）で
+  `export` → 判定記入 → `apply` を通した。結果は `review_items: 1`（`r001`、
+  `anchor_id: b0004`、`protected_keywords: 安全性・医療`、`alternatives` 1 件）、
+  `skipped_attempts: 1`（`no_addition`）で、`approve` 1 件を適用した候補文書は
+  149 → 245 文字（自動採用 1 件 + 承認 1 件）になった。内容はコミットしていない。
+- テストは `tests/unit/test_live_qi_geo_review.py`（25 件）。合成診断から抽出 →
+  レビュー YAML 生成 → `approve` / `reject` / `pending` の適用 → ガードレール違反
+  の拒否 → 二重適用の拒否 → アンカー・ブロック本文の不整合の拒否 → 出力ファイル
+  の内容 → `experiments/` 外への書き出し拒否を固定する。Fake LLM・ネットワーク
+  不要。
+- 修正（issue #20 で同じ修正に実施）: 段階 08 の `append_addition` はブロック
+  末尾の空行を次のブロックとの区切りとして扱い、追記をその空行の前に置く
+  （`original + addition + trailing whitespace`）。これにより追記の直後
+  に次のブロックが直接続く（`...sentence.## 見出し`）ことがなくなった。
+  原文は先頭の完全な接頭辞のまま保持される。#15〜#19 の実測は旧挙動で
+  生成されているため、当時の最適化文書とは改行位置が 1 か所異なる。
