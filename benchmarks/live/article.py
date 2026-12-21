@@ -177,6 +177,10 @@ class Article:
         fetched_at: Timezone-aware UTC timestamp of the retrieval.
         jsonld_types: ``@type`` values of the JSON-LD blocks, in document
             order, de-duplicated.
+        headings: Section heading texts (``h2``-``h6``) inside the extracted
+            article container, in document order, with site chrome excluded.
+        faq_questions: Question texts from JSON-LD ``FAQPage``/``Question``
+            nodes, in document order, de-duplicated.
     """
 
     url: str
@@ -187,6 +191,8 @@ class Article:
     updated_at: date | None
     fetched_at: datetime
     jsonld_types: tuple[str, ...]
+    headings: tuple[str, ...] = ()
+    faq_questions: tuple[str, ...] = ()
 
 
 def fetch_article(
@@ -268,6 +274,8 @@ def extract_article(
         updated_at=_extract_updated_at(document, nodes),
         fetched_at=fetched_at if fetched_at is not None else datetime.now(UTC),
         jsonld_types=_extract_jsonld_types(nodes),
+        headings=_extract_headings(document),
+        faq_questions=_extract_faq_questions(nodes),
     )
 
 
@@ -460,13 +468,67 @@ def _extract_jsonld_types(nodes: list[dict[str, Any]]) -> tuple[str, ...]:
     ordered: list[str] = []
     seen: set[str] = set()
     for node in nodes:
-        raw = node.get("@type")
-        values = [raw] if isinstance(raw, str) else raw if isinstance(raw, list) else []
-        for value in values:
-            if isinstance(value, str) and value not in seen:
+        for value in _jsonld_types(node):
+            if value not in seen:
                 seen.add(value)
                 ordered.append(value)
     return tuple(ordered)
+
+
+def _jsonld_types(node: dict[str, Any]) -> list[str]:
+    raw = node.get("@type")
+    values = [raw] if isinstance(raw, str) else raw if isinstance(raw, list) else []
+    return [value for value in values if isinstance(value, str)]
+
+
+def _extract_headings(document: _Element) -> tuple[str, ...]:
+    """Return ``h2``-``h6`` heading texts from the article container."""
+    headings: list[str] = []
+    _collect_headings(_select_container(document), headings)
+    return tuple(headings)
+
+
+def _collect_headings(node: _Element | str, headings: list[str]) -> None:
+    if isinstance(node, str) or _is_skipped(node):
+        return
+    if node.tag in {"h2", "h3", "h4", "h5", "h6"}:
+        text = _raw_text(node)
+        if text:
+            headings.append(text)
+        return
+    for child in node.children:
+        _collect_headings(child, headings)
+
+
+def _extract_faq_questions(nodes: list[dict[str, Any]]) -> tuple[str, ...]:
+    """Return question names from JSON-LD ``FAQPage`` / ``Question`` nodes."""
+    questions: list[str] = []
+    seen: set[str] = set()
+
+    def _add(candidate: Any) -> None:
+        if not isinstance(candidate, str):
+            return
+        text = _normalize_text(candidate)
+        if not text or text in seen:
+            return
+        seen.add(text)
+        questions.append(text)
+
+    for node in nodes:
+        for question_node in _faq_question_nodes(node):
+            _add(question_node.get("name"))
+    return tuple(questions)
+
+
+def _faq_question_nodes(node: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    if "FAQPage" in _jsonld_types(node):
+        main_entity = node.get("mainEntity")
+        entries = main_entity if isinstance(main_entity, list) else [main_entity]
+        for entry in entries:
+            if isinstance(entry, dict):
+                yield entry
+    if "Question" in _jsonld_types(node):
+        yield node
 
 
 def _extract_updated_at(document: _Element, nodes: list[dict[str, Any]]) -> date | None:

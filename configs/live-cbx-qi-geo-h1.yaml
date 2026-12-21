@@ -1,0 +1,61 @@
+# QI-GEO H1 パイロット設定（issue #11、live validation protocol §9.5.1）。
+#
+# CBX 記事をクエリなしで 1 回 QI-GEO 最適化し、実クエリ 17 本（評価専用）が
+# 上位 5 ギャップでカバーされるかを見出しベースラインと比較する。
+# target_url / target_site は queries_path の YAML から読む（ここには書かない）。
+#
+# 実行前に環境変数で API キーを渡す（キーはファイルに書かない）:
+#   set -a; . ./.env; set +a
+#   uv run python benchmarks/live/qi_geo_h1.py --config configs/live-cbx-qi-geo-h1.yaml
+#
+# 設定の検証だけ行う場合:
+#   uv run python benchmarks/live/qi_geo_h1.py \
+#     --config configs/live-cbx-qi-geo-h1.yaml --dry-run
+#
+# 出力は experiments/<run_id>/（.gitignore 対象）:
+#   manifest.json / results.jsonl / report.md / optimized_document.txt
+#   qi_geo/<sanitized source_id>.json（段階 01〜08 の診断）
+
+model: gpt-5.4-mini
+temperature: 0.7
+
+# QI-GEO optimizer 設定（docs/live-validation-protocol.md §9.3）。
+# diagnostics は H1 評価で段階 01〜07 の出力を読むため true が必須。
+qi_geo:
+  chunk_chars: 8000
+  chunk_overlap_chars: 500
+  max_expansion_terms: 20
+  max_gaps: 5
+  max_edits: 5
+  max_tokens_per_call: 1024
+  kg_vocabulary_path: null
+  preserve_numbers: true
+  preserve_citations: true
+  require_claim_check: true
+  diagnostics: true
+
+# LLM クライアント（provider: openai_compatible | fake）。
+llm:
+  provider: openai_compatible
+  base_url: null
+  timeout_sec: 180.0
+  max_attempts: 3
+  max_tokens_param: auto
+
+# H1 判定用のルーブリック付き LLM 判定（判定モデルと温度を manifest に記録）。
+judge:
+  model: gpt-5.4-mini
+  temperature: 0.0
+  max_tokens: 512
+
+queries_path: configs/live-cbx-queries.yaml
+pricing_path: configs/pricing.yaml
+experiments_dir: experiments
+
+# LLM JSONL キャッシュ（最適化・判定の両方で共有）。
+cache:
+  enabled: true
+  path: null
+
+# 実行前の見積もりと実測費用の上限（USD、トークン単価のみ）。
+budget_usd: 1.0

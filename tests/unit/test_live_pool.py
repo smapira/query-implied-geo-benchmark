@@ -330,6 +330,8 @@ def test_committed_config_loads_without_target_keys() -> None:
     assert config.web_search.provider == "openai_web_search"
     assert config.cache.enabled is True
     assert config.budget_usd == pytest.approx(10.0)
+    assert config.qi_geo.config.max_gaps == 5
+    assert config.qi_geo.diagnostics is True
     json.dumps(config.to_dict())
 
 
@@ -393,6 +395,10 @@ def test_minimal_config_applies_documented_defaults() -> None:
         {"model": "m", "web_search": {"extra": 1}},
         {"model": "m", "cache": {"enabled": "yes"}},
         {"model": "m", "cache": {"extra": 1}},
+        {"model": "m", "qi_geo": "x"},
+        {"model": "m", "qi_geo": {"extra": 1}},
+        {"model": "m", "qi_geo": {"max_gaps": 0}},
+        {"model": "m", "qi_geo": {"diagnostics": "true"}},
         {"model": "m", "pricing_path": ""},
         {"model": "m", "experiments_dir": ""},
     ],
@@ -1148,6 +1154,8 @@ def test_cli_dry_run_does_not_call_api_or_create_experiments(
     assert "max_competitors=4" in output
     assert "max_chars=6000" in output
     assert "budget_usd=10" in output
+    assert "qi_geo_max_gaps=5" in output
+    assert "qi_geo_diagnostics=true" in output
     assert f"target_url={TARGET_URL}" in output
     assert not experiments_dir.exists()
 

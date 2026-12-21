@@ -414,3 +414,39 @@ def test_fetch_article_raises_extraction_error_on_empty_page() -> None:
 
     with pytest.raises(ArticleExtractionError):
         fetch_article(ARTICLE_URL, opener=opener)
+
+
+# --- headings and FAQ questions -------------------------------------------
+
+
+def test_extract_article_collects_headings_and_faq_questions() -> None:
+    """見出し（h2〜h6）と JSON-LD FAQ の質問を、サイトクロムを除いて収集する。"""
+    html = _page(
+        article_html=(
+            "<section><h2>法的位置づけ</h2><p>"
+            f"{_filler()}</p><h3>規制の経緯</h3><p>本文。</p></section>"
+        ),
+        head_html=(
+            '<script type="application/ld+json">'
+            '{"@type":"FAQPage","mainEntity":['
+            '{"@type":"Question","name":"CBX は安全ですか"},'
+            '{"@type":"Question","name":"CBX の成分は？"}]}'
+            "</script>"
+        ),
+    )
+
+    article = extract_article(html, url=ARTICLE_URL, fetched_at=FETCHED_AT)
+
+    assert article.headings == ("法的位置づけ", "規制の経緯")
+    assert article.faq_questions == ("CBX は安全ですか", "CBX の成分は？")
+    # サイトクロームの見出し（visually-hidden の「記事本文」、おすすめ商品）は含まない。
+    assert "記事本文" not in article.headings
+    assert "おすすめ商品" not in article.headings
+
+
+def test_extract_article_headings_and_faq_default_to_empty() -> None:
+    """見出しも FAQ も無いページでは空タプルになる。"""
+    article = extract_article(_page(), url=ARTICLE_URL, fetched_at=FETCHED_AT)
+
+    assert article.headings == ()
+    assert article.faq_questions == ()

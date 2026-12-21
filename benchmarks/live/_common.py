@@ -117,13 +117,32 @@ def resolve_repo_path(value: str) -> Path:
     return path
 
 
+class BudgetExceededError(RuntimeError):
+    """Raised when a live run is projected or observed to exceed its budget."""
+
+
 class UsageTracker:
-    """Accumulate token usage per reported model across all tracked calls."""
+    """Accumulate token usage per reported model and count tracked provider calls.
+
+    :meth:`record` is called once per response from an actual provider call
+    when the client is wrapped as ``CachedLLMClient(TrackingLLMClient(provider))``
+    (cache hits bypass the wrapper), so :attr:`call_count` counts recorded
+    provider responses. Callers that also record non-LLM usage through
+    :meth:`record` (the pool runner records web search answers) include those
+    records in the count.
+    """
 
     def __init__(self) -> None:
         self._usage: dict[str, list[int]] = {}
+        self._call_count = 0
+
+    @property
+    def call_count(self) -> int:
+        """Number of recorded provider responses so far."""
+        return self._call_count
 
     def record(self, model: str, usage: Usage) -> None:
+        self._call_count += 1
         totals = self._usage.setdefault(model, [0, 0, 0])
         totals[0] += usage.prompt_tokens
         totals[1] += usage.completion_tokens
@@ -203,6 +222,23 @@ def aggregate_usage(usage_by_model: Mapping[str, tuple[int, int, int]]) -> dict[
     }
 
 
+def estimate_call_cost(
+    *,
+    prompt_chars: int,
+    completion_tokens: int,
+    model: str,
+    pricing: PricingTable,
+) -> float | None:
+    """Conservative USD estimate for one call (1 prompt character = 1 token)."""
+    entry = pricing.lookup(model)
+    if entry is None:
+        return None
+    return (
+        prompt_chars * entry.prompt_per_million / 1_000_000
+        + completion_tokens * entry.completion_per_million / 1_000_000
+    )
+
+
 def cost_for_usage(
     usage_by_model: Mapping[str, tuple[int, int, int]],
     pricing: PricingTable,
@@ -228,6 +264,23 @@ def cost_for_usage(
             return None
         total += cost
     return total
+
+
+def check_budget_after_call(
+    tracker: UsageTracker,
+    pricing: PricingTable,
+    budget_usd: float,
+) -> None:
+    """Raise :class:`BudgetExceededError` when observed cost exceeds *budget_usd*.
+
+    A model without a pricing entry yields ``None`` (unknown cost), so the check
+    is skipped for that model; callers record the skipped reason in the manifest.
+    """
+    spent = cost_for_usage(tracker.snapshot(), pricing, warn=False)
+    if spent is not None and spent > budget_usd:
+        raise BudgetExceededError(
+            f"observed cost_usd {spent:.6f} exceeds budget_usd {budget_usd:.6f}"
+        )
 
 
 class JsonlWriter:
@@ -301,6 +354,7 @@ def format_cost(value: float | None) -> str:
 
 
 __all__ = [
+    "BudgetExceededError",
     "ConfigError",
     "JsonlWriter",
     "TrackingLLMClient",
@@ -312,7 +366,9 @@ __all__ = [
     "as_number",
     "as_optional_str",
     "as_str",
+    "check_budget_after_call",
     "cost_for_usage",
+    "estimate_call_cost",
     "format_cost",
     "format_error",
     "format_optional_float",

@@ -49,6 +49,16 @@ wrapped in :class:`~qigeo.llm.cache.CachedLLMClient`; web search calls and page
 fetches are not cached. Before answer generation the runner projects the answer
 phase cost and aborts with :class:`BudgetExceededError` when the projection
 exceeds ``budget_usd``; observed cost is also checked after every billable call.
+
+The optional ``qi_geo:`` section holds the QI-GEO optimizer settings from
+protocol §9.3 plus ``diagnostics`` (default ``true``). When ``qi_geo`` is in
+``optimizers``, the optimizer is built with
+``get_optimizer("qi_geo", llm=client, config=..., diagnostics_dir=...)`` and
+``diagnostics_dir`` is the run directory ``experiments/<run_id>/``, so the
+optimizer writes ``experiments/<run_id>/qi_geo/<sanitized source_id>.json``
+(``diagnostics: false`` writes nothing). Unknown ``qi_geo`` keys are rejected.
+Other optimizers keep the ``get_optimizer(name, llm=client)`` shape and are
+unchanged when ``qi_geo`` is omitted or absent from ``optimizers``.
 """
 
 # ruff: noqa: E402
@@ -90,6 +100,7 @@ from benchmarks.evaluators.answer_generator import (
 )
 from benchmarks.evaluators.citation import extract_citations
 from benchmarks.live._common import (
+    BudgetExceededError,
     ConfigError,
     JsonlWriter,
     TrackingLLMClient,
@@ -101,7 +112,9 @@ from benchmarks.live._common import (
     as_number,
     as_optional_str,
     as_str,
+    check_budget_after_call,
     cost_for_usage,
+    estimate_call_cost,
     format_cost,
     format_error,
     format_optional_float,
@@ -141,6 +154,12 @@ from benchmarks.metrics import (
     worst_case_performance,
 )
 from benchmarks.metrics.cost import PricingTable
+from benchmarks.qi_geo_config import (
+    QiGeoSection,
+    QiGeoSectionError,
+    create_optimizers,
+    parse_qi_geo_section,
+)
 from qigeo.llm import (
     CachedLLMClient,
     FakeLLMClient,
@@ -150,7 +169,7 @@ from qigeo.llm import (
 )
 from qigeo.llm.openai_client import DEFAULT_MAX_TOKENS_PARAM, SUPPORTED_MAX_TOKENS_PARAMS
 from qigeo.manifest import collect_environment
-from qigeo.optimizers import get_optimizer, list_optimizers, make_context
+from qigeo.optimizers import list_optimizers, make_context
 from qigeo.urls import normalize_url
 
 DEFAULT_CONFIG_PATH = "configs/live-cbx-pool.yaml"
@@ -200,6 +219,7 @@ _TOP_LEVEL_KEYS = frozenset(
         "queries_path",
         "queries",
         "optimizers",
+        "qi_geo",
         "pool",
         "llm",
         "web_search",
@@ -213,10 +233,6 @@ _LLM_KEYS = frozenset({"provider", "base_url", "timeout_sec", "max_attempts", "m
 _WEB_SEARCH_KEYS = frozenset({"provider", "timeout_sec", "max_attempts"})
 _POOL_KEYS = frozenset({"max_competitors", "max_chars", "fetch_timeout_sec"})
 _CACHE_KEYS = frozenset({"enabled", "path"})
-
-
-class BudgetExceededError(RuntimeError):
-    """Raised when the run's cost is projected or observed to exceed the budget."""
 
 
 @dataclass(frozen=True)
@@ -277,6 +293,7 @@ class PoolRunnerConfig:
     queries_path: str
     queries: tuple[str, ...] | None
     optimizers: tuple[str, ...]
+    qi_geo: QiGeoSection
     pool: PoolLimits
     llm: PoolLLMConfig
     web_search: WebSearchConfig
@@ -295,6 +312,7 @@ class PoolRunnerConfig:
             "queries_path": self.queries_path,
             "queries": list(self.queries) if self.queries is not None else None,
             "optimizers": list(self.optimizers),
+            "qi_geo": self.qi_geo.to_dict(),
             "pool": self.pool.to_dict(),
             "llm": self.llm.to_dict(),
             "web_search": self.web_search.to_dict(),
@@ -439,6 +457,11 @@ def parse_config(data: Any) -> PoolRunnerConfig:
         path=as_optional_str(cache_raw.get("path"), "cache.path"),
     )
 
+    try:
+        qi_geo = parse_qi_geo_section(data.get("qi_geo"))
+    except QiGeoSectionError as exc:
+        raise ConfigError(str(exc)) from exc
+
     return PoolRunnerConfig(
         model=as_str(data.get("model"), "model"),
         temperature=as_number(
@@ -449,6 +472,7 @@ def parse_config(data: Any) -> PoolRunnerConfig:
         queries_path=as_str(data.get("queries_path", DEFAULT_QUERIES_PATH), "queries_path"),
         queries=_parse_queries(data),
         optimizers=_parse_optimizers(data),
+        qi_geo=qi_geo,
         pool=pool,
         llm=llm,
         web_search=web_search,
@@ -634,23 +658,6 @@ def _serialize_answer(answer: GeneratedAnswer, n_sources: int) -> dict[str, Any]
     }
 
 
-def estimate_call_cost(
-    *,
-    prompt_chars: int,
-    completion_tokens: int,
-    model: str,
-    pricing: PricingTable,
-) -> float | None:
-    """Conservative USD estimate for one call (1 prompt character = 1 token)."""
-    entry = pricing.lookup(model)
-    if entry is None:
-        return None
-    return (
-        prompt_chars * entry.prompt_per_million / 1_000_000
-        + completion_tokens * entry.completion_per_million / 1_000_000
-    )
-
-
 def project_answer_cost(
     items: Sequence[BenchItem],
     *,
@@ -679,18 +686,6 @@ def project_answer_cost(
 
 def _spent_cost(tracker: UsageTracker, pricing: PricingTable) -> float | None:
     return cost_for_usage(tracker.snapshot(), pricing, warn=False)
-
-
-def _check_budget_after_call(
-    tracker: UsageTracker,
-    pricing: PricingTable,
-    budget_usd: float,
-) -> None:
-    spent = _spent_cost(tracker, pricing)
-    if spent is not None and spent > budget_usd:
-        raise BudgetExceededError(
-            f"observed cost_usd {spent:.6f} exceeds budget_usd {budget_usd:.6f}"
-        )
 
 
 def _records_of(records: Sequence[Mapping[str, Any]], record_type: str) -> list[Mapping[str, Any]]:
@@ -1234,14 +1229,17 @@ def run_pool_benchmark(
                 }
                 writer.write(pool_record)
                 records.append(pool_record)
-                _check_budget_after_call(tracker, pricing, resolved.budget_usd)
+                check_budget_after_call(tracker, pricing, resolved.budget_usd)
 
             evaluated_pools = [pool for pool in pools.values() if pool.item is not None]
             optimized_texts: dict[str, str] = {}
             if evaluated_pools:
-                optimizers = {
-                    name: get_optimizer(name, llm=tracked_llm) for name in resolved.optimizers
-                }
+                optimizers = create_optimizers(
+                    resolved.optimizers,
+                    llm=tracked_llm,
+                    qi_geo=resolved.qi_geo,
+                    diagnostics_dir=run_dir,
+                )
                 context = make_context(
                     model=resolved.model,
                     temperature=resolved.temperature,
@@ -1276,7 +1274,7 @@ def run_pool_benchmark(
                     writer.write(optimized_record)
                     records.append(optimized_record)
                     optimized_texts[optimizer_name] = optimized_document.text
-                    _check_budget_after_call(tracker, pricing, resolved.budget_usd)
+                    check_budget_after_call(tracker, pricing, resolved.budget_usd)
 
                 answer_items: list[tuple[QueryPool, str, BenchItem]] = []
                 for pool in evaluated_pools:
@@ -1352,7 +1350,7 @@ def run_pool_benchmark(
                     }
                     writer.write(result_record)
                     records.append(result_record)
-                    _check_budget_after_call(tracker, pricing, resolved.budget_usd)
+                    check_budget_after_call(tracker, pricing, resolved.budget_usd)
 
                 evaluated_queries = [pool.query for pool in evaluated_pools]
                 result_index = {
@@ -1462,6 +1460,8 @@ def _dry_run(config_path: str) -> int:
         f"dry_run=true model={config.model} queries_path={config.queries_path} "
         f"queries={len(specs)} optimizers={','.join(config.optimizers)} n={config.n} "
         f"max_competitors={config.pool.max_competitors} max_chars={config.pool.max_chars} "
+        f"qi_geo_max_gaps={config.qi_geo.config.max_gaps} "
+        f"qi_geo_diagnostics={str(config.qi_geo.diagnostics).lower()} "
         f"budget_usd={config.budget_usd:g} target_url={target_url} target_site={target_site}"
     )
     return 0

@@ -2,13 +2,13 @@
 
 | 項目 | 値 |
 |---|---|
-| 文書ステータス | 第 4 版（最終版、live 1/6〜6/6 完了）。§6 は #3 のベースライン計測、§7 は #4 の固定プール GEO 比較、§8〜§9 は #5 の公開後効果測定手順と QI-GEO 接続設計、#6 でドキュメント整備と完了確認を行った |
-| 作成日 | 2026-12-20（更新: 2026-12-20、issue #6 最終化） |
+| 文書ステータス | 第 5 版（§11 追加: QI-GEO 実装・H1 パイロット記録）。§6 は #3 のベースライン計測、§7 は #4 の固定プール GEO 比較、§8〜§9 は #5 の公開後効果測定手順と QI-GEO 接続設計、§11 は #8〜#11 の実装と H1 パイロット結果 |
+| 作成日 | 2026-12-20（更新: 2026-12-21、issue #11） |
 | 対象ページ | https://www.thch-vape.shop/guide/substance/cbx（物質辞典 CBX ページ） |
 | クエリセット | `configs/live-cbx-queries.yaml`（17 本: `gsc` 14 / `article` 3） |
-| 関連 issue | #7（全体ゴール: 自社サイト CBX ページでの GEO/QI-GEO ライブ検証）/ #1（対象データの取り込みと検証設計）/ #2（`web_search` クライアント）/ #3（ベースライン計測）/ #4（固定プール GEO 比較）/ #5（公開後の効果測定手順と QI-GEO 接続設計）/ #6（ドキュメント整備と完了確認） |
+| 関連 issue | #7（全体ゴール: 自社サイト CBX ページでの GEO/QI-GEO ライブ検証）/ #1（対象データの取り込みと検証設計）/ #2（`web_search` クライアント）/ #3（ベースライン計測）/ #4（固定プール GEO 比較）/ #5（公開後の効果測定手順と QI-GEO 接続設計）/ #6（ドキュメント整備と完了確認）/ #8〜#11（QI-GEO 実装 01〜08・ランナー統合・H1 パイロット） |
 | 完了チェック | `documents/live-validation-checklist.md`（issue #1〜#7 の完了状況・実測値・未実施事項・混入チェック） |
-| 実装 | `benchmarks/live/article.py`、`benchmarks/live/queries.py`、`benchmarks/live/runner.py`、`benchmarks/live/pool.py`、`benchmarks/live/pool_runner.py`、`benchmarks/live/_common.py`、`configs/live-cbx.yaml`、`configs/live-cbx-pool.yaml` |
+| 実装 | `benchmarks/live/article.py`、`benchmarks/live/queries.py`、`benchmarks/live/runner.py`、`benchmarks/live/pool.py`、`benchmarks/live/pool_runner.py`、`benchmarks/live/_common.py`、`benchmarks/live/qi_geo_h1.py`、`benchmarks/qi_geo_config.py`、`src/qigeo/optimizers/qi_geo/`、`configs/live-cbx.yaml`、`configs/live-cbx-pool.yaml`、`configs/live-cbx-qi-geo-h1.yaml` |
 | 既存評価との関係 | `README.md` §5（評価指標）・§12.5（ライブ検証）、`docs/reproduction-protocol.md`（固定プール GEO-Bench の再現手順）、`documents/plan.md` §9（評価用クエリのデータリーク防止） |
 
 本書は、固定プール評価（GEO-Bench）とは別に、公開済みの自社記事を対象として
@@ -17,9 +17,10 @@
 （`src/qigeo/llm/web_search.py`）を実装し、issue #3 でベースライン計測（§6）、
 issue #4 で固定プール GEO 比較（§7）、issue #5 で公開後の効果測定手順（§8）と
 QI-GEO 接続設計（§9）、issue #6 でドキュメント整備と完了確認を行った（#5 は
-文書のみ、#6 は README と完了チェックの追加を伴う）。ライブ検証の完了状況・
-実測値の合計・未実施事項・混入チェックは `documents/live-validation-checklist.md`
-にまとめている。
+文書のみ、#6 は README と完了チェックの追加を伴う）。QI-GEO 本体は #8〜#10 で
+段階 01〜08 を実装し、#11 でランナー統合と H1 パイロットを実施した（§11）。
+ライブ検証の完了状況・実測値の合計・未実施事項・混入チェックは
+`documents/live-validation-checklist.md` にまとめている。
 
 ---
 
@@ -70,8 +71,9 @@ flowchart TD
 実 GSE 回答の取得は #2（§4.3・`src/qigeo/llm/web_search.py`）、ライブ計測ランナーと
 ベースライン計測は #3（§6）、固定プール GEO 比較は #4（§7）、公開後の効果測定手順と
 QI-GEO 接続設計は #5（§8・§9）、ドキュメント整備と完了確認は #6
-（`documents/live-validation-checklist.md`）に記載した。issue #1〜#6 はすべて完了して
-いる。残っているのは将来の実装（QI-GEO の optimizer 本体）と L2 の実行（§10）。
+（`documents/live-validation-checklist.md`）、QI-GEO 本体の実装と H1 パイロットは
+#8〜#11（§11）に記載した。issue #1〜#6 と #8〜#11 は完了している。残っているのは
+QI-GEO の H2 パイロット・最終ドキュメント整備（#12・#13）と L2 の実行（§8・§10）。
 
 ---
 
@@ -853,12 +855,15 @@ GSC の生値・回答本文・第三者の本文はコミットしない（§5.
   参考値として **客観指標 +15.9%、主観指標 +17.6%、cited rate 0.657→0.726**
   などが挙げられている。これらは本リポジトリでは未検証であり、前提に
   置かない。本書では H1〜H4 を独立に検証する。
-- 現状の実装は `src/qigeo/optimizers/qi_geo.py` のスタブである。
-  `QiGeoOptimizer.optimize` は `NotImplementedError` を送出し、
-  `qi_geo` はレジストリに登録済み、`query` を受け取るメンバは持たない
-  （`tests/unit/test_qi_geo.py`）。`documents/plan.md` §9 のとおり、
-  アルゴリズム本体は Phase 5 のスコープ外である。本 issue #5 は接続設計の
-  文書化のみで、コードは変更しない。
+- 実装は `src/qigeo/optimizers/qi_geo/` パッケージに分割して実装済み（#8〜#10、
+  §11）。段階 01〜08、`QiGeoConfig`、ガードレール、診断ライタを含み、
+  `QiGeoOptimizer.analyze()` は段階 01〜07、`optimize()` は 01〜08 を実行して
+  編集済み `Document`（有効編集が 0 なら元の `Document`）を返す。`qi_geo` は
+  レジストリに登録済みで、`query` を受け取るメンバ・フィールドは持たない
+  （`tests/unit/test_qi_geo*.py`）。
+- `documents/plan.md` §9 のとおり、Phase 5 ではスタブのみだったアルゴリズム本体を
+  QI-GEO 実装フェーズで実装した。評価用クエリは最適化に渡さない
+  （`documents/plan.md` §9、T5-1）。
 - 接続の目的は、この CBX ページ（§2.1）と実クエリ（§2.2）を使って、
   将来 `Optimizer` インターフェース経由で QI-GEO を実行し、H1・H2 を検証
   できるようにすること。評価用クエリは最適化に渡さない（`documents/plan.md`
@@ -906,7 +911,7 @@ GSC の生値・回答本文・第三者の本文はコミットしない（§5.
 
 ### 9.3 設定・追加が必要な部品
 
-QI-GEO 用の設定キー案（実装時に追加。本 issue では追加しない）:
+QI-GEO 用の設定キー（`qi_geo:` セクション。#11 でランナーに追加済み）:
 
 | キー（`qi_geo:` セクション案） | 既定値 | 意味 |
 |---|---|---|
@@ -921,16 +926,24 @@ QI-GEO 用の設定キー案（実装時に追加。本 issue では追加しな
 | `preserve_citations` | true | 引用・URL の新規創作を禁止する検証を有効化 |
 | `require_claim_check` | true | 主張保持のチェックを必須にする |
 
-追加が必要な部品（将来の実装 issue のスコープ）:
+`benchmarks/runner.py` と `benchmarks/live/pool_runner.py` は任意の `qi_geo:`
+セクションを受け付け、`QiGeoConfig` と `diagnostics`（既定 `true`）に変換する。
+未知キーは拒否する。`qi_geo:` 省略時は既定値で動き、`optimizers` に `qi_geo` が
+無ければ既存の挙動は変わらない。`diagnostics: true` のときは実行ディレクトリ
+`experiments/<run_id>/` を `diagnostics_dir` として渡し、段階 01〜08 の診断が
+`experiments/<run_id>/qi_geo/<sanitized source_id>.json` に保存される
+（`diagnostics: false` なら何も書かない）。実装済みの部品:
 
-- `QiGeoConfig` と設定検証（既存の live runner 設定と同じく未知キーを拒否）。
-  `configs/live-cbx-pool.yaml` 等に `qi_geo:` セクションを追加し、
-  `pool_runner.py` から `get_optimizer("qi_geo", llm=client, config=...)` の形で渡す。
-  既存の `get_optimizer("qi_geo")` と `llm=` の後方互換は保つ。
-- 段階別の自前プロンプト資産（上流 GEO のプロンプトとは別管理、帰属表示不要）。
-- 数値・引用・主張保持の検証器と、編集差分の診断ライタ。
+- `QiGeoConfig` と設定検証（`src/qigeo/optimizers/qi_geo/config.py`、
+  `benchmarks/qi_geo_config.py`）。
+- 段階別の自前プロンプト資産と JSON 契約（上流 GEO のプロンプトとは別管理、
+  帰属表示不要）。
+- 数値・引用・局所性・保護セクション・主張保持の検証器と、編集差分の診断ライタ
+  （`guardrails.py`、`diagnostics.py`）。
 - Fake LLM を使った段階別ユニットテスト、クエリ非混入テスト、
-  `pool_runner.py` の `qi_geo` 実行テスト。
+  `runner.py` / `pool_runner.py` の `qi_geo` 実行テスト、H1 評価スクリプト
+  （`benchmarks/live/qi_geo_h1.py`）。
+- 未着手の部品: H2（固定プール本番、#12）と QI-GEO の最終ドキュメント整備（#13）。
 
 **既存依存で構築可能か**: 可能。標準ライブラリ（正規表現、JSON、グラフは
 辞書・集合で表現）と既存の `LLMClient` / `CachedLLMClient`、`PyYAML` だけで
@@ -952,7 +965,7 @@ QI-GEO 用の設定キー案（実装時に追加。本 issue では追加しな
 
 最適化は optimizer ごとに 1 回だけ実行し、全クエリ・全回答で同じ最適化文書を
 使う。キャッシュヒット時は追加費用が発生しない。初回実行時に manifest の
-実測トークンで本概算を更新する。
+実測トークンで本概算を更新する。H1 パイロットの実測値は §11 を参照。
 
 ### 9.4 入力データ
 
@@ -1025,7 +1038,7 @@ QI-GEO 用の設定キー案（実装時に追加。本 issue では追加しな
 
 | 段階 | 内容 | 費用目安 (USD) | 期間 | ゲート |
 |---|---|---|---|---|
-| 0 実装（将来の issue） | 9.2〜9.6 の実装、Fake LLM の単体・結合テスト、クエリ非混入テスト | 0（Fake） | 実装タスク | 全テスト成功、ガードレール検証のテスト成功 |
+| 0 実装（issue #8〜#11） | 9.2〜9.6 の実装、Fake LLM の単体・結合テスト、クエリ非混入テスト | 0（Fake） | 実装タスク | **完了（2026-12-21）**。全テスト成功、ガードレール検証のテスト成功 |
 | 1 H1 評価 | 実クエリなしで 01〜07 を実行し、17 本 + 言い換え + 人手候補で評価 | 0.1 未満（任意の LLM 判定含む） | 1〜2 日 | H1 判定基準（9.5.1）。不支持なら H2 の主張を保留 |
 | 2 固定プール・パイロット | 5 クエリ × `identity` / `generic_llm` / `qi_geo` × n=3 | 約 0.30（上限 1） | 1 日 | 完走、スキップ理由の記録、ガードレール通過 |
 | 3 固定プール本実験 | 17 クエリ × 12 optimizer（identity + 9 手法 + generic_llm + qi_geo）× n=3 | 約 2.6（上限 5）。再現 1 回追加なら +2.6 | 1〜2 日 | H2 の比較、ガードレール通過。失敗・悪化が無ければ次へ |
@@ -1041,6 +1054,9 @@ QI-GEO 用の設定キー案（実装時に追加。本 issue では追加しな
 - 実行順序は 1 → 2 → 3 → 4 → 5。段階 2 でクラッシュやガードレール違反が
   出た場合は段階 3 に進まない。各段階の実行前に費用を報告し、上限の承認を
   得る。
+- 段階 0（実装）は #8〜#11 で完了した。段階 1（H1 パイロット）は #11 で
+  LLM 判定により 1 回実施し、結果は §11 に記録した（**H1 不支持**、人手 2 名の
+  判定は未実施）。
 
 ### 9.6 ガードレール
 
@@ -1090,10 +1106,11 @@ QI-GEO 用の設定キー案（実装時に追加。本 issue では追加しな
 
 issue #1〜#6 はすべて完了した。各 issue の受け入れ条件の確認結果、実測値の合計、
 未実施・制約、混入チェックは `documents/live-validation-checklist.md` にある。
-#7（全体ゴール）のうち、残るのはこの issue 群の外にある 2 つである。
+QI-GEO 本体の実装（段階 01〜08）・ランナー統合・H1 パイロットは #8〜#11 で
+完了し、§11 に記録した（#11 時点で H1 は LLM 判定で不支持、人手判定は未実施）。
+#7（全体ゴール）のうち、残るのは次のとおりである。
 
-- QI-GEO 本体の実装（§9.2〜§9.6）。`src/qigeo/optimizers/qi_geo.py` はスタブの
-  ままで、`qi_geo:` 設定と `pool_runner.py` への接続は将来の実装 issue。
+- QI-GEO の H2 パイロット（固定プール比較、#12）とドキュメント整備（#13）。
 - L2 の実行（§8）。対象記事の改稿（別リポジトリ・サイト側のゲート）と費用の
   承認待ち。
 
@@ -1108,10 +1125,165 @@ issue #1〜#6 はすべて完了した。各 issue の受け入れ条件の確�
   サイトのマークアップが変わったら `_NON_CONTENT_CLASSES` を見直す。
 - L2 の改稿日時・対象バージョン・対照ページ・対照クエリ・言い換えクエリは
   実行時に確定する（本 issue ではファイルを作らず提案に留める）。
-- QI-GEO 本体の実装（9.2〜9.6）、`qi_geo:` 設定の追加、`pool_runner.py` への
-  接続は将来の実装 issue（未着手、10.1）。知識グラフの選定、関係抽出モデル、ギャップの
-  スコアリングパラメータは `README.md` §8 のとおり未確定であり、
-  実装仮説として原論文と区別して記録する。
-- H1 の判定基準（カバレッジ 50% など）はパイロット後に事前登録で調整する
-  余地がある。QI-GEO の LLM 呼び出し回数・費用は §9.3 の仮定に基づく概算で、
-  実装後に manifest の実測で置き換える。
+- QI-GEO 本体（段階 01〜08）と `qi_geo:` 設定・ランナー統合は #8〜#11 で
+  実装済み（§11）。知識グラフの選定、関係抽出モデル、ギャップのスコアリング
+  パラメータは `README.md` §8 のとおり実装仮説として原論文と区別して記録する。
+  H1 パイロットで観測した JSON 切り詰め（単一 20,181 文字ブロックと
+  `max_tokens_per_call: 1024` の組み合わせ）は H2 パイロット前に要検討。
+- H1 の判定基準（カバレッジ 50% など）は事前登録の閾値を使った。§11 の H1
+  パイロットは閾値を変更せずに記録し、**不支持** と判定した。基準の再検討は
+  人手判定を経た後に別途行う。人手 2 名による独立判定は未実施。QI-GEO の LLM
+  呼び出し回数・費用は §11 の実測で置き換えた。
+
+---
+
+## 11. QI-GEO 実装・検証記録
+
+### 11.1 実装概要
+
+QI-GEO は issue #8〜#10 で `src/qigeo/optimizers/qi_geo/` パッケージとして
+段階 01〜08 を実装し、issue #11 でランナー統合と H1 パイロット評価を追加した。
+
+| 段階 | モジュール | LLM 呼び出し | 要点 |
+|---|---|---|---|
+| 01 Document Extraction | `blocks.py` | 0 | ブロック分割（`anchor_id`、オフセット、種別）。パース失敗時は全体を 1 ブロックとして継続 |
+| 02 Coreference Resolution | `coref.py` | 1／チャンク | `chunk_chars` 単位。失敗チャンクは原文のまま記録 |
+| 03 Relation Extraction | `relations.py` | 1／チャンク | エンティティと主語・述語・目的語、根拠アンカー |
+| 04 KG Mapping | `mapping.py` | 1 | 語彙ファイルは任意。未対応はローカルノード |
+| 05 Graph Expansion | `expansion.py` | 1 | 1 ホップ拡張。metadata/navigation を決定論的に除外 |
+| 06 Information Gap Detection | `gaps.py` | 1／チャンク | カバレッジ済み概念を決定論的に除外 |
+| 07 Gap Ranking | `ranking.py` | 0 | convergence・関係重要度・confidence の決定論的スコア |
+| 08 Anchored Local Edit | `edits.py` | 最大 `max_edits` 回（+主張保持判定） | アンカー局所編集。有効編集 0 なら元 `Document` を返す |
+
+- 設定: `QiGeoConfig`（`config.py`）は §9.3 の 10 キーを検証し、未知キーを拒否
+  する。`benchmarks/qi_geo_config.py` がランナー共通の `qi_geo:` セクション
+  （上記 10 キー + `diagnostics`、既定 `true`）を検証し、`qi_geo` にだけ
+  `config=` と `diagnostics_dir=` を渡して optimizer を生成する。
+- 診断: 段階 01〜08 の全出力（ブロック、共参照、関係、KG 対応、拡張、
+  ギャップ、ランキング、編集試行と差分・破棄理由・`review_required`、usage）
+  を `experiments/<run_id>/qi_geo/<sanitized source_id>.json` に書く。
+  `diagnostics: false` なら何も書かない。診断は本文抜粋を含むためコミットしない。
+- ガードレール（§9.6）: 数値追加禁止、引用・URL・出典ラベルの追加禁止、
+  局所性（対象アンカー以外はバイト一致）、長さ・変更チェック、保護セクション
+  （キーワード合致は自動採用しない）、ルーブリック付き主張保持チェック。
+  不合格の編集は破棄理由コードとともに診断へ残す。
+- ランナー: `benchmarks/runner.py` と `benchmarks/live/pool_runner.py` が
+  任意の `qi_geo:` セクションを受け付ける。`qi_geo:` 省略時は既定値で動き、
+  `optimizers` に `qi_geo` が無ければ既存の挙動は変わらない。`--dry-run` は
+  設定を検証して実行しない。既存の `CachedLLMClient` を通る。
+- 評価スクリプト: `benchmarks/live/qi_geo_h1.py`（設定は
+  `configs/live-cbx-qi-geo-h1.yaml`）。記事取得→クエリなしで 1 回最適化→
+  評価の順に実行し、実クエリは評価時にのみ使う。
+
+### 11.2 H1 パイロットの条件（§9.5.1）
+
+2026-12-21 に実行した。本文・診断は `experiments/` 配下にのみ保存し、
+リポジトリにはコミットしない。
+
+| 項目 | 値 |
+|---|---|
+| run_id | `20261221T002720Z-c975831f` |
+| 対象ページ | https://www.thch-vape.shop/guide/substance/cbx |
+| 本文 | 20,181 文字、SHA-256 `0b1f3041dcd95a2ba061f54cb1f527f7aaa5591b36ce318e9766f5a4c6b5c8ae`（§2.1 と一致）、`updated_at` 2026-12-20 |
+| 最適化モデル | `gpt-5.4-mini`、温度 0.7、`qi_geo` 設定は §9.3 の既定（`max_gaps: 5`、`max_edits: 5`、`max_tokens_per_call: 1024` 等） |
+| 判定モデル | `gpt-5.4-mini`、温度 0.0、`max_tokens: 512` |
+| 評価クエリ | `configs/live-cbx-queries.yaml` の 17 本（`gsc` 14 / `article` 3）。最適化には渡していない |
+| QI-GEO 候補集合 | 段階 07 の上位 5 ギャップ（selected）、拡張概念 0 件 |
+| 見出しベースライン | 記事の既存見出し（h2〜h6）50 件 + JSON-LD FAQ 質問 5 件（重複除去後 50 件） |
+| 費用上限 | 1.0 USD（実行前見積 0.857781 USD で判定・中止なし） |
+
+### 11.3 H1 判定基準と結果
+
+判定基準は §9.5.1 の初期案をそのまま使い、結果を見た後に変更していない。
+
+- カバレッジ: 実クエリ 17 本のうち、上位 5 ギャップのいずれかで意図が
+  カバーされた割合（クエリ単位、判定不能は非カバー扱い）。
+- ベースラインとの差: 記事の既存見出し・FAQ 見出し集合のカバレッジとの差。
+- 妥当性: 上位 5 ギャップのうち、文書または関係に根拠があり事実を創作して
+  いないと判定された割合。
+- LLM 判定はルーブリック付きで、クエリの出所や H1 の仮説を見せない同一プロンプトを
+  両条件に使った（`covered` / `grounded` と理由を JSON で返させる）。
+
+| 指標 | QI-GEO（上位 5 ギャップ） | 見出しベースライン | 差 |
+|---|---|---|---|
+| カバレッジ | 8/17（47.1%、有効判定 17/17） | 17/17（100.0%、有効判定 17/17） | **-52.9pt** |
+| `gsc` 由来 | 7/14（50.0%） | 14/14（100.0%） | -50.0pt |
+| `article` 由来 | 1/3（33.3%） | 3/3（100.0%） | -66.7pt |
+| bigram Jaccard 平均（補助） | 0.0330 | 0.2681 | — |
+| ギャップ妥当性 | 5/5（100.0%、有効判定 5/5） | — | — |
+
+| 基準 | 結果 | 判定 |
+|---|---|---|
+| カバレッジ ≥ 50%（9/17 以上） | 8/17（47.1%） | NG |
+| 見出しベースラインより +20pt 以上 | -52.9pt | NG |
+| 妥当性 ≥ 70% | 5/5（100.0%） | ok |
+
+**判定: H1 は不支持（not_supported）。** カバレッジが 50% を下回り、見出し
+ベースラインを大きく下回った。妥当性は 100% だったが基準を満たすには至らない。
+CLI の実行順は「最適化 → 評価」で、評価クエリ文字列が最適化の引数・プロンプトに
+現れないことを `tests/unit/test_live_qi_geo_h1.py` で確認している。
+
+### 11.4 費用・LLM 呼び出し・編集
+
+| 項目 | 値 |
+|---|---|
+| 実行前見積（保守的上限） | 0.857781 USD（予算 1.0 USD 以内） |
+| 実測費用 | 0.245183 USD（最適化 0.162688 + 判定 0.082496） |
+| provider 呼び出し | 55 回（最適化 16 + 判定 39） |
+| usage 合計 | prompt 218,173 / completion 18,123 / total 236,296 トークン |
+| 最適化の診断上の呼び出し | 16 回（usage 125,657 / 15,210 / 140,867） |
+| 判定の呼び出し | 39 回（クエリ 17 × 2 条件 + 妥当性 5） |
+| 実行時間 | 約 127 秒 |
+
+段階別の記録（`experiments/<run_id>/qi_geo/live-cbx_target_source_0.json`）:
+
+- 段階 01: ブロック数 1（`extraction_fallback: false`）。本文が空白正規化された
+  1 行テキストのため、アンカーは文書全体 1 つのブロックになる。
+- 段階 02: 3 チャンクすべて `invalid_json`。段階 03: 2 チャンク成功（エンティティ
+  20、関係 37）、1 チャンク `invalid_json`。
+- 段階 04・05: `invalid_json`（出力が `max_tokens_per_call: 1024` で
+  途中切り詰められた）。このため拡張概念は 0 件。
+- 段階 06: 2 チャンク成功、1 チャンク `invalid_json`。ギャップ候補 11 件、
+  ランキング上位 5 件を採用。
+- 段階 08: 5 試行すべて `invalid_json`（単一 20,181 文字ブロックの置換文が
+  `max_tokens_per_call: 1024` を超えるため）。採用 0 件、破棄 5 件。
+  全試行で保護キーワードに該当し `review_required: true` が付いた
+  （保護セクションの見出し・本文を含むため）。有効編集が 0 なので元の
+  `Document` をそのまま返し、最適化後の本文は入力と同一（SHA-256 同一）。
+- したがって実測の QI-GEO 候補は上位 5 ギャップのみで、拡張概念は 0 件。
+  影響は上記のとおり。
+
+### 11.5 限界・人手判定待ち
+
+- **LLM 判定は暫定である**。§9.5.1 の人手 2 名による独立判定は issue #11 では
+  未実施であり、ユーザーに依頼する。人手判定が入るまで H1 の結論は暫定とする。
+- 判定モデル・温度・ルーブリックは manifest に記録しているが、1 モデル 1 回の
+  判定であり、判定不能は非カバーとして扱った（今回は判定不能 0 件）。
+- 見出しベースラインは記事の既存見出し・FAQ 見出しをすべて含む集合であり、
+  QI-GEO 側は上位 5 件に限られる。拡張概念は候補集合には加えず、ギャップの
+  根拠（該当概念の一致・妥当性判定の入力）として記録する。
+- 今回の実行では段階 02〜08 の一部が `max_tokens_per_call: 1024` の出力上限で
+  JSON として切り詰められ、拡張概念 0 件・編集採用 0 件になった。単一ブロック
+  化の原因は `Article.body_text` が空白正規化済みの 1 行テキストであること。
+  段階 01 を段落構造付きで渡すか、`max_tokens_per_call` を上げるかを
+  H2 パイロット（#12）の前に検討する。H1 の判定基準・閾値は変更しない。
+- 本パイロットの本文・診断・GSC 生値・API キーはコミットしていない
+  （`experiments/` は `.gitignore` 対象）。
+
+### 11.6 再現手順
+
+```bash
+# 設定の検証のみ（API を呼ばない）
+uv run python benchmarks/live/qi_geo_h1.py \
+  --config configs/live-cbx-qi-geo-h1.yaml --dry-run
+
+# 実行（API キーは環境変数でのみ渡す。キーはファイルに書かない）
+set -a; . ./.env; set +a
+uv run python benchmarks/live/qi_geo_h1.py --config configs/live-cbx-qi-geo-h1.yaml
+```
+
+出力は `experiments/<run_id>/`（`manifest.json`、`results.jsonl`、`report.md`、
+`optimized_document.txt`、`qi_geo/<sanitized source_id>.json`）。テストは
+`tests/unit/test_live_qi_geo_h1.py`、`tests/unit/test_qi_geo_integration.py`、
+`tests/unit/test_qi_geo*.py` で Fake LLM と合成データのみを使う（ネットワーク
+不要）。

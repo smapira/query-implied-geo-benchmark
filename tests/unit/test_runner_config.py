@@ -102,6 +102,9 @@ def test_minimal_config_applies_documented_defaults() -> None:
     assert config.cache.path is None
     assert config.pricing_path == "configs/pricing.yaml"
     assert config.experiments_dir == "experiments"
+    assert config.qi_geo.config.chunk_chars == 8000
+    assert config.qi_geo.config.max_gaps == 5
+    assert config.qi_geo.diagnostics is True
 
 
 def test_config_round_trips_to_json_compatible_dict() -> None:
@@ -127,6 +130,41 @@ def test_config_round_trips_to_json_compatible_dict() -> None:
     assert data["optimizers"] == ["identity", "generic_llm"]
     assert data["cache"] == {"enabled": False, "path": "cache.jsonl"}
     assert data["experiments_dir"] == "tmp/exp"
+    assert data["qi_geo"]["max_gaps"] == 5
+    assert data["qi_geo"]["diagnostics"] is True
+
+
+def test_config_parses_qi_geo_section() -> None:
+    """qi_geo セクションは QiGeoConfig と diagnostics に変換される。"""
+    config = parse_config(
+        {
+            "model": "m",
+            "optimizers": ["identity", "qi_geo"],
+            "qi_geo": {
+                "chunk_chars": 4000,
+                "chunk_overlap_chars": 100,
+                "max_expansion_terms": 10,
+                "max_gaps": 3,
+                "max_edits": 2,
+                "max_tokens_per_call": 512,
+                "kg_vocabulary_path": "vocab.yaml",
+                "preserve_numbers": False,
+                "preserve_citations": False,
+                "require_claim_check": False,
+                "diagnostics": False,
+            },
+        }
+    )
+
+    assert config.optimizers == ("identity", "qi_geo")
+    assert config.qi_geo.config.chunk_chars == 4000
+    assert config.qi_geo.config.max_gaps == 3
+    assert config.qi_geo.config.kg_vocabulary_path == "vocab.yaml"
+    assert config.qi_geo.config.preserve_numbers is False
+    assert config.qi_geo.diagnostics is False
+    data = config.to_dict()
+    assert data["qi_geo"]["diagnostics"] is False
+    assert data["qi_geo"]["max_edits"] == 2
 
 
 def test_config_parses_max_tokens_param() -> None:
@@ -251,6 +289,12 @@ def test_create_llm_client_openai_provider_requires_api_key(
         {"model": "m", "cache": {"path": ""}},
         {"model": "m", "pricing_path": ""},
         {"model": "m", "experiments_dir": ""},
+        {"model": "m", "qi_geo": "x"},
+        {"model": "m", "qi_geo": {"unknown": 1}},
+        {"model": "m", "qi_geo": {"chunk_chars": 0}},
+        {"model": "m", "qi_geo": {"chunk_overlap_chars": 8000}},
+        {"model": "m", "qi_geo": {"diagnostics": "yes"}},
+        {"model": "m", "qi_geo": {"preserve_numbers": "true"}},
     ],
 )
 def test_invalid_config_raises_config_error(data: Any) -> None:

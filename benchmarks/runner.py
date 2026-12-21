@@ -32,6 +32,10 @@ paths are resolved against the current working directory; a missing relative
     n: <answer completions per prompt>
     max_tokens: <completion budget>
     optimizers: [<registry names>]
+    qi_geo: {chunk_chars, chunk_overlap_chars, max_expansion_terms, max_gaps,
+             max_edits, max_tokens_per_call, kg_vocabulary_path,
+             preserve_numbers, preserve_citations, require_claim_check,
+             diagnostics: true|false}
     metrics: {objective_mode, pos_index_base, word_count_definition}
     subjective: {enabled: false, scoring}
     cache: {enabled, path|null}
@@ -42,6 +46,16 @@ paths are resolved against the current working directory; a missing relative
 ``<experiments_dir>/.cache/llm_cache.jsonl``. ``subjective.enabled: true`` is
 rejected for now because this runner does not wire the T4-5 G-Eval scorer into
 the pipeline.
+
+The ``qi_geo:`` section is optional and uses the keys of
+:class:`~qigeo.optimizers.qi_geo.config.QiGeoConfig` (protocol §9.3) plus
+``diagnostics`` (default ``true``); unknown keys are rejected. When ``qi_geo``
+is listed in ``optimizers``, the optimizer is built with
+``get_optimizer("qi_geo", llm=client, config=..., diagnostics_dir=run_dir)``
+and writes ``<experiments_dir>/<run_id>/qi_geo/<sanitized source_id>.json``.
+``diagnostics: false`` passes ``diagnostics_dir=None`` and writes nothing.
+Omitting ``qi_geo`` uses the defaults, and when ``qi_geo`` is not in
+``optimizers`` every other optimizer keeps its existing behaviour.
 
 Outputs and result records
 --------------------------
@@ -152,6 +166,12 @@ from benchmarks.metrics import (
 )
 from benchmarks.metrics.cost import PricingTable
 from benchmarks.metrics.objective import ObjectiveMode, WordCountDefinition
+from benchmarks.qi_geo_config import (
+    QiGeoSection,
+    QiGeoSectionError,
+    create_optimizers,
+    parse_qi_geo_section,
+)
 from qigeo.llm import (
     CachedLLMClient,
     FakeLLMClient,
@@ -170,7 +190,7 @@ from qigeo.manifest import (
     collect_environment,
     write_manifest,
 )
-from qigeo.optimizers import get_optimizer, list_optimizers, make_context, make_document
+from qigeo.optimizers import list_optimizers, make_context, make_document
 
 DEFAULT_CONFIG_PATH = "configs/default.yaml"
 DEFAULT_EXPERIMENTS_DIR = "experiments"
@@ -193,6 +213,7 @@ _TOP_LEVEL_KEYS = frozenset(
         "n",
         "max_tokens",
         "optimizers",
+        "qi_geo",
         "metrics",
         "subjective",
         "cache",
@@ -287,6 +308,7 @@ class RunnerConfig:
     n: int
     max_tokens: int
     optimizers: tuple[str, ...]
+    qi_geo: QiGeoSection
     llm: LLMConfig
     metrics: MetricsConfig
     subjective: SubjectiveConfig
@@ -304,6 +326,7 @@ class RunnerConfig:
             "n": self.n,
             "max_tokens": self.max_tokens,
             "optimizers": list(self.optimizers),
+            "qi_geo": self.qi_geo.to_dict(),
             "metrics": self.metrics.to_dict(),
             "subjective": self.subjective.to_dict(),
             "cache": self.cache.to_dict(),
@@ -507,6 +530,11 @@ def parse_config(data: Any) -> RunnerConfig:
         path=_as_optional_str(cache_raw.get("path"), "cache.path"),
     )
 
+    try:
+        qi_geo = parse_qi_geo_section(data.get("qi_geo"))
+    except QiGeoSectionError as exc:
+        raise ConfigError(str(exc)) from exc
+
     model = _as_str(data.get("model"), "model")
     temperature = _as_number(
         data.get("temperature", DEFAULT_TEMPERATURE), "temperature", minimum=0.0
@@ -522,6 +550,7 @@ def parse_config(data: Any) -> RunnerConfig:
         n=n,
         max_tokens=max_tokens,
         optimizers=optimizers,
+        qi_geo=qi_geo,
         llm=llm,
         metrics=metrics,
         subjective=subjective,
@@ -988,9 +1017,12 @@ def run_benchmark(
                 }
             )
 
-            optimizers = {
-                name: get_optimizer(name, llm=tracked_llm) for name in resolved_config.optimizers
-            }
+            optimizers = create_optimizers(
+                resolved_config.optimizers,
+                llm=tracked_llm,
+                qi_geo=resolved_config.qi_geo,
+                diagnostics_dir=run_dir,
+            )
             context = make_context(
                 model=resolved_config.model,
                 temperature=resolved_config.temperature,
@@ -1232,13 +1264,32 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_CONFIG_PATH,
         help=f"runner configuration YAML (default: {DEFAULT_CONFIG_PATH})",
     )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="validate the configuration without running the pipeline",
+    )
     return parser
+
+
+def _dry_run(config_path: str) -> int:
+    config = load_config(config_path)
+    print(
+        f"dry_run=true model={config.model} optimizers={','.join(config.optimizers)} "
+        f"n={config.n} max_tokens={config.max_tokens} "
+        f"qi_geo_max_gaps={config.qi_geo.config.max_gaps} "
+        f"qi_geo_diagnostics={str(config.qi_geo.diagnostics).lower()} "
+        f"experiments_dir={config.experiments_dir}"
+    )
+    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point for ``uv run python benchmarks/runner.py --config ...``."""
     args = build_parser().parse_args(argv)
     try:
+        if args.dry_run:
+            return _dry_run(args.config)
         outcome = run_benchmark(args.config)
     except Exception as exc:
         print(f"runner error: {_format_error(exc)}", file=sys.stderr)
