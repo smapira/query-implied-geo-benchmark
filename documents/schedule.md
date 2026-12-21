@@ -1,6 +1,6 @@
 # 実装スケジュール（直列タスク計画）v1.0
 
-| 状態 | **E1〜E21 完了（2026-12-20）**、**QI-GEO 実装（Q1〜Q6、issue #8〜#13・#15・#16）完了（2026-12-21）**、**次期検証 R1〜R6 完了（2026-12-21、issue #17〜#22、トラッキング #23）**。product manager の Phase 0/1 成果物をレビューし、v0.1 ドラフトを更新。 |
+| 状態 | **E1〜E21 完了（2026-12-20）**、**QI-GEO 実装（Q1〜Q6、issue #8〜#13・#15・#16）完了（2026-12-21）**、**次期検証（R1〜R6、issue #17〜#22）完了（2026-12-21）**、**オーナー検証恒久対応（S1〜S5、issue #31・#32・#33・#30・#34、トラッキング #35）進行中（2026-12-21 開始）**。product manager の Phase 0/1 成果物をレビューし、v0.1 ドラフトを更新。 |
 - 参照: `documents/plan.md`, `docs/upstream-audit.md`, `docs/adr/0001-upstream-integration.md`, `docs/implementation-plan.md`, `docs/dod-checklist.md`
 - タスク完了ごとに、このファイルの §2 の状態欄を更新する。
 - 最終検証（2026-12-21、次期検証フェーズ完了後）: `uv run ruff check .` / `uv run ruff format --check .`（**101 files already formatted**）/ `uv run pytest -q`（**817 passed**、unit 804 + integration 13、テストファイル 38 件（unit 36 + integration 2））/ `uv run python tools/verify_provenance.py` がすべて成功。DoD 15 項目の判定は `docs/dod-checklist.md`。QI-GEO 実装フェーズと次期検証の完了確認は `documents/qi-geo-checklist.md`（当時の件数は #13 時点で 714 passed / 97 files）。
@@ -87,6 +87,20 @@
 - 実 API の費用上限: R2 は 1 USD、R3 は 5 USD（トークン単価 + `web_search` 呼び出し課金。R1 の反映後）。
 - R4 の出力（レビューキュー・候補文書）と R5 の盲検シートは本文・提案を含むため `experiments/` 配下のみに保存し、コミットしない。
 - R3 で QI-GEO のプロンプト・閾値・ガードレールは H1 の結果に合わせて調整しない（事前登録した設計のまま測る）。
+
+## 2.3 オーナー検証恒久対応フェーズ（直列順、issue #31・#32・#33・#30・#34）
+
+| # | 状態 | タスク（issue） | 主な成果物 |
+|---|---|---|---|
+| S1 | 未着手 | ドキュメント整合チェックの恒久化（#31） | `tools/check_docs_consistency.py`, `tests/unit/test_docs_consistency.py`, 既存の不整合修正 |
+| S2 | 未着手 | オーナー向けワンストップ検証（#32） | `tools/owner_check.py`, `docs/owner-runbook.md` |
+| S3 | 未着手 | 承認済み編集を H2/H1 計測に反映（#33） | `review_file` 対応（`pool_runner.py` / `qi_geo_review.py` 共通化） |
+| S4 | 未着手 | GEO-Bench 上での QI-GEO 再現実験（#30） | `configs/geobench-qi-geo.yaml`, G-Eval 有効化, `docs/reproduction-protocol.md` 追記（上限 15 USD） |
+| S5 | 未着手 | QA と最終整備（#34） | 6 コマンド確認, チェックリスト・AGENTS.md・schedule 最終化 |
+
+- 全体ゴールは #35。人手待ち（`human-action`）: #24 H1 人手判定、#25 保護セクション実レビュー、#26 L2 公開後計測、#27 H2 独立 2 回目、#28 H3/H4 本格検証、#29 実請求額確認。
+- 実 API を使うのは S4（上限 15 USD）のみ。S1〜S3・S5 は Fake ・オフライン。
+- 優先順位と issue 番号の対応は `AGENTS.md` §3.4・§3.5 と一致させ、`tools/check_docs_consistency.py`（S1）で検査する。
 
 ## 3. タスク詳細
 
