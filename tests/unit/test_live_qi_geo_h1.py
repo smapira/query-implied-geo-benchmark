@@ -43,6 +43,7 @@ from qigeo.llm import LLMResponse, Usage
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 H1_CONFIG_PATH = REPO_ROOT / "configs" / "live-cbx-qi-geo-h1.yaml"
+PARAPHRASES_PATH = REPO_ROOT / "configs" / "live-cbx-paraphrases.yaml"
 TARGET_URL = "https://www.thch-vape.shop/guide/substance/cbx"
 TARGET_SITE = "https://www.thch-vape.shop"
 MODEL = "test-model"
@@ -214,6 +215,39 @@ def _write_queries(tmp_path: Path) -> Path:
                     {"query": "alpha topic usage", "source": "gsc", "note": "n1"},
                     {"query": "alpha topic safety", "source": "gsc", "note": "n2"},
                     {"query": "gamma query", "source": "article", "note": "n3"},
+                ],
+            },
+            allow_unicode=True,
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def _write_paraphrase_queries(tmp_path: Path) -> Path:
+    path = tmp_path / "paraphrase_queries.yaml"
+    path.write_text(
+        yaml.safe_dump(
+            {
+                "target_url": TARGET_URL,
+                "target_site": TARGET_SITE,
+                "queries": [
+                    {
+                        "query": "alpha topic usage",
+                        "source": "paraphrase",
+                        "note": "主クエリの言い換え n1",
+                    },
+                    {
+                        "query": "alpha topic safety",
+                        "source": "paraphrase",
+                        "note": "主クエリの言い換え n2",
+                    },
+                    {
+                        "query": "gamma query",
+                        "source": "paraphrase",
+                        "note": "主クエリの言い換え n3",
+                    },
                 ],
             },
             allow_unicode=True,
@@ -751,6 +785,45 @@ def test_run_h1_aborts_before_llm_calls_when_projection_exceeds_budget(tmp_path:
     assert [record["type"] for record in records] == ["target_article"]
 
 
+def test_run_h1_paraphrase_query_set_reports_source_breakdown(tmp_path: Path) -> None:
+    """言い換えクエリセットでは source 内訳が paraphrase として記録・報告される。"""
+    config_path = _write_config(
+        tmp_path, overrides={"queries_path": str(_write_paraphrase_queries(tmp_path))}
+    )
+    llm = _ScriptedLLM()
+
+    outcome = run_h1(
+        config_path,
+        llm=llm,
+        fetcher=lambda url: _article(),
+        repo_root=tmp_path,
+    )
+
+    manifest = json.loads(outcome.manifest_path.read_text(encoding="utf-8"))
+    h1 = manifest["h1"]
+    assert manifest["query_sources"] == {"paraphrase": 3}
+    assert manifest["queries_path"] == str(tmp_path / "paraphrase_queries.yaml")
+    for condition in (CONDITION_QI_GEO, CONDITION_HEADINGS, CONDITION_HEADINGS_SAME_COUNT):
+        assert set(h1["coverage_by_source"][condition]) == {"paraphrase"}
+        assert h1["coverage_by_source"][condition]["paraphrase"]["total"] == 3
+    assert h1["coverage_by_source"][CONDITION_QI_GEO]["paraphrase"]["covered"] == 2
+    records = [
+        record for record in _read_records(outcome.results_path) if record["type"] == "coverage"
+    ]
+    assert len(records) == 9
+    assert {record["source"] for record in records} == {"paraphrase"}
+    assert any(
+        "言い換えクエリは主クエリと記事の見出し・本文だけから作成者が手作り" in item
+        for item in manifest["limitations"]
+    )
+    assert any("評価クエリは 3 本（paraphrase 3）" in item for item in manifest["limitations"])
+    report = outcome.report_path.read_text(encoding="utf-8")
+    assert "| クエリセット |" in report
+    assert "paraphrase_queries.yaml" in report
+    assert "| `qi_geo` | paraphrase | 2/3 |" in report
+    assert "| `headings` | paraphrase | 0/3 |" in report
+
+
 def test_run_h1_judge_retry_and_invalid_verdict(tmp_path: Path) -> None:
     """判定 JSON が不正なら 1 回再試行し、失敗は判定不能として記録する。"""
 
@@ -884,3 +957,43 @@ def test_cli_missing_config_reports_error(
     captured = capsys.readouterr()
     assert returncode == 1
     assert "h1 runner error" in captured.err
+
+
+def test_cli_dry_run_queries_override_switches_to_committed_paraphrases(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """--queries で既定の主クエリセットから言い換えセットへ切り替えられる。"""
+    returncode = main(
+        [
+            "--config",
+            str(H1_CONFIG_PATH),
+            "--queries",
+            "configs/live-cbx-paraphrases.yaml",
+            "--dry-run",
+        ]
+    )
+
+    output = capsys.readouterr().out
+    assert returncode == 0
+    assert "dry_run=true" in output
+    assert "queries_path=configs/live-cbx-paraphrases.yaml" in output
+    assert "queries=17" in output
+
+
+def test_cli_dry_run_queries_override_uses_synthetic_set(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """--queries は設定の queries_path を上書きし、他の設定は保つ。"""
+    config_path = _write_config(tmp_path)
+    paraphrase_path = _write_paraphrase_queries(tmp_path)
+
+    returncode = main(
+        ["--config", str(config_path), "--queries", str(paraphrase_path), "--dry-run"]
+    )
+
+    output = capsys.readouterr().out
+    assert returncode == 0
+    assert f"queries_path={paraphrase_path}" in output
+    assert "queries=3" in output
+    assert f"model={MODEL}" in output
+    assert not (tmp_path / "experiments").exists()

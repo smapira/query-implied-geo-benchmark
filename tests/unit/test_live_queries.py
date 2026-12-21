@@ -18,6 +18,7 @@ import yaml
 from benchmarks.live.queries import (
     SOURCE_ARTICLE,
     SOURCE_GSC,
+    SOURCE_PARAPHRASE,
     QuerySet,
     QuerySetError,
     QuerySpec,
@@ -27,6 +28,7 @@ from benchmarks.live.queries import (
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CBX_QUERIES_PATH = REPO_ROOT / "configs" / "live-cbx-queries.yaml"
+CBX_PARAPHRASES_PATH = REPO_ROOT / "configs" / "live-cbx-paraphrases.yaml"
 TARGET_URL = "https://www.thch-vape.shop/guide/substance/cbx"
 TARGET_SITE = "https://www.thch-vape.shop"
 
@@ -97,6 +99,63 @@ def test_cbx_query_set_queries_target_the_cbx_page() -> None:
 
     assert all("cbx" in query.casefold() for query in queries)
     assert "cbx とは" in queries
+
+
+# --- committed paraphrase query set (issue #18) ---------------------------
+
+
+def test_cbx_paraphrase_set_loads_within_expected_size_and_source() -> None:
+    """configs/live-cbx-paraphrases.yaml が 10〜17 本・すべて paraphrase。"""
+    query_set = load_query_set(CBX_PARAPHRASES_PATH)
+
+    assert query_set.target_url == TARGET_URL
+    assert query_set.target_site == TARGET_SITE
+    assert 10 <= len(query_set.queries) <= 17
+    assert {spec.source for spec in query_set.queries} == {SOURCE_PARAPHRASE}
+    assert len({spec.query.casefold() for spec in query_set.queries}) == len(query_set.queries)
+    assert all(spec.note.startswith("主クエリ「") for spec in query_set.queries)
+    assert all("cbx" in spec.query.casefold() for spec in query_set.queries)
+
+
+def test_cbx_paraphrase_set_has_no_gsc_metrics_and_rewrites_main_queries() -> None:
+    """GSC 生値を持たず、主クエリとは別の言い回しになっている。"""
+    raw = yaml.safe_load(CBX_PARAPHRASES_PATH.read_text(encoding="utf-8"))
+    main_queries = {spec.query.casefold() for spec in load_queries(CBX_QUERIES_PATH)}
+
+    assert set(raw) == {"target_url", "target_site", "queries"}
+    for entry in raw["queries"]:
+        assert set(entry) == {"query", "source", "note"}
+        assert entry["source"] == SOURCE_PARAPHRASE
+        assert not set(entry) & set(GSC_METRIC_KEYS)
+        assert not re.search(r"[0-9]", entry["note"]), entry["note"]
+        assert entry["query"].casefold() not in main_queries
+
+
+def test_load_queries_accepts_paraphrase_source(tmp_path: Path) -> None:
+    """source: paraphrase を受理し、未知 source は引き続き拒否する。"""
+    path = _write(tmp_path, _document([_entry("cbxって何ですか", SOURCE_PARAPHRASE, "言い換え")]))
+
+    specs = load_queries(path)
+
+    assert specs == (QuerySpec(query="cbxって何ですか", source=SOURCE_PARAPHRASE, note="言い換え"),)
+
+
+def test_load_queries_rejects_duplicate_paraphrase(tmp_path: Path) -> None:
+    """言い換えセットでも重複クエリは拒否する。"""
+    path = _write(
+        tmp_path,
+        _document(
+            [
+                _entry("cbxって何ですか", SOURCE_PARAPHRASE, "主クエリの言い換え"),
+                _entry("CBXって何ですか", SOURCE_PARAPHRASE, "重複"),
+            ]
+        ),
+    )
+
+    with pytest.raises(QuerySetError) as exc_info:
+        load_queries(path)
+
+    assert "queries[1]" in str(exc_info.value)
 
 
 # --- loading ---------------------------------------------------------------
@@ -273,7 +332,7 @@ def test_load_queries_rejects_empty_or_non_string_values(
 
 
 def test_load_queries_rejects_unknown_source(tmp_path: Path) -> None:
-    """source は gsc / article のいずれか。"""
+    """source は gsc / article / paraphrase のいずれか。"""
     with pytest.raises(QuerySetError) as exc_info:
         load_queries(_write(tmp_path, _document([_entry(source="serp")])))
 

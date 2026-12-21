@@ -9,6 +9,10 @@ came from:
   repository).
 - ``article``: a query written by hand from the page headings and FAQ, used
   to cover intents the GSC list misses.
+- ``paraphrase``: a hand-written rewording of one main-query intent for H3
+  (``configs/live-cbx-paraphrases.yaml``, issue #18). The rewording changes
+  wording only (word order, synonyms, politeness/register, notation or
+  question form) while keeping the original intent.
 
 The file itself carries no GSC metrics; only the query strings, their source
 and a short Japanese note explaining why they are in the set.
@@ -26,8 +30,9 @@ import yaml
 
 SOURCE_GSC = "gsc"
 SOURCE_ARTICLE = "article"
+SOURCE_PARAPHRASE = "paraphrase"
 
-SOURCES: frozenset[str] = frozenset({SOURCE_GSC, SOURCE_ARTICLE})
+SOURCES: frozenset[str] = frozenset({SOURCE_GSC, SOURCE_ARTICLE, SOURCE_PARAPHRASE})
 
 # Top-level keys of the query set file.
 TARGET_URL_KEY = "target_url"
@@ -50,7 +55,8 @@ class QuerySpec:
 
     Attributes:
         query: Search query text as a user would type it.
-        source: :data:`SOURCE_GSC` or :data:`SOURCE_ARTICLE`.
+        source: :data:`SOURCE_GSC`, :data:`SOURCE_ARTICLE` or
+            :data:`SOURCE_PARAPHRASE`.
         note: Short Japanese note recording why the query is in the set.
     """
 

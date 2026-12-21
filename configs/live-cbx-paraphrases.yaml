@@ -1,0 +1,81 @@
+# H3 paraphrase query set for the CBX page (issue #18, live validation
+# protocol §9.4・§9.5.2・§11.8).
+#
+# One hand-written paraphrase of each of the 17 main-query intents in
+# configs/live-cbx-queries.yaml (source: paraphrase). The set is evaluation
+# only and is never passed to QI-GEO optimization.
+#
+# Creation policy (to avoid protocol bias):
+# - Written from the main query strings and the CBX article headings/body only
+#   (article SHA-256 0b1f3041…). No QI-GEO output, gap, diagnostic or GSC
+#   metric was consulted before freezing these queries.
+# - A paraphrase keeps the original user intent (the question or concern the
+#   user wants answered) and changes expression only, using one or more of:
+#   word order, synonyms / plain synonyms of technical terms, notation and
+#   spacing (kanji/kana, lower/upper case, full/half width), politeness and
+#   register (casual, colloquial or written question), and question form
+#   (keyword -> interrogative).
+# - No new topic or fact is added, and no query asks about a different intent;
+#   each note names the main query it rewrites and what was changed.
+# - Content words that carry the intent (CBX, liquid, illegal, cannabis,
+#   cannabinoid, ingredients, regulation, drug, CBD, effect, legal, safety,
+#   designated substance, COA) stay present or are replaced by a Japanese
+#   synonym/expansion from the article.
+#
+# Loaded and validated by benchmarks/live/queries.py::load_query_set.
+
+target_url: https://www.thch-vape.shop/guide/substance/cbx
+target_site: https://www.thch-vape.shop
+
+queries:
+  - query: "cbxリキッドは違法なの？"
+    source: paraphrase
+    note: "主クエリ「cbx リキッド 違法」の言い換え: 疑問形・口語、空白なし"
+  - query: "cbx 大麻との関係"
+    source: paraphrase
+    note: "主クエリ「cbx 大麻」の言い換え: 語順・助詞を補い関係を明示"
+  - query: "cbx リキッドって危ないの"
+    source: paraphrase
+    note: "主クエリ「cbxリキッド やばい」の言い換え: 口語の「やばい」を「危ない」に、疑問形"
+  - query: "cbx は法律で禁止されている？"
+    source: paraphrase
+    note: "主クエリ「cbx 違法」の言い換え: 「違法」を「法律で禁止」に、疑問形"
+  - query: "cbx に含まれる成分は何？"
+    source: paraphrase
+    note: "主クエリ「cbx 成分」の言い換え: 疑問形、含まれるものを明示"
+  - query: "cbx はどのように規制されている？"
+    source: paraphrase
+    note: "主クエリ「cbx 規制」の言い換え: 受動の疑問形"
+  - query: "cbx はカンナビノイドの一種ですか"
+    source: paraphrase
+    note: "主クエリ「cbx カンナビノイド」の言い換え: 丁寧な疑問形、分類を尋ねる"
+  - query: "cbx リキッド製品とは"
+    source: paraphrase
+    note: "主クエリ「cbx リキッド」の言い換え: 「製品とは」を補い定義を尋ねる"
+  - query: "cbxとは何で、大麻とどう関係する？"
+    source: paraphrase
+    note: "主クエリ「cbx とは 大麻」の言い換え: 定義と関係を一続きの疑問文に"
+  - query: "cbx は薬物として扱われる？"
+    source: paraphrase
+    note: "主クエリ「cbx 薬物」の言い換え: 疑問形、扱いを尋ねる"
+  - query: "cbx と cbd は何が違うの？"
+    source: paraphrase
+    note: "主クエリ「cbx cbd 違い」の言い換え: 語順を変え口語の疑問形に"
+  - query: "cbx にどのような効果があるのか"
+    source: paraphrase
+    note: "主クエリ「cbx 効果」の言い換え: 疑問形、効果の内容を尋ねる"
+  - query: "cbx は合法的な製品ですか"
+    source: paraphrase
+    note: "主クエリ「cbx 合法」の言い換え: 「合法」を「合法的な製品」に、丁寧な疑問形"
+  - query: "cbxって何ですか"
+    source: paraphrase
+    note: "主クエリ「cbx とは」の言い換え: 口語の「って」と丁寧な疑問形"
+  - query: "cbx は安全に使用できる？"
+    source: paraphrase
+    note: "主クエリ「cbx 安全性」の言い換え: 疑問形、使用の安全性を尋ねる"
+  - query: "cbx は指定薬物に含まれる？"
+    source: paraphrase
+    note: "主クエリ「cbx 指定薬物」の言い換え: 疑問形、目録への記載を尋ねる"
+  - query: "cbx 分析証明書（coa）とは"
+    source: paraphrase
+    note: "主クエリ「cbx coa」の言い換え: 記事の用語「分析証明書」を併記し定義を尋ねる"

@@ -13,8 +13,10 @@ This script implements ``docs/live-validation-protocol.md`` §9.5.1 (H1,
 3. Read the written diagnostics (``experiments/<run_id>/qi_geo/<source>.json``)
    for stages 01-07 (top ranked gaps, expansion terms, relations) and the
    stage 08 edits (applied/discarded reasons, diffs, ``review_required``).
-4. Evaluate the 17 real queries (``configs/live-cbx-queries.yaml``) for three
-   candidate conditions: the QI-GEO candidate set (top ``max_gaps`` gaps), the
+4. Evaluate the configured query set (``configs/live-cbx-queries.yaml`` by
+   default; ``--queries`` can switch e.g. to the H3 paraphrase set
+   ``configs/live-cbx-paraphrases.yaml``) for three candidate conditions: the
+   QI-GEO candidate set (top ``max_gaps`` gaps), the
    full heading baseline (article ``h2``-``h6`` headings plus JSON-LD FAQ
    questions), and a fair same-count heading baseline (the first ``len(gaps)``
    heading/FAQ candidates in document order). The pre-registered H1 verdict
@@ -73,7 +75,7 @@ import time
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -111,7 +113,12 @@ from benchmarks.live._common import (
 )
 from benchmarks.live.article import Article, fetch_article
 from benchmarks.live.pool import PoolLimits, build_target_source, optimization_document
-from benchmarks.live.queries import QuerySpec, load_query_set
+from benchmarks.live.queries import (
+    SOURCE_GSC,
+    SOURCE_PARAPHRASE,
+    QuerySpec,
+    load_query_set,
+)
 from benchmarks.metrics import load_pricing
 from benchmarks.metrics.cost import PricingTable
 from benchmarks.qi_geo_config import (
@@ -1259,7 +1266,7 @@ def run_h1(
             "wall_time_sec": time.perf_counter() - started_perf,
             "cost_note": COST_NOTE,
             "manual_judgment": dict(MANUAL_JUDGMENT),
-            "limitations": _limitations(),
+            "limitations": _limitations(specs),
         }
         if error is not None:
             manifest["error"] = error
@@ -1472,22 +1479,42 @@ def _empty_coverage_stats() -> dict[str, Any]:
     }
 
 
-def _limitations() -> list[str]:
-    return [
+def _limitations(specs: Sequence[QuerySpec] = ()) -> list[str]:
+    sources = Counter(spec.source for spec in specs)
+    source_summary = (
+        ", ".join(f"{source} {count}" for source, count in sorted(sources.items())) or "なし"
+    )
+    limitations = [
         "LLM 判定は 1 モデル・1 回の暫定判定であり、人手 2 名の独立判定（§9.5.1）は未実施。",
         "見出しベースラインは記事の既存見出し（h2〜h6）と JSON-LD FAQ 質問をすべて含む集合で、"
         "QI-GEO 側の候補は上位 max_gaps 件（既定 5 件）に限られる。そのため同じ件数（先頭"
         "max_gaps 件の見出し・FAQ）のベースラインも追加で報告する。拡張概念は候補集合に"
         "加えず、ギャップの根拠として記録する。",
-        "評価設計の限界（循環性）: gsc 由来の実クエリは対象ページが既に獲得しているクエリで"
-        "あり、既存見出しがカバーしやすい。ページが今カバーしていない意図を評価するには、"
-        "類似ページや言い換えによる held-out クエリが必要（protocol §11.5 の提案）。",
-        "記事本文は空白正規化済みの 1 行テキストだが、段階 01 が文境界で最大 800 文字の段落"
-        "ブロックに分割する（元の抽出テキストと SHA-256 は変更しない）。",
-        "文字 bigram Jaccard は語順・同義語・言い換えを考慮しない補助指標。",
-        "実クエリは 17 本（gsc 14 / article 3）で、クエリの出所は判定プロンプトに含めない。",
-        "費用は configs/pricing.yaml のトークン単価のみ。再試行と取得通信費は含まない。",
     ]
+    if SOURCE_GSC in sources:
+        limitations.append(
+            "評価設計の限界（循環性）: gsc 由来の実クエリは対象ページが既に獲得しているクエリで"
+            "あり、既存見出しがカバーしやすい。ページが今カバーしていない意図を評価するには、"
+            "類似ページや言い換えによる held-out クエリが必要（protocol §11.5 の提案）。"
+        )
+    if SOURCE_PARAPHRASE in sources:
+        limitations.append(
+            "言い換えクエリは主クエリと記事の見出し・本文だけから作成者が手作りしたセットで、"
+            "表現の網羅性と作成者バイアスが残る（QI-GEO の出力は参照していない）。"
+        )
+    limitations.extend(
+        [
+            "QI-GEO のギャップ選定と LLM 判定は非決定的で、同一条件でも実行ごとに結果が変わる。"
+            "1 回の実行で能力を断定しない。",
+            "記事本文は空白正規化済みの 1 行テキストだが、段階 01 が文境界で最大 800 文字の段落"
+            "ブロックに分割する（元の抽出テキストと SHA-256 は変更しない）。",
+            "文字 bigram Jaccard は語順・同義語・言い換えを考慮しない補助指標。",
+            f"評価クエリは {len(specs)} 本（{source_summary}）で、クエリの出所は判定プロンプトに"
+            "含めない。",
+            "費用は configs/pricing.yaml のトークン単価のみ。再試行と取得通信費は含まない。",
+        ]
+    )
+    return limitations
 
 
 # --- report ----------------------------------------------------------------
@@ -1536,6 +1563,7 @@ def build_report(manifest: Mapping[str, Any]) -> str:
         f"| 開始 (UTC) | {manifest.get('started_at')} |",
         f"| 終了 (UTC) | {manifest.get('finished_at')} |",
         f"| 対象ページ | {manifest.get('target_url')} |",
+        f"| クエリセット | `{manifest.get('queries_path')}` |",
         f"| 本文 sha256 | `{article.get('sha256')}` |",
         f"| updated_at | {article.get('updated_at')} |",
         f"| 本文 chars | {article.get('body_chars')} |",
@@ -1694,6 +1722,14 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"H1 pilot configuration YAML (default: {DEFAULT_CONFIG_PATH})",
     )
     parser.add_argument(
+        "--queries",
+        default=None,
+        help=(
+            "override queries_path from the configuration, e.g. "
+            "configs/live-cbx-paraphrases.yaml for the H3 paraphrase set"
+        ),
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="validate the configuration and query set without calling the API",
@@ -1701,8 +1737,15 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _dry_run(config_path: str) -> int:
+def _effective_config(config_path: str, queries_path: str | None) -> H1Config:
+    """Load the configuration and apply the optional ``--queries`` override."""
     config = load_config(config_path)
+    if queries_path:
+        config = replace(config, queries_path=queries_path)
+    return config
+
+
+def _dry_run(config: H1Config) -> int:
     query_set = load_query_set(resolve_repo_path(config.queries_path))
     target_url = normalize_url(query_set.target_url)
     target_site = normalize_url(query_set.target_site)
@@ -1722,9 +1765,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point for ``uv run python benchmarks/live/qi_geo_h1.py --config ...``."""
     args = build_parser().parse_args(argv)
     try:
+        config = _effective_config(args.config, args.queries)
         if args.dry_run:
-            return _dry_run(args.config)
-        outcome = run_h1(args.config)
+            return _dry_run(config)
+        outcome = run_h1(config)
     except Exception as exc:
         print(f"h1 runner error: {format_error(exc)}", file=sys.stderr)
         return 1

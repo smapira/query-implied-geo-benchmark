@@ -12,6 +12,12 @@
 #   uv run python benchmarks/live/qi_geo_h1.py \
 #     --config configs/live-cbx-qi-geo-h1.yaml --dry-run
 #
+# 別のクエリセット（例: H3 言い換えセット configs/live-cbx-paraphrases.yaml）を
+# 評価する場合は --queries で queries_path を上書きする:
+#   uv run python benchmarks/live/qi_geo_h1.py \
+#     --config configs/live-cbx-qi-geo-h1.yaml \
+#     --queries configs/live-cbx-paraphrases.yaml
+#
 # 出力は experiments/<run_id>/（.gitignore 対象）:
 #   manifest.json / results.jsonl / report.md / optimized_document.txt
 #   qi_geo/<sanitized source_id>.json（段階 01〜08 の診断）

@@ -18,6 +18,7 @@ from benchmarks.live.article import (
 from benchmarks.live.queries import (
     SOURCE_ARTICLE,
     SOURCE_GSC,
+    SOURCE_PARAPHRASE,
     SOURCES,
     QuerySet,
     QuerySetError,
@@ -31,6 +32,7 @@ __all__ = [
     "MIN_BODY_CHARS",
     "SOURCE_ARTICLE",
     "SOURCE_GSC",
+    "SOURCE_PARAPHRASE",
     "SOURCES",
     "Article",
     "ArticleExtractionError",

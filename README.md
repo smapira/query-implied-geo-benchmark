@@ -19,7 +19,7 @@ Query Implied Generative Engine Optimization（QI-GEO）の再現実験および
 - H3：検索クエリの表現が変化しても、最適化による改善効果が一定程度維持される。
 - H4：本手法は日本語および実際のWebコンテンツにも適用可能である。
 
-現状（2026-12-21）: H1 は LLM 判定のパイロット 3 回（#11・#15・#16）でいずれも **不支持**（カバレッジ 47.1% → 41.2% → 11.8%、見出しベースライン 100%、妥当性 5/5。人手 2 名による独立判定は未実施）。H2 は固定プールのパイロット（#12、5 クエリ中 2 評価・回答 6 本）で `qi_geo` の `pawc` 0.9167 が `identity` 0.8500 を上回ったが **結論不能**、本実験（17 クエリ × 12 optimizer）は未実施。H3・H4 は本格検証が未実施。判定基準・閾値は変更していない。詳細は `docs/live-validation-protocol.md` §11 と `documents/qi-geo-checklist.md`。
+現状（2026-12-21）: H1 は主クエリの LLM 判定パイロット 3 回（#11・#15・#16）でいずれも **不支持**（カバレッジ 47.1% → 41.2% → 11.8%、見出しベースライン 100%、妥当性 5/5。人手 2 名による独立判定は未実施）。H3 の第一歩として言い換えクエリセット（`configs/live-cbx-paraphrases.yaml`、17 本）で H1 パイロットを 1 回実施（#18、カバレッジ 2/17 = 11.8%、見出し 100%、同数 70.6%、妥当性 5/5）し、**不支持**（1 回のみの実行で非決定性が大きい）。H2 は固定プールのパイロット（#12、5 クエリ中 2 評価・回答 6 本）で `qi_geo` の `pawc` 0.9167 が `identity` 0.8500 を上回ったが **結論不能**、本実験（17 クエリ × 12 optimizer）は未実施。H3 の本格検証・H4 は未実施。判定基準・閾値は変更していない。詳細は `docs/live-validation-protocol.md` §11（H3 は §11.8）と `documents/qi-geo-checklist.md`。
 
 ## 3. 処理パイプライン
 
@@ -262,6 +262,19 @@ uv run python benchmarks/runner.py --config configs/smoke.yaml
   ```
 
   2026-12-21 時点の結果: 3 回実行（#11 `20261221T002720Z-c975831f` 0.245183 USD、#15 `20261221T005119Z-bca518bd` 0.176025 USD、#16 `20261221T011027Z-c7fb4a20` 0.160026 USD）し、判定はいずれも **H1 不支持**（カバレッジ 47.1% → 41.2% → 11.8%、見出しベースライン 100%、同数ベースライン 58.8% / 41.2%、妥当性 5/5）。#16 で追記型局所編集が 1 件（+98 文字）採用された。人手 2 名の判定は未実施。
+
+- QI-GEO H3 言い換えクエリ（H1 パイロット、17 本）:
+
+  ```sh
+  set -a; . ./.env; set +a
+  uv run python benchmarks/live/qi_geo_h1.py --config configs/live-cbx-qi-geo-h1.yaml \
+    --queries configs/live-cbx-paraphrases.yaml
+  # 設定検証のみ:
+  uv run python benchmarks/live/qi_geo_h1.py --config configs/live-cbx-qi-geo-h1.yaml \
+    --queries configs/live-cbx-paraphrases.yaml --dry-run
+  ```
+
+  2026-12-21 時点の結果（#18 `20261221T033326Z-294e2c99`、費用 0.158048 USD、上限 1 USD）: `source: paraphrase` の 17 本（主クエリ 17 意図に 1 意図 1 本、QI-GEO の出力を見ずに主クエリと記事から作成）で、QI-GEO カバレッジ 2/17（11.8%）、見出しベースライン 17/17（100%）、同数ベースライン 12/17（70.6%）、妥当性 5/5。**H1 不支持**（1 回のみの実行で実行間変動が大きい。詳細は `docs/live-validation-protocol.md` §11.8）。`--queries` で既定のクエリセット（`configs/live-cbx-queries.yaml`）から切り替えられる。
 
 - QI-GEO H2（固定プール・パイロット、5 クエリ × 3 optimizer × n=3）:
 
