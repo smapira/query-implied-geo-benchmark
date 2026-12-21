@@ -3,11 +3,11 @@
 | 項目 | 値 |
 |---|---|
 | 対象 | 自社サイト CBX ページでのライブ検証（issue #1〜#6、トラッキング #7） |
-| 確認日 | 2026-12-20（QI-GEO フェーズの状況は 2026-12-21 時点。`documents/qi-geo-checklist.md`） |
+| 確認日 | 2026-12-20（QI-GEO 実装フェーズ・次期検証の状況は 2026-12-21 時点。`documents/qi-geo-checklist.md`） |
 | 対象ページ | https://www.thch-vape.shop/guide/substance/cbx（物質辞典 CBX ページ） |
-| 設計・手順・結果 | `docs/live-validation-protocol.md`（第 5 版、live 1/6〜6/6＋QI-GEO #8〜#16 完了） |
+| 設計・手順・結果 | `docs/live-validation-protocol.md`（第 6 版、live 1/6〜6/6＋QI-GEO #8〜#16＋次期検証 #17〜#22 完了） |
 | 既存計画 | `documents/plan.md`（§9 QI-GEO、§12 Definition of Done）、`documents/schedule.md` |
-| 判定結果 | #1〜#6 はすべて完了。#7（全体ゴール）はタスク #1〜#6 と QI-GEO 実装・H1/H2 パイロット（#8〜#16）が完了し、L2 実行・固定プール本実験・H1 人手判定が残る（§4、`documents/qi-geo-checklist.md`） |
+| 判定結果 | #1〜#6 はすべて完了。#7（全体ゴール）はタスク #1〜#6、QI-GEO 実装・H1/H2 検証（#8〜#16）、次期検証（#17〜#22: H3 パイロット、固定プール本実験、保護セクションのレビュー運用、人手判定キット）が完了。残るのは人手 2 名の H1 判定の実施・回収、H2 の独立 2 回目、H3 本格検証・H4、L2、`web_search` 実請求額の確認（§4、`documents/qi-geo-checklist.md` §4） |
 | リポジトリ公開設定 | public（`smapira/query-implied-geo-benchmark`） |
 
 ---
@@ -17,7 +17,7 @@
 - 判定は **完了 / 一部 / 未実施** の 3 段階とする。
 - 根拠は、実際のファイル・テスト名・実行記録（`run_id`）・受け入れコマンドの結果で示す。
 - 実測値は `docs/live-validation-protocol.md` §6・§7 の記載と照合した。
-- 検証コマンド（2026-12-20、issue #6 実行）:
+- 検証コマンド（2026-12-20、issue #6 実行。現在の件数は issue #22 時点で `uv run ruff format --check .` 101 files、`uv run pytest -q` 817 passed（unit 804 + integration 13）、`documents/qi-geo-checklist.md` §6）:
   - `uv run ruff check .` → All checks passed!
   - `uv run ruff format --check .` → 74 files already formatted
   - `uv run pytest -q` → **463 passed**（`tests/unit/` 450 件 + `tests/integration/` 13 件）
@@ -45,7 +45,7 @@
 
 | 受け入れ条件（issue #1） | 判定 | 根拠 |
 |---|---|---|
-| 4 コマンドが成功 | 完了 | §6 の実行結果。当時のテスト件数は 300 件、現在は 714 件（QI-GEO フェーズのテスト追加後。`documents/qi-geo-checklist.md` §6） |
+| 4 コマンドが成功 | 完了 | §6 の実行結果。当時のテスト件数は 300 件、現在は 817 件（QI-GEO フェーズと次期検証のテスト追加後。`documents/qi-geo-checklist.md` §6） |
 | 実ページ取得はローカルで 1 回確認し、本文文字数・抽出結果の概要を報告 | 完了 | 2026-12-20 取得。抽出 20,181 文字、`title` / `h1` は「CBX とは？成分・規制・安全性の現状（2026年版）」、版表示 `ページ Version：3.6`、JSON-LD `@type` は `Organization` / `Article` / `FAQPage` / `BreadcrumbList`（protocol §2.1）。HTML・本文はリポジトリに保存していない |
 | GSC 由来の値・第三者の本文・秘密情報をコミットしない | 完了 | §5 の混入チェック。`configs/live-cbx-queries.yaml` は `query` / `source` / `note` のみ（件数・順位・クリック数なし） |
 
@@ -58,7 +58,7 @@
 |---|---|---|
 | 4 コマンドが成功 | 完了 | §6 |
 | 引用 URL と `search_queries` の抽出、utm 付き URL の正規化、キー未設定の `MissingApiKeyError`、429 リトライ / 4xx 即エラー / 5xx 3 回で打ち切り、注釈なしは `citations=()` で成功 | 完了 | `tests/unit/test_web_search_client.py`（モックの responses、ネットワーク不要） |
-| 既存テストを壊さない | 完了 | 当時 300 passed、現在 714 passed（`documents/qi-geo-checklist.md` §6） |
+| 既存テストを壊さない | 完了 | 当時 300 passed、現在 817 passed（`documents/qi-geo-checklist.md` §6） |
 | 実 API の確認（任意、キーは環境変数のみ） | 完了 | 実 API での動作は #3 のベースライン計測（run `20261220T172627Z-eafbc856`）で確認した。確認内容（引用 URL・検索クエリ・usage）は protocol §6.1・§6.3 に記録 |
 
 ### 2.3 #3 ライブ引用計測ランナーと CBX ベースライン計測
@@ -139,7 +139,7 @@
 
 ## 4. 未実施・制約
 
-- **QI-GEO 本体は実装済み**（issue #8〜#10・#15・#16）。`src/qigeo/optimizers/qi_geo/` に段階 01〜08・ガードレール・診断を実装し、`qi_geo:` 設定は `benchmarks/runner.py` と `benchmarks/live/pool_runner.py` に接続した（protocol §9・§11）。H1 は LLM 判定で不支持（人手判定待ち）、H2 は固定プール・パイロットで結論不能。残る未実施・制約（H3/H4、固定プール本実験 17 クエリ × 12 optimizer、L2、`web_search` 追加課金、H1 の非決定性、保護セクションの自動不採用）は `documents/qi-geo-checklist.md` §4。
+- **QI-GEO 本体は実装済み**（issue #8〜#10・#15・#16）。`src/qigeo/optimizers/qi_geo/` に段階 01〜08・ガードレール・診断を実装し、`qi_geo:` 設定は `benchmarks/runner.py` と `benchmarks/live/pool_runner.py` に接続した（protocol §9・§11）。H1 は LLM 判定で主クエリ 3 回・言い換え 1 回とも不支持（人手 2 名の判定の実施・回収は未実施、キットは #21 で整備）。H2 は固定プール・パイロットで結論不能、本実験（#19、17 クエリ × 12 optimizer、9 評価クエリ・回答 324 本）でも `qi_geo` は `identity` 比 `pawc` -0.0304（95% CI は 0 を含む）で改善の証拠なし。保護セクションのレビュー運用は #20 で整備した（実レビューは未実施）。残る未実施・制約（人手判定、H2 の独立 2 回目、H3 本格検証・H4、L2、`web_search` 実請求額の確認）は `documents/qi-geo-checklist.md` §4。
 - **L2（公開後の前後比較）は未実施**。対象記事の改稿（別リポジトリ・サイト側のコンテンツゲート）と費用の承認待ち。手順・判断基準・概算費用は protocol §8。n=2 反復／日、上限 15 USD（延長 25 USD）は提案値で、実行前に承認が必要。
 - **固定プール評価は 2 クエリのみ**。5 クエリ中 3 クエリが実行時にスキップされ（外部 URL なし 2 件、競合取得失敗 1 件）、回答は合計 6 本。optimizer 間の差は有意とは言えない。
 - **記事後半 6,000 文字以降は未検証**。対象記事は 20,181 文字を先頭 6,000 文字に切り詰めて比較した（protocol §7.2）。
@@ -182,15 +182,15 @@
 | `uv run pytest -q` | 463 passed（unit 450 + integration 13） |
 | `uv run python tools/verify_provenance.py` | OK（exit 0） |
 
-`third_party/geo_optim/LICENSE` は HEAD とバイト一致（SHA-256 `1eb85fc9…`、CRLF を保持。`.gitattributes` の `third_party/geo_optim/** -text`）。QI-GEO フェーズ（issue #13）後の最終検証は `documents/qi-geo-checklist.md` §6 を参照（714 passed / 97 files）。
+`third_party/geo_optim/LICENSE` は HEAD とバイト一致（SHA-256 `1eb85fc9…`、CRLF を保持。`.gitattributes` の `third_party/geo_optim/** -text`）。QI-GEO フェーズ（issue #13）・次期検証（issue #22）後の最終検証は `documents/qi-geo-checklist.md` §6 を参照（817 passed / 101 files / テストファイル 38 件）。
 
 ---
 
 ## 7. 関連ドキュメント
 
-- `docs/live-validation-protocol.md`（第 5 版）— 検証設計、指標定義、§6 ベースライン、§7 固定プール比較、§8 L2 設計、§9 QI-GEO 接続設計、§11 QI-GEO 実装・H1/H2 検証記録
+- `docs/live-validation-protocol.md`（第 6 版）— 検証設計、指標定義、§6 ベースラインと `web_search` 換算表、§7 固定プール比較、§8 L2 設計、§9 QI-GEO 接続設計、§10 完了状況、§11 QI-GEO 実装・H1/H2/H3 検証記録・レビュー手順・人手判定キット
 - `documents/qi-geo-checklist.md` — QI-GEO 実装フェーズ（issue #8〜#13・#15・#16、トラッキング #14）の完了状況・費用合計・未実施事項・混入チェック
 - `documents/plan.md` §9（QI-GEO の位置づけ・クエリ混入防止）、§12（Definition of Done）
 - `docs/dod-checklist.md` — GEO-optim/GEO 統合の Definition of Done 15 項目（本書とは別の適用、テスト件数と QI-GEO 実装状況は 2026-12-21 時点に更新、判定は不変）
-- `documents/schedule.md` — 実装スケジュール（E1〜E21、QI-GEO フェーズ Q1〜Q6）
+- `documents/schedule.md` — 実装スケジュール（E1〜E21、QI-GEO フェーズ Q1〜Q6、次期検証フェーズ R1〜R6）
 - `README.md` §10（公開前提の注意）、§12.4（API キーの扱い）、§12.5（ライブ検証・QI-GEO の実行方法）

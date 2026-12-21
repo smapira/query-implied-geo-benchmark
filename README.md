@@ -19,7 +19,7 @@ Query Implied Generative Engine Optimization（QI-GEO）の再現実験および
 - H3：検索クエリの表現が変化しても、最適化による改善効果が一定程度維持される。
 - H4：本手法は日本語および実際のWebコンテンツにも適用可能である。
 
-現状（2026-12-21）: H1 は主クエリの LLM 判定パイロット 3 回（#11・#15・#16）でいずれも **不支持**（カバレッジ 47.1% → 41.2% → 11.8%、見出しベースライン 100%、妥当性 5/5。人手 2 名による独立判定は未実施）。H3 の第一歩として言い換えクエリセット（`configs/live-cbx-paraphrases.yaml`、17 本）で H1 パイロットを 1 回実施（#18、カバレッジ 2/17 = 11.8%、見出し 100%、同数 70.6%、妥当性 5/5）し、**不支持**（1 回のみの実行で非決定性が大きい）。H2 は固定プールのパイロット（#12、5 クエリ中 2 評価・回答 6 本）で `qi_geo` の `pawc` 0.9167 が `identity` 0.8500 を上回ったが **結論不能**、本実験（#19、17 クエリ × 12 optimizer、9 評価クエリ・回答 324 本）では `qi_geo` の `pawc` 0.8000 が `identity` 0.8304 を下回り（mean_gain -0.0304、95% CI [-0.0776, +0.0197]）、**改善の証拠なし（結論不能）**。H3 の本格検証・H4 は未実施。判定基準・閾値は変更していない。詳細は `docs/live-validation-protocol.md` §11（H3 は §11.8、H2 本実験は §11.9）と `documents/qi-geo-checklist.md`。
+現状（2026-12-21）: H1 は主クエリの LLM 判定パイロット 3 回（#11・#15・#16）でいずれも **不支持**（カバレッジ 47.1% → 41.2% → 11.8%、見出しベースライン 100%、妥当性 5/5。人手 2 名による独立判定は未実施）。H3 の第一歩として言い換えクエリセット（`configs/live-cbx-paraphrases.yaml`、17 本）で H1 パイロットを 1 回実施（#18、カバレッジ 2/17 = 11.8%、見出し 100%、同数 70.6%、妥当性 5/5）し、**不支持**（1 回のみの実行で非決定性が大きい）。H2 は固定プールのパイロット（#12、5 クエリ中 2 評価・回答 6 本）で `qi_geo` の `pawc` 0.9167 が `identity` 0.8500 を上回ったが **結論不能**、本実験（#19、17 クエリ × 12 optimizer、9 評価クエリ・回答 324 本）では `qi_geo` の `pawc` 0.8000 が `identity` 0.8304 を下回り（mean_gain -0.0304、95% CI [-0.0776, +0.0197]）、**改善の証拠なし（結論不能）**。保護セクション編集の人手レビュー手順（#20、`benchmarks/live/qi_geo_review.py`）と人手 H1 判定キット（#21、`benchmarks/live/qi_geo_h1_human.py`）は整備済みだが、人手 2 名による判定の実施・回収、H2 の独立 2 回目（再現性確認）、H3 の本格検証・H4、L2（公開後の効果測定）は未実施。`web_search` の追加課金（$10 / 1k calls、`gpt-5.4-mini` 固有料率は未公表のため前提値）は #17 で pricing に反映済みで、実請求額は未確認。判定基準・閾値は変更していない。詳細は `docs/live-validation-protocol.md` §11（H3 は §11.8、H2 本実験は §11.9、保護セクションのレビューは §11.10、人手判定は §11.11）と `documents/qi-geo-checklist.md`。
 
 ## 3. 処理パイプライン
 
@@ -131,6 +131,7 @@ Treatment の QI-GEO は `src/qigeo/optimizers/qi_geo/` に段階 01〜08 を実
 - API キー等の秘密情報（環境変数経由でのみ渡す。`.env` は `.gitignore` 対象）
 - Google Search Console の生値（表示回数・クリック数・表示順位、取得 JSON）と顧客情報
 - 取得した第三者ページの本文、生成 AI 検索の回答本文
+- 保護セクションのレビューキュー、H1 盲検シート・候補一覧・集計結果（クエリ文字列・ギャップ説明・人手判定を含む）
 - GEO-Bench のデータ内容（CC BY-SA 4.0）
 
 実行結果・取得データは `experiments/<run_id>/`（`.gitignore` 対象）にのみ保存します。上の一覧のものは、リポジトリが公開設定であってもコミットしません（2026-12-20、issue #6 で公開設定を確認して本書の記述を更新）。
@@ -363,7 +364,7 @@ uv run python benchmarks/runner.py --config configs/smoke.yaml
 - 出力先: `experiments/<run_id>/`（`.gitignore` 対象）。ベースラインは `live_manifest.json` / `live_results.jsonl` / `report.md`、固定プール比較は `manifest.json` / `results.jsonl` / `report.md` / `optimized_documents/`、保護セクションのレビューは `qi_geo_review.yaml` / `cbx_candidate_<run_id>.txt`、H1 人手判定は `qi_geo_h1_human_r<reviewer>.csv` / `qi_geo_h1_human_candidates.md` / `qi_geo_h1_human_score.json` / `qi_geo_h1_human_report.md`。`--dry-run` は API を呼ばず、`experiments/` にもファイルを作らない。
 - 注意: 対象ページは本番サイトの公開記事であり、このリポジトリからは編集しない（本文の修正はサイト側の別リポジトリでコンテンツゲートを通す）。回答本文・取得した第三者ページ本文・GSC の生値・API キーはコミットしない（§10）。
 
-公開後の効果測定手順（L2）は同書 §8、QI-GEO の接続設計は §9、実装・検証記録は §11 を参照。QI-GEO は `src/qigeo/optimizers/qi_geo/` に実装済みで、完了確認と費用合計・未実施事項は `documents/qi-geo-checklist.md` にある。
+公開後の効果測定手順（L2）は同書 §8、QI-GEO の接続設計は §9、実装・検証記録は §11（保護セクションのレビューは §11.10、H1 人手判定キットは §11.11）を参照。QI-GEO は `src/qigeo/optimizers/qi_geo/` に実装済みで、完了確認と費用合計・未実施事項は `documents/qi-geo-checklist.md` にある。本節の結果・手順はすべて `docs/live-validation-protocol.md` 第 6 版と整合させている。
 
 ## 13. リポジトリ構成と主要ドキュメント
 
@@ -394,7 +395,7 @@ query-implied-geo-benchmark/
 - [docs/reproduction-protocol.md](docs/reproduction-protocol.md) — 再現実験プロトコル（実行手順・実測記録・再現性検証）
 - [docs/live-validation-protocol.md](docs/live-validation-protocol.md) — ライブ検証プロトコル（CBX ページのベースライン計測・固定プール比較・公開後 L2 設計・QI-GEO 接続設計・QI-GEO 実装/検証記録 §11）
 - [documents/live-validation-checklist.md](documents/live-validation-checklist.md) — ライブ検証（issue #1〜#7）の完了状況・実測値・未実施事項・混入チェック
-- [documents/qi-geo-checklist.md](documents/qi-geo-checklist.md) — QI-GEO 実装フェーズ（issue #8〜#13・#15・#16、トラッキング #14）の完了状況・根拠・費用合計・未実施事項・混入チェック
+- [documents/qi-geo-checklist.md](documents/qi-geo-checklist.md) — QI-GEO 実装フェーズ（issue #8〜#13・#15・#16、トラッキング #14）と次期検証（issue #17〜#22、トラッキング #23）の完了状況・根拠・費用合計・未実施事項・混入チェック
 - [docs/real-smoke-cost-estimate.md](docs/real-smoke-cost-estimate.md) — 実 LLM 最小スモークの費用見積りと実測
 - [docs/dod-checklist.md](docs/dod-checklist.md) — Definition of Done 15 項目の達成状況と根拠
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — 第三者帰属表示
@@ -420,7 +421,7 @@ query-implied-geo-benchmark/
 - C11: 温度は既定 `0.7`（論文準拠、設定可）。上流は `temperature=0.5` などをハードコードしていた。
 - 引用抽出: 修正版は `[1]`、`[2][3]` に加え `[1, 2, 3]` 形式も認識する。`[0]` や範囲外の引用番号は不正引用として `invalid_citations` に記録し、評価から無視する。
 - 主観指標（G-Eval）: `benchmarks/metrics/subjective.py` で再実装し、既定で無効（`subjective.enabled: false`。有効時は 7 観点 × 5 文書 × 5 回答 = 175 呼び出し/クエリ）。現フェーズのランナーは主観指標を実行しない。
-- QI-GEO: `src/qigeo/optimizers/qi_geo/` に段階 01〜08（ブロック抽出、共参照解決、関係抽出、KG 対応付け、1 ホップ拡張、情報ギャップ検出、ランキング、追記型局所編集）とガードレール・診断を実装済み（issue #8〜#10・#15・#16）。論文に実装仕様がない部分は `docs/live-validation-protocol.md` §9 の実装仮説として docstring に明記する。既定値は `qi_geo:` の 10 キー + `diagnostics: true`（同 §9.3）。H1 は LLM 判定で不支持（人手判定待ち）、H2 は固定プール・パイロット（#12）で結論不能、本実験（#19、17 クエリ × 12 optimizer、9 評価クエリ・回答 324 本）では `qi_geo` が `identity` 比 `pawc` -0.0304（95% CI は 0 を含む）で改善の証拠なし（結論不能）で、記録は同 §11（本実験は §11.9）・`documents/qi-geo-checklist.md`。評価用クエリは最適化に渡さない。
+- QI-GEO: `src/qigeo/optimizers/qi_geo/` に段階 01〜08（ブロック抽出、共参照解決、関係抽出、KG 対応付け、1 ホップ拡張、情報ギャップ検出、ランキング、追記型局所編集）とガードレール・診断を実装済み（issue #8〜#10・#15・#16）。論文に実装仕様がない部分は `docs/live-validation-protocol.md` §9 の実装仮説として docstring に明記する。既定値は `qi_geo:` の 10 キー + `diagnostics: true`（同 §9.3）。H1 は LLM 判定で不支持（主クエリ 3 回・言い換え 1 回、人手判定は実施・回収待ち）、H2 は固定プール・パイロット（#12）で結論不能、本実験（#19、17 クエリ × 12 optimizer、9 評価クエリ・回答 324 本）では `qi_geo` が `identity` 比 `pawc` -0.0304（95% CI は 0 を含む）で改善の証拠なし（結論不能）で、記録は同 §11（本実験は §11.9）・`documents/qi-geo-checklist.md`。保護セクションの提案は自動採用せず、人手レビュー（#20、同 §11.10）を経て承認分だけを候補文書に適用する。評価用クエリは最適化に渡さない。
 - 評価用クエリのデータリーク防止: `OptimizationContext` に `query` フィールドを持たせず、`Optimizer.optimize(document, context)` に評価用クエリを渡さない構造にしている。
 - その他の改修（旧 OpenAI SDK から `LLMClient` への置換、モデル名の設定化、JSONL + SHA-256 キャッシュ、manifest 記録など）は `docs/implementation-plan.md` §3（C1〜C11）を参照。
 
@@ -429,7 +430,8 @@ query-implied-geo-benchmark/
 - データセット（GEO-Bench）は CC BY-SA 4.0。内容はリポジトリに含めず、再配布しない（`THIRD_PARTY_NOTICES.md`、`documents/schedule.md` U3 / U10）。テストフィクスチャは自作の合成データのみ。
 - `third_party/` は Apache-2.0。帰属表示と変更履歴は `THIRD_PARTY_NOTICES.md` と `third_party/geo_optim/UPSTREAM.md` に記録している（上流 LICENSE の著作権者行は未記入テンプレートのため、git 履歴と BibTeX を根拠に著者を記載）。
 - 既定の評価モデルは `configs/real-smoke.yaml` の `gpt-5.4-mini`。`configs/pricing.yaml` の単価はサンプル値であり、実行前に提供元の価格ページで確認すること（要確認）。
+- `web_search` 追加課金: GA `web_search` は **$10 / 1k calls + search content tokens（モデル単価）**、確認日 2026-12-21 UTC（`docs/live-validation-protocol.md` §6.7）。`gpt-5.4-mini` 固有の web_search 料率は公式表に無いため $10 / 1k calls を前提値として `configs/pricing.yaml` に置き、#17 以降の run は呼び出し回数 (`web_search_calls`) と `web_search_cost_usd` を manifest / results に記録する。#17 以前の run（ライブ検証・QI-GEO フェーズ）の記録額はトークン単価のみで、追加課金は §6.7 の換算表（旧 run で約 +0.42 USD）で補足した。実請求額は未確認。
 - 初回コミット前のリポジトリでは `manifest.json` の `git_sha` が `null`、`dirty` が `true` になる（初回コミット後は 40 桁のコミット SHA が記録される）。
 - README §5 の Mention Rate / Factual Accuracy / Semantic Preservation は今回のスコープ外（U11）。
 - 実 LLM（`temperature: 0.7`）の結果は再実行で完全一致しない。再現性の詳細は `docs/reproduction-protocol.md` §5・§7 を参照。
-- QI-GEO のガードレール（数値・引用の創作禁止、局所性、保護セクションの自動採用なし、主張保持チェック）は既定で有効。保護セクションに当たる編集提案は人手レビュー必須で自動採用しない（`docs/live-validation-protocol.md` §9.6・§11.7.3）。
+- QI-GEO のガードレール（数値・引用の創作禁止、局所性、保護セクションの自動採用なし、主張保持チェック）は既定で有効。保護セクションに当たる編集提案は自動採用せず `review_required` を立て、人手レビューで 2 名が `approve` した追記だけを候補文書に適用する（`benchmarks/live/qi_geo_review.py`、`docs/live-validation-protocol.md` §9.6・§11.10）。候補文書は `experiments/` 配下にのみ書き、本番記事への反映はサイト側のコンテンツゲートを通す。

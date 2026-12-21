@@ -1,9 +1,9 @@
 # 実装スケジュール（直列タスク計画）v1.0
 
-| 状態 | **E1〜E21 完了（2026-12-20）**、**QI-GEO 実装（Q1〜Q6、issue #8〜#13・#15・#16）完了（2026-12-21）**、**次期検証（R1〜R6、issue #17〜#22）進行中（2026-12-21 開始）**。product manager の Phase 0/1 成果物をレビューし、v0.1 ドラフトを更新。 |
+| 状態 | **E1〜E21 完了（2026-12-20）**、**QI-GEO 実装（Q1〜Q6、issue #8〜#13・#15・#16）完了（2026-12-21）**、**次期検証 R1〜R6 完了（2026-12-21、issue #17〜#22、トラッキング #23）**。product manager の Phase 0/1 成果物をレビューし、v0.1 ドラフトを更新。 |
 - 参照: `documents/plan.md`, `docs/upstream-audit.md`, `docs/adr/0001-upstream-integration.md`, `docs/implementation-plan.md`, `docs/dod-checklist.md`
 - タスク完了ごとに、このファイルの §2 の状態欄を更新する。
-- 最終検証（2026-12-21、QI-GEO フェーズ完了後）: `uv run ruff check .` / `uv run ruff format --check .`（97 files already formatted）/ `uv run pytest -q`（**714 passed**、unit 701 + integration 13、テストファイル 36 件）/ `uv run python tools/verify_provenance.py` がすべて成功。DoD 15 項目の判定は `docs/dod-checklist.md`。QI-GEO フェーズの完了確認は `documents/qi-geo-checklist.md`。
+- 最終検証（2026-12-21、次期検証フェーズ完了後）: `uv run ruff check .` / `uv run ruff format --check .`（**101 files already formatted**）/ `uv run pytest -q`（**817 passed**、unit 804 + integration 13、テストファイル 38 件（unit 36 + integration 2））/ `uv run python tools/verify_provenance.py` がすべて成功。DoD 15 項目の判定は `docs/dod-checklist.md`。QI-GEO 実装フェーズと次期検証の完了確認は `documents/qi-geo-checklist.md`（当時の件数は #13 時点で 714 passed / 97 files）。
 - Git: 初回コミット `647db06`（2026-12-20）以降 `origin/main` に push 済み。ライブ検証 issue #1〜#6 はコミット `2a4d8b1`〜`bad0d6b`、ライセンスは `99e7c11`（GPL-3.0-or-later）。
 - QI-GEO 実装フェーズの設計は `docs/live-validation-protocol.md` §9（接続設計）・§9.6（ガードレール）、原論文は arXiv:2609.27845v1。
 
@@ -81,9 +81,9 @@
 | R3 | 完了 | 固定プール H2 本実験（17 クエリ × 12 optimizer × n=3） | `configs/live-cbx-full-pool.yaml`, protocol §11.9（9 評価クエリ・回答 324 本、pawc identity 0.8304 / qi_geo 0.8000、CI は 0 を含み改善の証拠なし、費用 1.307671 USD） |
 | R4 | 完了 | 保護セクション編集提案の人手レビュー運用とツール | `benchmarks/live/qi_geo_review.py`, `tests/unit/test_live_qi_geo_review.py`, protocol §11.10、`append_addition` の改行位置修正 |
 | R5 | 完了 | 人手 H1 判定キット（盲検シート生成と κ 集計） | `benchmarks/live/qi_geo_h1_human.py`, `tests/unit/test_live_qi_geo_h1_human.py`, protocol §11.11 |
-| R6 | 未着手 | 次期検証のドキュメント整備と完了確認 | README / protocol 第 6 版 / `documents/qi-geo-checklist.md` / `documents/schedule.md` / DoD 件数 |
+| R6 | 完了 | 次期検証のドキュメント整備と完了確認 | README §2・§10・§12.5・§13・§14、protocol 第 6 版（§6.7・§10.1・§10.2・§11.0）、`documents/qi-geo-checklist.md`（#17〜#23 の節・費用合計 2.562006 USD・混入チェック）、`documents/schedule.md`、`documents/live-validation-checklist.md`、`docs/dod-checklist.md`（件数のみ更新）。4 コマンド成功（817 passed / 101 files / provenance OK）、混入 0 件 |
 
-- 各 R タスクの詳細は GitHub issue #17〜#22、全体ゴールは #23。
+- 各 R タスクの詳細は GitHub issue #17〜#22、全体ゴールは #23（R1〜R6 すべて完了。残る未実施は `documents/qi-geo-checklist.md` §4: 人手 2 名の H1 判定の実施・回収、H2 の独立 2 回目、H3 本格検証・H4、L2、`web_search` 実請求額の確認）。
 - 実 API の費用上限: R2 は 1 USD、R3 は 5 USD（トークン単価 + `web_search` 呼び出し課金。R1 の反映後）。
 - R4 の出力（レビューキュー・候補文書）と R5 の盲検シートは本文・提案を含むため `experiments/` 配下のみに保存し、コミットしない。
 - R3 で QI-GEO のプロンプト・閾値・ガードレールは H1 の結果に合わせて調整しない（事前登録した設計のまま測る）。

@@ -1,14 +1,14 @@
-# QI-GEO チェックリスト（issue #8〜#16、トラッキング #14）
+# QI-GEO チェックリスト（issue #8〜#22、トラッキング #14・#23）
 
 | 項目 | 値 |
 |---|---|
-| 対象 | QI-GEO 実装フェーズ（issue #8〜#13、補完 #15・#16、トラッキング #14） |
-| 確認日 | 2026-12-21 |
+| 対象 | QI-GEO 実装フェーズ（issue #8〜#13、補完 #15・#16、トラッキング #14）および次期検証（issue #17〜#22、トラッキング #23） |
+| 確認日 | 2026-12-21（issue #22 で最終確認） |
 | 対象ページ | https://www.thch-vape.shop/guide/substance/cbx（物質辞典 CBX ページ） |
 | 対象記事 | 抽出 20,181 文字、SHA-256 `0b1f3041dcd95a2ba061f54cb1f527f7aaa5591b36ce318e9766f5a4c6b5c8ae`（`updated_at` 2026-12-20、版 3.6）。H2 パイロットはプール用に先頭 6,000 文字へ切り詰め（SHA-256 `a70917c61297…`） |
-| 設計・手順・結果 | `docs/live-validation-protocol.md`（第 5 版、§9 接続設計・§11 実装/検証記録） |
+| 設計・手順・結果 | `docs/live-validation-protocol.md`（第 6 版、§9 接続設計・§11 実装/検証記録 §11.0〜§11.11） |
 | 既存計画 | `documents/plan.md` §9（Phase 5 時点のスコープ。QI-GEO 実装フェーズ #8〜#16 で本体を追加）・§12、`documents/schedule.md` |
-| 判定結果 | #8〜#13・#15・#16 はすべて完了。#14（トラッキング）は実装・パイロット完了、人手判定・固定プール本実験・L2 が未実施（§4） |
+| 判定結果 | #8〜#13・#15〜#22 はすべて完了。#14（トラッキング）は実装・H1/H2 パイロット・H3 パイロット・保護セクションのレビュー運用・人手判定キットまで完了し、残りは §4。#23（次期検証トラッキング）は R1〜R6（#17〜#22）が完了し、残りは §4 |
 | リポジトリ公開設定 | public（`smapira/query-implied-geo-benchmark`） |
 
 ---
@@ -18,10 +18,10 @@
 - 判定は **完了 / 一部 / 未実施** の 3 段階とする。
 - 根拠は、実際のファイル・テスト名・実行記録（`run_id`）・受け入れコマンドの結果で示す。
 - 実測値は `docs/live-validation-protocol.md` §11 の記載と照合した。
-- 検証コマンド（2026-12-21、issue #13 実行）:
+- 検証コマンド（2026-12-21、issue #22 実行。issue #13 時点は 714 passed / 97 files）:
   - `uv run ruff check .` → All checks passed!
-  - `uv run ruff format --check .` → **97 files already formatted**
-  - `uv run pytest -q` → **714 passed**（`tests/unit/` 701 件 + `tests/integration/` 13 件。テストファイルは unit 34 + integration 2 = 36 ファイル）
+  - `uv run ruff format --check .` → **101 files already formatted**
+  - `uv run pytest -q` → **817 passed**（`tests/unit/` 804 件 + `tests/integration/` 13 件。テストファイルは unit 36 + integration 2 = 38 ファイル）
   - `uv run python tools/verify_provenance.py` → `OK: vendored files under ... match ...`（exit 0）
 - `third_party/geo_optim/LICENSE` は変更していない（SHA-256 `1eb85fc97224598dad1852b5d6483bbcf0aa8608790dcc657a5a2a761ae9c8c6`、バイト一致）。`LICENSE`（GPL-3.0-or-later）も変更していない。
 - `experiments/<run_id>/` と `.env` は `.gitignore` 対象で、リポジトリには含まれない（本書を書いた作業ツリーにも追跡されていない）。
@@ -40,7 +40,14 @@
 | #16 | QI-GEO 編集設計の修正: 追記型局所編集（論文 §IV.E）と段階 03 スキーマ簡潔化 | 完了 | `edits.py` / `guardrails.py`（`addition` + `grounding`、追記用の主張保持ルーブリック）、`relations.py`（`E#` 参照の配列スキーマ） | H1 再実行 run `20261221T011027Z-c7fb4a20`、費用 0.160026 USD（最適化 0.072415 + 判定 0.087611）、74 回。段階 03 は 3/3 チャンク成功（エンティティ 30・関係 41）、段階 08 は採用 1（+98 文字、アンカー `b0003`）・破棄 4（`protected_section` 3、`claim_changed` 1）、20,181 → 20,279 文字。カバレッジ 2/17（11.8%）、見出し 100%、同数 41.2%、妥当性 5/5。**H1 不支持** |
 | #12 | 固定プール H2 パイロット（CBX） | 完了 | `configs/live-cbx-qi-geo.yaml`、protocol §11.7、`tests/unit/test_live_pool.py` の `qi_geo` 統合テスト | run `20261221T012404Z-81afe353`、費用 0.123608 USD（上限 1 USD、実行前見積 0.200163 USD）、5 クエリ中 2 クエリ評価・回答 6 本。`pawc` は `identity` 0.8500 / `generic_llm` 0.8333 / `qi_geo` 0.9167（mean_gain +0.0667、WTR 1.0）。`qi_geo` 編集は採用 1（+60 文字）・破棄 4（`protected_section` 3、`anchor_already_edited` 1）。**結論不能** |
 | #13 | QI-GEO ドキュメント整備と完了確認 | 完了 | 本書、`README.md` §2・§4.2・§12.5・§13・§14.3、`docs/live-validation-protocol.md` 第 5 版 §11.0 サマリ・§10、`documents/schedule.md` Q6、`docs/dod-checklist.md` | 4 コマンド成功（§6）、`documents/live-validation-checklist.md` の古い記述を更新、混入チェック 0 件（§5） |
-| #14 | QI-GEO 本体の実装と H1/H2 検証（トラッキング） | 一部 | 上記 #8〜#13・#15・#16 | 実装と H1（3 回）・H2（1 回）パイロットは完了。人手 2 名の H1 判定、固定プール本実験（17 クエリ × 12 optimizer）、H3/H4、L2 は未実施（§4） |
+| #14 | QI-GEO 本体の実装と H1/H2 検証（トラッキング） | 一部 | 上記 #8〜#13・#15・#16 と次期検証 #17〜#21 | 実装、H1（主クエリ 3 回・言い換え 1 回）、H2 パイロット、H2 固定プール本実験（17 クエリ × 12 optimizer）、保護セクションのレビュー運用、人手判定キットは完了。残りは §4（人手 2 名の H1 判定の実施・回収、H2 の独立 2 回目、H3 の本格検証、H4、L2） |
+| #17 | `web_search` 追加課金の確認と pricing 反映 | 完了 | `configs/pricing.yaml`、`benchmarks/metrics/cost.py`、`src/qigeo/llm/web_search.py`、ランナーの manifest / results、protocol §6.7 | `web_search_per_1000_calls_usd: 10.00`（確認日 2026-12-21 UTC、`gpt-5.4-mini` 固有料率は未公表のため前提値）、`web_search_calls` / `web_search_calls_source` / `web_search_cost_usd`、過去分換算（旧 run 約 +0.42 USD） |
+| #18 | H3 言い換えクエリセットと H1 カバレッジ評価 | 完了 | `configs/live-cbx-paraphrases.yaml`（17 本）、`benchmarks/live/qi_geo_h1.py --queries`、protocol §11.8 | run `20261221T033326Z-294e2c99`、費用 0.158048 USD、QI-GEO 2/17（11.8%）、見出し全件 17/17、同数 12/17（70.6%）、妥当性 5/5、**H1 不支持** |
+| #19 | 固定プール H2 本実験（17 クエリ × 12 optimizer × n=3） | 完了 | `configs/live-cbx-full-pool.yaml`、`benchmarks/live/article.py`（HTML 木の反復走査）、protocol §11.9 | run `20261221T034350Z-b5f374d3`、費用 1.307671 USD（`web_search` 0.223653 を含む）、9 評価クエリ・回答 324 本、`pawc` identity 0.8304 / qi_geo 0.8000（mean_gain -0.0304、95% CI [-0.0776, +0.0197]）、**H2 は支持されない（改善の証拠なし）** |
+| #20 | 保護セクション編集の人手レビュー運用 | 完了 | `benchmarks/live/qi_geo_review.py`、`tests/unit/test_live_qi_geo_review.py`、protocol §11.10 | `export` / `apply`、approve のみ適用、ガードレール再検査、`experiments/` 外は `--force`。`append_addition` がブロック末尾の空行の前に追記するよう修正 |
+| #21 | 人手 H1 判定キット | 完了 | `benchmarks/live/qi_geo_h1_human.py`、`tests/unit/test_live_qi_geo_h1_human.py`、protocol §11.11 | `export` で盲検 CSV と候補一覧、`score` でカバレッジ・一致率・Cohen's κ 等を JSON + MD。`experiments/` 外は `--force`。人手判定の実施・回収は未実施 |
+| #22 | 次期検証のドキュメント整備と完了確認 | 完了 | `README.md`、`docs/live-validation-protocol.md` 第 6 版、本書、`documents/schedule.md`、`documents/live-validation-checklist.md`、`docs/dod-checklist.md` | 4 コマンド成功（§6）、混入チェック 0 件（§5）、未実施事項を §4 に明記。`documents/plan.md` は変更せず矛盾なし |
+| #23 | 次期検証のトラッキング（R1〜R6） | 完了 | 上記 #17〜#22、`documents/schedule.md` §2.2 | R1〜R6 すべて完了（2026-12-21）。全体ゴールの残りは §4（人手判定の実施・回収、H2 の独立 2 回目、H3 本格検証・H4、L2、`web_search` 実請求額の確認） |
 
 ### 2.1 #8 QI-GEO 実装 01〜03
 
@@ -166,83 +173,180 @@
 | #12 | 固定プール H2 パイロットを実行（run `20261221T012404Z-81afe353`、0.123608 USD、2 クエリ評価・回答 6 本、`pawc` `qi_geo` 0.9167 / `identity` 0.8500、結論不能） |
 | #13 | README・protocol §11.0・schedule・DoD チェック・本書を整備し、最終検証 714 passed / 97 files / provenance OK・混入 0 件を確認 |
 
+### 2.10 #17 web_search 追加課金の確認と pricing 反映
+
+- 判定: **完了**
+- 成果物: `configs/pricing.yaml`（`web_search_per_1000_calls_usd: 10.00` とモデル上書き `models.<model-id>.web_search_per_1000_calls_usd`）、`benchmarks/metrics/cost.py`（`execution_cost` の後方互換引数）、`src/qigeo/llm/web_search.py`（`web_search_calls` / `web_search_calls_source`）、`benchmarks/live/runner.py` / `pool_runner.py`（manifest / results に回数と `web_search_cost_usd`）、`tests/unit/test_cost.py` / `test_web_search_client.py`、protocol §6.7
+
+| 受け入れ条件（issue #17） | 判定 | 根拠 |
+|---|---|---|
+| 4 コマンドが成功 | 完了 | §6（817 passed / 101 files / provenance OK） |
+| 料金の出所（URL・確認日）と `gpt-5.4-mini` 固有料金が無い場合の前提を報告 | 完了 | protocol §6.7: GA `web_search` $10.00 / 1k calls + search content tokens（`https://developers.openai.com/api/docs/pricing#built-in-tools` と `.../guides/tools-web-search`、2026-12-21 UTC 確認）。`gpt-5.4-mini` 固有の記載が無いため基準料金を前提値とし、`configs/pricing.yaml` に置いたことを明記 |
+| 回数と費用の記録（単価未登録・回数不明は `None` + 警告）、既存の pricing パース互換 | 完了 | `web_search_calls` / `web_search_calls_source`（応答の `web_search_call` 件数、無ければ `search_queries` 本数の代理値）、`web_search_cost_usd`、`execution_cost` の後方互換引数。テストは `tests/unit/test_cost.py`（単価あり/なし、回数あり/不明の合算）と `tests/unit/test_web_search_client.py`（フェイク応答からの回数抽出）で固定（ネットワーク不要） |
+| 過去の実測費用の換算表を追記し、既存 manifest は書き換えない | 完了 | protocol §6.7 の換算表（過去分 全フェーズ 1.060059 → 1.480059 USD、下限 42 回）。既存 run の記録額は当時のトークン単価のみのまま |
+| API キー・回答本文・第三者本文をコミットしない／`LICENSE` の CRLF を壊さない | 完了 | §5、§6 |
+
+### 2.11 #18 H3: 言い換えクエリセットと H1 カバレッジ評価
+
+- 判定: **完了**
+- 成果物: `configs/live-cbx-paraphrases.yaml`（17 本、`source: paraphrase`、`query` / `source` / `note` のみ、QI-GEO 出力を見ずに作成）、`benchmarks/live/qi_geo_h1.py` の `--queries` 切替と source 内訳、`tests/unit/test_live_queries.py` / `tests/unit/test_live_qi_geo_h1.py`、protocol §11.8・§10.2
+
+| 受け入れ条件（issue #18） | 判定 | 根拠 |
+|---|---|---|
+| 4 コマンドが成功 | 完了 | §6 |
+| 実測の run_id、費用、カバレッジ（QI-GEO・見出し全件・同数、source 別）、妥当性、主クエリとの比較、限界を報告 | 完了 | run `20261221T033326Z-294e2c99`、0.158048 USD（上限 1 USD、最適化 0.07069275 + 判定 0.08735475）、117.6 秒。QI-GEO 2/17（11.8%）、見出し全件 17/17（100%）、同数 12/17（70.6%）、妥当性 5/5、source は全件 `paraphrase`。主クエリ #16（11.8%）と同じ不支持、1 回のみ・非決定性・作成者バイアスを限界として記録（§11.8.4） |
+| 言い換え YAML の検証、`--queries` 切替、Fake LLM でネットワーク不要 | 完了 | `test_live_queries.py`（件数・重複・source・GSC 生値なし）、`test_live_qi_geo_h1.py`（`--queries`、source 内訳、manifest / report） |
+| 回答本文・診断・GSC 生値・第三者本文をコミットしない／`LICENSE` の CRLF を壊さない | 完了 | §5、§6 |
+
+### 2.12 #19 固定プール H2 本実験
+
+- 判定: **完了**
+- 成果物: `configs/live-cbx-full-pool.yaml`（17 クエリ × 12 optimizer × n=3、`max_chars: 6000`、`max_competitors: 4`、`budget_usd: 5.0`、`qi_geo:` 既定値）、`benchmarks/live/article.py`（HTML 木の再帰走査を反復走査に変更、深い入れ子の回帰テスト）、`tests/unit/test_live_pool.py` / `test_live_article.py`、protocol §11.9
+
+| 受け入れ条件（issue #19） | 判定 | 根拠 |
+|---|---|---|
+| 4 コマンドが成功 | 完了 | §6 |
+| 実測の run_id、費用（上限 5 USD 以内）、評価クエリ数と回答数、optimizer 別指標と派生指標、クエリ別表、スキップ理由、`qi_geo` の編集統計、結論の判定を報告 | 完了 | run `20261221T034350Z-b5f374d3`、1.307671 USD（`web_search` 0.223653 = 呼び出し 0.11 + 検索トークン 0.113653、最適化 0.179851、回答 0.904167）、451.2 秒、9/17 クエリ評価・回答 324 本、スキップ 8（`no_external_citations` 6、`no_competitors_after_fetch` 2）。`pawc` は `identity` 0.8304、`qi_geo` 0.8000（mean_gain -0.0304、WTR 0.4444、クエリ単位ブートストラップ 95% CI [-0.0776, +0.0197]）、`generic_llm` 0.7387、`quotation_addition` 0.0399、`keyword_stuffing` 0.0082。`citation_rate` は全条件 1.0000。`qi_geo` の編集は採用 1（+110 文字）・破棄 4（`protected_section` 2、`anchor_already_edited` 2）。**H2 は支持されない（改善の証拠なし、結論不能）**（§11.9.2・§11.9.5） |
+| 失敗・予算超過時は原因と部分結果を報告し、無理に再実行しない | 完了 | 初回試行 `20261221T034129Z-2360ca54` はプール構築中の `RecursionError` で中断（0.036228 USD）。原因（`article.py` の HTML 木の再帰走査）を修正して反復走査にし、回帰テストを追加してから本実行を 1 回だけ完走（失敗試行を含む支出 1.343899 USD、上限 5 USD 以内、§11.9.4） |
+| QI-GEO のプロンプト・閾値・ガードレールを H1 の結果に合わせて調整しない | 完了 | `qi_geo:` は §9.3 既定値のまま、ハイパーパラメータ調整なしで実行（§11.9.1、§11.9.5） |
+| `LICENSE` の CRLF を壊さない／既存テスト・設定の流儀に合わせる | 完了 | §6、`configs/live-cbx-full-pool.yaml` は `--dry-run` と `test_live_pool.py` で検証 |
+
+### 2.13 #20 保護セクション編集提案の人手レビュー運用とツール
+
+- 判定: **完了**
+- 成果物: `benchmarks/live/qi_geo_review.py`（`export` / `apply`、`--dry-run`、`--diagnostics`、`--output`、`--experiments-dir`、`--force`）、`tests/unit/test_live_qi_geo_review.py`（25 件）、`benchmarks/live/qi_geo_h1.py` などで使う `append_addition` の区切り修正、protocol §11.10、README §12.5
+
+| 受け入れ条件（issue #20） | 判定 | 根拠 |
+|---|---|---|
+| 4 コマンドが成功 | 完了 | §6 |
+| 診断 JSON からレビューキューを書き出し、`approve` の追記だけを適用し、ガードレール再検査・重複適用拒否・`experiments/` 外制限を満たす | 完了 | `export` は `experiments/<run_id>/qi_geo_review.yaml`（`decision: pending` / `reviewer` / `note`、元ブロックの抜粋・`addition`・`grounding`）、`apply` は `approve` のみを連結して `experiments/<run_id>/cbx_candidate_<run_id>.txt` とサマリを出力。適用時に数値・引用・URL・出典ラベル・grounding・局所性を再検査し、アンカー・ブロック本文の不整合と二重適用はエラー。`experiments/` 外は `--force` が必要（§11.10.1・§11.10.4） |
+| 提案内容・記事本文を含む出力が `experiments/` 以外の追跡対象ファイルに出ないこと（テストで確認） | 完了 | `test_live_qi_geo_review.py` が `experiments/` 外への書き出し拒否を固定。実データの `experiments/` が無いため合成診断で動作確認（`review_items` 1 件、候補文書 149 → 245 文字、§11.10.8） |
+| `append_addition` がブロック末尾の空行の前に追記し、次ブロックとの区切りを保持 | 完了 | `test_append_addition_separator_rules_preserve_original_prefix` で固定（#16 以降の実測は旧挙動で、改行位置が 1 か所異なる旨を §11.10.8 に記録） |
+| 変更ファイル、検証結果、設計メモ（コマンド例・ファイル形式）、残課題を報告 | 完了 | protocol §11.10（フロー・ファイル形式・確認観点・ロールバック）、README §12.5（コマンド例）、本書 §4（実レビュー未実施） |
+
+### 2.14 #21 人手 H1 判定キット（盲検シート生成と κ 集計）
+
+- 判定: **完了**
+- 成果物: `benchmarks/live/qi_geo_h1_human.py`（`export` / `score`、`--reviewer`、`--seed`、`--llm-judgments`、`--dry-run`、experiments 外は `--force`）、`tests/unit/test_live_qi_geo_h1_human.py`、protocol §11.11、README §12.5
+
+| 受け入れ条件（issue #21） | 判定 | 根拠 |
+|---|---|---|
+| 4 コマンドが成功 | 完了 | §6 |
+| 盲検シートにクエリの出所・条件名・LLM 判定が入らないことをテストで固定 | 完了 | `export` は `qi_geo_h1_human_r<reviewer>.csv`（`query_id` / `query` / `covered` / `matched_gap_index` / `note`）と `qi_geo_h1_human_candidates.md` を書き、出所・条件名・LLM 判定・H1 仮説・run メタを含めない。行は固定 seed でシャッフル。テストで漏れないことを固定（§11.11.3） |
+| 回収結果の集計（カバレッジ・一致率・Cohen's κ・不一致・LLM 比較）と入力検証 | 完了 | `score` は `qi_geo_h1_human_score.json` と `qi_geo_h1_human_report.md` を出力。κ は標準ライブラリのみの自前実装（完全一致 1・完全不一致 -1・未定義 null を手計算値でテスト）。欠損・不正値・重複 ID・2 名の ID 集合不一致などはファイルを書かずエラー（§11.11.3・§11.11.4） |
+| 生成物（クエリ文字列・ギャップ説明を含む）が `experiments/` 以外の追跡ファイルに出ない | 完了 | `experiments/` 外への書き出し拒否をテストで固定。合成診断・合成 CSV で `export` → `score` を確認（§11.11.6） |
+| `LICENSE` の CRLF を壊さない／変更ファイル・検証結果・コマンド例・残課題（人手 2 名の判定結果の回収待ち）を報告 | 完了 | §6、protocol §11.11、README §12.5、本書 §4 |
+
+### 2.15 #22 次期検証のドキュメント整備と完了確認
+
+- 判定: **完了**
+- 成果物: `README.md`（§2 H1〜H4 の現状、§10 非コミット対象、§12.5 レビュー・人手判定の手順と現状、§13、§14.3・§14.4）、`docs/live-validation-protocol.md` 第 6 版（§6.7・§10.1・§10.2・§11.0）、本書、`documents/schedule.md`（R6 完了・最終検証）、`documents/live-validation-checklist.md`、`docs/dod-checklist.md`（件数のみ更新）。`documents/plan.md` は変更なし（矛盾なしを確認）
+
+| 受け入れ条件（issue #22） | 判定 | 根拠 |
+|---|---|---|
+| 4 コマンドが成功 | 完了 | §6（817 passed / 101 files / provenance OK） |
+| #17〜#22 が根拠付きで完了として記録され、未実施事項が明記されている | 完了 | §2（#17〜#22 の受け入れ条件と根拠）、§3（費用）、§4（未実施・制約）、§2.16（#23 更新用サマリ） |
+| 追跡ファイルへの秘密情報・外部データ・レビュー/盲検シート内容の混入が 0 件 | 完了 | §5（12 項目のチェック、混入 0 件） |
+
+### 2.16 #23（次期検証トラッキング）更新用の完了サマリ
+
+- 判定: **完了**（R1〜R6 のタスク #17〜#22 はすべて完了。全体ゴールの残りは §4）
+- タスクチェックリスト更新用の 1 行サマリ:
+
+| issue | 結果（1 行） |
+|---|---|
+| #17 | `web_search` の GA 料金（$10 / 1k calls、確認日 2026-12-21 UTC、前提値）を pricing に反映し、回数・費用の記録と過去分換算表を追加 |
+| #18 | 言い換えクエリ 17 本で H1 パイロットを実行（run `20261221T033326Z-294e2c99`、0.158048 USD、カバレッジ 11.8%、見出し同数 70.6%、H1 不支持） |
+| #19 | 固定プール H2 本実験を完走（run `20261221T034350Z-b5f374d3`、1.307671 USD、9 クエリ評価・回答 324 本、`qi_geo` は `identity` 比 `pawc` -0.0304 で 95% CI が 0 を含み改善の証拠なし） |
+| #20 | 保護セクション編集のレビューキュー書き出し・承認分適用ツールを実装（`export` / `apply`、ガードレール再検査、`experiments/` 外制限、`append_addition` の区切り修正） |
+| #21 | 人手 H1 判定キット（盲検シート + 候補一覧の `export`、カバレッジ・Cohen's κ の `score`）を実装（判定結果の回収は未実施） |
+| #22 | README・protocol 第 6 版・本書・schedule・DoD 件数を整備し、最終検証 817 passed / 101 files / provenance OK・混入 0 件を確認 |
+
 ---
 
-## 3. 費用の合計（実 API、トークン単価のみ）
+## 3. 費用の合計（実 API）
 
-QI-GEO フェーズの実 API 実行（すべて 2026-12-21、`web_search` 追加課金は未算入）:
+すべて 2026-12-21 の実 API 実行（ライブ検証 #3・#4 は 2026-12-20）。#17 以前の記録はトークン単価のみ、#17 以降の #19 は `web_search` 追加課金を含む。
 
-| issue | 内容 | `run_id` | 費用 (USD) |
-|---|---|---|---:|
-| #11 | H1 パイロット初回 | `20261221T002720Z-c975831f` | 0.245183 |
-| #15 | H1 再評価 | `20261221T005119Z-bca518bd` | 0.176025 |
-| #16 | H1 再評価（追記型編集） | `20261221T011027Z-c7fb4a20` | 0.160026 |
-| #12 | H2 固定プール・パイロット | `20261221T012404Z-81afe353` | 0.123608 |
-| | **QI-GEO フェーズ小計** | | **0.704842** |
+| issue | 内容 | `run_id` | 費用 (USD) | 備考 |
+|---|---|---|---:|---|
+| ライブ #3/#4 | ベースライン・反復確認・スキャン・固定プール比較 | 複数 | 0.355217 | `documents/live-validation-checklist.md` §3。トークン単価のみ |
+| #11 | H1 パイロット初回 | `20261221T002720Z-c975831f` | 0.245183 | トークン単価のみ（`web_search` 不使用） |
+| #15 | H1 再評価 | `20261221T005119Z-bca518bd` | 0.176025 | 同上 |
+| #16 | H1 再評価（追記型編集） | `20261221T011027Z-c7fb4a20` | 0.160026 | 同上 |
+| #12 | H2 固定プール・パイロット | `20261221T012404Z-81afe353` | 0.123608 | 記録はトークン単価のみ（旧 run） |
+| #18 | H3 言い換えクエリ H1 | `20261221T033326Z-294e2c99` | 0.158048 | トークン単価のみ（`web_search` 不使用） |
+| #19 | H2 固定プール本実験 | `20261221T034350Z-b5f374d3` | 1.307671 | `web_search` 追加課金 0.11 USD を含む |
+| #19 | 失敗試行（`RecursionError`） | `20261221T034129Z-2360ca54` | 0.036228 | `web_search` 2 クエリを含む（回数は未記録） |
+| | **合計（記録額）** | | **2.562006** | |
 
-ライブ検証フェーズ（`documents/live-validation-checklist.md` §3）: 0.116060 + 0.020340 + 0.048860 + 0.169957 = **0.355217 USD**。
+内訳:
 
-**合計: 0.704842 + 0.355217 = 1.060059 USD（約 1.06 USD）**。
+- #19 本実験 1.307671 USD = `web_search` 0.223653 USD（呼び出し 11 回 × $10/1k = 0.110000 + 検索回答トークン 0.113653）+ 最適化 0.179851 USD + 回答生成 0.904167 USD（§11.9.4）。#19 の失敗試行を含む支出は 1.343899 USD。
+- #18 0.158048 USD = 最適化 0.07069275 USD + 判定 0.08735475 USD（記録値 0.1580475、§11.8.4）。
+- ライブ検証 0.355217 USD = 0.116060 + 0.020340 + 0.048860 + 0.169957（`documents/live-validation-checklist.md` §3）。
 
-検算: `0.245183 + 0.176025 = 0.421208`、`+ 0.160026 = 0.581234`、`+ 0.123608 = 0.704842`。`0.704842 + 0.355217 = 1.060059`。
+検算: `0.245183 + 0.176025 = 0.421208`、`+ 0.160026 = 0.581234`、`+ 0.123608 = 0.704842`、`+ 0.355217 = 1.060059`（従来の合計）。`1.060059 + 0.158048 = 1.218107`、`+ 1.307671 = 2.525778`、`+ 0.036228 = 2.562006 USD`。
 
-- いずれも当時の `configs/pricing.yaml` のトークン単価のみによる概算であり、`web_search` ツール呼び出し自体の追加課金とページ取得の通信費は含まない（当時の記録で書き換えない）。#17 で追加課金（$10 / 1k calls、確認日 2026-12-21 UTC）を pricing に反映し、web_search 課金込みの換算は protocol §6.7 に追記した（QI-GEO フェーズ下限 5 回で約 0.754842 USD）。実請求額は未確認。
-- QI-GEO フェーズの各実行の事前見積は #11 0.857781 USD、#15・#16 0.940783 USD（#16 は 0.9407835）、#12 0.200163 USD で、いずれも上限 1.0 USD 以内だった。
-- ライブ検証フェーズの 0.355217 USD には #3 の補足確認（約 0.0046 USD、protocol §6.6）を含まない。これを含めると合計は約 1.0647 USD。
-- 生データ・診断・最適化文書は `experiments/<run_id>/` にのみあり、リポジトリには集計・手順・短い引用のみを残す。
+- **#17 の換算表による旧 run の `web_search` 追加課金**: protocol §6.7 の下限換算で旧フェーズ（ライブ検証 + QI-GEO）の 1.060059 USD に約 +0.42 USD を足すと 1.480059 USD。これを加えた全フェーズの概算は `1.480059 + 0.158048 + 1.343899 = 2.982006 USD`（約 2.98 USD）。#19 の 0.11 USD は 1.307671 USD に含まれるため二重計上しない。
+- 記録額は当時の `configs/pricing.yaml` の単価による概算で、ページ取得の通信費は含まない。`web_search` の $10/1k calls は確認日 2026-12-21 UTC の GA 料金で、`gpt-5.4-mini` 固有料率は未公表のため前提値（要確認、§6.7）。実請求額は未確認。
+- 各実行の事前見積と上限: #11 0.857781（上限 1）、#15・#16 0.940783（上限 1）、#12 0.200163（上限 1）、#18 0.9407835（上限 1）、#19 3.009785（上限 5）。いずれも上限以内で実行した。
+- ライブ検証フェーズの 0.355217 USD には #3 の補足確認（約 0.0046 USD、protocol §6.6）を含まない。これを含める記録額は約 2.5666 USD。
+- 生データ・診断・最適化文書・レビューキュー・盲検シートは `experiments/<run_id>/` にのみあり、リポジトリには集計・手順・短い引用のみを残す。
 
 ---
 
 ## 4. 未実施・制約
 
-- **人手 2 名による H1 の独立判定は未実施**。LLM 判定は 3 回とも **H1 不支持**だが暫定であり、クエリの出所・H1 の仮説を見せない独立判定と不一致時の裁定・一致度（Cohen's κ など）が残る（protocol §9.5.1・§11.5）。
-- **H1 判定は非決定的**。同じ記事・同じクエリセット・同じ判定モデル・変更しない事前登録基準でも、上位 5 ギャップの選定と LLM 判定の変動によりカバレッジは 47.1%（#11）→ 41.2%（#15）→ 11.8%（#16）と変動した。1 回の実行で能力を断定せず、複数反復と held-out クエリ（言い換え・別意図）が必要（protocol §11.5）。
-- **保護セクションへの編集は自動採用しない**。H1 #16 の編集 5 試行のうち 3 試行（H2 でも 5 試行中 3 試行）が `protected_section` で破棄され `review_required` が立った。ガードレールは事前登録のまま緩めておらず、CBX 記事で採用を増やすには人手レビュー工程またはギャップ／アンカー選定の改善が必要。
-- **H3（言い換え耐性）は未実施**。`configs/live-cbx-paraphrases.yaml` は作っていない（protocol §9.4・§9.5.2）。
+- **人手 2 名による H1 の独立判定の実施・回収は未実施**。LLM 判定は主クエリ 3 回・言い換え 1 回とも **H1 不支持**だが暫定であり、クエリの出所・H1 の仮説を見せない独立判定と不一致時の裁定・一致度（Cohen's κ）が残る。盲検シート生成と κ 集計のキットは #21 で整備した（protocol §9.5.1・§11.5・§11.11）。
+- **H1 判定は非決定的**。同じ記事・同じクエリセット・同じ判定モデル・変更しない事前登録基準でも、上位 5 ギャップの選定と LLM 判定の変動によりカバレッジは 47.1%（#11）→ 41.2%（#15）→ 11.8%（#16）、言い換えセットで 11.8%（#18）と変動した。1 回の実行で能力を断定せず、複数反復と held-out クエリが必要（protocol §11.5・§11.8.4）。
+- **保護セクションへの編集は自動採用しない**。H1 #16・#18、H2 #12・#19 の各 5 試行のうち 2〜3 試行が `protected_section` で破棄され `review_required` が立った。ガードレールは事前登録のまま緩めていない。人手レビュー手順とツールは #20 で整備した（`benchmarks/live/qi_geo_review.py`、protocol §11.10）が、実データの `experiments/` が無いため合成診断での動作確認に留まり、実レビューと候補文書のコンテンツゲート投入は未実施。
+- **H3 の本格検証は未実施**。言い換えクエリセット `configs/live-cbx-paraphrases.yaml`（17 本）と、それを使った H1 パイロット 1 回（#18、§11.8）までは実施したが、最適化による改善効果が表現変化下で維持されるか（H2 側の評価）は未検証。
 - **H4 の本格検証は未実施**。日本語の実ページ・実クエリでのパイロット（本フェーズ）は行ったが、原論文の数値との直接比較はデータセット・指標・モデルの違いから行わない（protocol §9.5.2）。
-- **固定プール本実験は未実施**。17 クエリ × 12 optimizer（`identity` + 9 手法 + `generic_llm` + `qi_geo`）× n=3（protocol §9.5.3 段階 3、概算 2.6 USD、上限 5 USD の提案）。#12 は 5 クエリ中 2 クエリ評価・回答 6 本で結論不能、#4 も 2 クエリのみ。プールは実行ごとにライブ `web_search` の引用から作り直されるため、#4 と #12 の評価クエリの重なりは `cbx リキッド 違法` の 1 本のみ。
+- **H2 本実験は 1 回のみで、再現性確認が未実施**。17 クエリ × 12 optimizer × n=3 を 1 回完走した（#19、9 クエリ評価・回答 324 本、§11.9）。`qi_geo` は `identity` 比 `pawc` -0.0304（95% CI [-0.0776, +0.0197]）で改善の証拠なし（結論不能）。固定プール条件では `citation_rate` が全条件 1.0000 の天井になり、差は `word_count_impression` と `pawc` にしか現れない。評価 9 クエリ・編集採用 1 件（+110 文字）で検出力は限られ、独立 2 回目の実行とクエリ・反復の増加が残課題。プールは実行ごとにライブ `web_search` の引用から作り直されるため、#4・#12 と評価クエリの重なりは限られる（§11.9.5）。
 - **L2（公開後の前後比較）は未実施**。対象記事の改稿は別リポジトリ・サイト側のコンテンツゲートを通す必要があり、費用の承認も必要（28 日で約 9.18 USD・上限 15 USD、44 日延長で約 19.23 USD・上限 25 USD は提案値。protocol §8）。
-- **`web_search` 追加課金は当時の記録では未算入**。#17 で `configs/pricing.yaml` に `web_search_per_1000_calls_usd: 10.00`（確認日 2026-12-21 UTC、`gpt-5.4-mini` 固有料金は公式表に無いため GA `web_search` の既定料金を前提）を追加し、ランナーは呼び出し回数と費用を記録する。過去の実行は記録を書き換えず、換算表（protocol §6.7）で補足した。実請求額は未確認。
+- **`web_search` 追加課金は #17 以前の記録では未算入**。#17 で `configs/pricing.yaml` に `web_search_per_1000_calls_usd: 10.00`（確認日 2026-12-21 UTC、`gpt-5.4-mini` 固有料金は公式表に無いため GA `web_search` の既定料金を前提）を追加し、ランナーは呼び出し回数と費用を記録する。過去の実行は記録を書き換えず、換算表（protocol §6.7、旧 run 約 +0.42 USD）で補足した。実請求額は未確認。
 - **H2 は先頭 6,000 文字のみ**。固定プール条件（protocol §7）に合わせて対象記事を先頭 6,000 文字に切り詰めた（`truncated: true`、保持後 SHA-256 `a70917c61297…`）。記事後半 6,000 文字以降は H1（全文 20,181 文字）でのみ扱った。
 - **記事本文の修正は本リポジトリから行わない**。本番記事は公開済みで、編集はサイト側の別リポジトリとコンテンツゲートを通す（protocol §5.1）。
 - **主張保持チェックは LLM 判定**。`require_claim_check` はルーブリック付き LLM 判定で、人手スポットチェックは未実施。数値・引用・URL・出典ラベルの創作禁止と局所性は決定論的検証。
-- **診断・最適化文書・回答本文・第三者本文・GSC 生値・API キーはコミットしない**。`experiments/` と `.env` は `.gitignore` 対象（§5）。
+- **診断・最適化文書・回答本文・第三者本文・GSC 生値・API キー・レビューキュー・盲検シート・集計結果はコミットしない**。`experiments/` と `.env` は `.gitignore` 対象（§5）。
 
 ---
 
 ## 5. 秘密情報・外部データの混入チェック（2026-12-21 実行）
 
-対象は追跡ファイル 149 ファイルと新規の本書（計 150 ファイル）。リポジトリは public であるため、追跡ファイルは公開前提で確認した。本書は検索パターンと検索例を引用しているため、一部の件数には本書自身の記載が含まれる（注記を参照）。
+対象は追跡ファイル 156 ファイル（本書を含む。新規ファイルの追加はなし）。リポジトリは public であるため、追跡ファイルは公開前提で確認した。本書は検索パターンと検索例を引用しているため、一部の件数には本書自身の記載が含まれる（注記を参照）。
 
 | # | 対象 | 検索コマンド | 該当件数 | 判定 |
 |---|---|---|---|---|
-| 1 | 追跡ファイルに `.env` / `experiments/` / `.cassettes/` / `__pycache__` / `.pyc` が含まれない | `{ git ls-files; echo documents/qi-geo-checklist.md; } \| grep -nE '(^\|/)\.env\|^experiments/\|\.cassettes\|__pycache__\|\.pyc$'` | 0 | 混入なし（`.gitignore` に `experiments/`、`.cassettes/`、`.env`、`__pycache__/` あり） |
-| 2 | API キー様文字列（`sk-` / `sk-proj-`） | `{ git ls-files -z; printf 'documents/qi-geo-checklist.md\0'; } \| xargs -0 grep -lE 'sk-(proj-)?[A-Za-z0-9_-]{8,}'` | 0 ファイル | 混入なし |
-| 3 | `Bearer` + 長文字列 | `{ git ls-files -z; printf 'documents/qi-geo-checklist.md\0'; } \| xargs -0 grep -lE 'Bearer [A-Za-z0-9._-]{16,}'` | 0 ファイル | 混入なし |
-| 4 | `OPENAI_API_KEY=` への実値代入 | `{ git ls-files -z; printf 'documents/qi-geo-checklist.md\0'; } \| xargs -0 grep -lEi 'OPENAI_API_KEY[=:][[:space:]]*["\x27]?[A-Za-z0-9_-]{8,}'` | 0 ファイル | 混入なし。README の例は `export OPENAI_API_KEY="..."` のみ |
-| 5 | GSC 生値（`impressions` / `clicks` / `ctr` / `position` と数値の組） | `{ git ls-files -z; printf 'documents/qi-geo-checklist.md\0'; } \| xargs -0 grep -nEi '(impressions\|clicks\|ctr\|position)[^a-zA-Z]{0,4}[:=]?[[:space:]]*[0-9]'` | 9 行（7 ファイル。うち 1 行は本書） | 混入なし（画面の内訳を下に記載） |
-| 6 | GSC 取得 JSON の断片 | `{ git ls-files -z; printf 'documents/qi-geo-checklist.md\0'; } \| xargs -0 grep -lE '"(rows\|startDate\|endDate\|dimensionFilterGroups)"'` | 0 ファイル | 混入なし（取得条件は protocol §2.2 と `benchmarks/live/queries.py` の説明文のみ） |
+| 1 | 追跡ファイルに `.env` / `experiments/` / `.cassettes/` / `__pycache__` / `.pyc` が含まれない | `git ls-files \| grep -nE '(^\|/)\.env\|^experiments/\|\.cassettes\|__pycache__\|\.pyc$'` | 0 | 混入なし（`.gitignore` に `experiments/`、`.cassettes/`、`.env`、`__pycache__/` あり） |
+| 2 | API キー様文字列（`sk-` / `sk-proj-`） | `git ls-files -z \| xargs -0 grep -lE 'sk-(proj-)?[A-Za-z0-9_-]{8,}'` | 0 ファイル | 混入なし |
+| 3 | `Bearer` + 長文字列 | `git ls-files -z \| xargs -0 grep -lE 'Bearer [A-Za-z0-9._-]{16,}'` | 0 ファイル | 混入なし |
+| 4 | `OPENAI_API_KEY=` への実値代入 | `git ls-files -z \| xargs -0 grep -lEi 'OPENAI_API_KEY[=:][[:space:]]*["\x27]?[A-Za-z0-9_-]{8,}'` | 0 ファイル | 混入なし。README の例は `export OPENAI_API_KEY="..."` のみ |
+| 5 | GSC 生値（`impressions` / `clicks` / `ctr` / `position` と数値の組） | `git ls-files -z \| xargs -0 grep -nEi '(impressions\|clicks\|ctr\|position)[^a-zA-Z]{0,4}[:=]?[[:space:]]*[0-9]'` | 9 行（7 ファイル。うち 1 行は本書） | 混入なし（画面の内訳を下に記載） |
+| 6 | GSC 取得 JSON の断片 | `git ls-files -z \| xargs -0 grep -lE '"(rows\|startDate\|endDate\|dimensionFilterGroups)"'` | 0 ファイル | 混入なし（取得条件は protocol §2.2 と `benchmarks/live/queries.py` の説明文のみ） |
 | 7 | クエリセットへの数値混入 | `configs/live-cbx-queries.yaml` の目視と `tests/unit/test_live_queries.py::test_load_queries_rejects_unknown_entry_key` | キーは `query` / `source` / `note` のみ | 許容。クエリ文字列（例 `cbx 大麻`）は設計上コミットする。表示回数・クリック数・順位は入れていない |
-| 8 | 第三者の本文 | 追跡ファイルの拡張子確認と競合ドメイン名の検索 | 5 ファイル（非コード: `.gitattributes` / `.gitignore` / `.python-version` / `LICENSE` / `third_party/geo_optim/LICENSE`） | 混入なし。HTML・取得 JSON は 0 ファイル |
-| 9 | 対象記事の本文 | `{ git ls-files -z; printf 'documents/qi-geo-checklist.md\0'; } \| xargs -0 grep -nE 'おすすめ商品\|CBXランキング\|ページ Version'` | 11 行（5 ファイル。うち 2 行は本書） | 混入なし（内訳を下に記載） |
-| 10 | 開発用 URL・内部ホスト名 | `{ git ls-files -z; printf 'documents/qi-geo-checklist.md\0'; } \| xargs -0 grep -lEi 'localhost\|127\.0\.0\.1\|(stg\|dev\|internal\|staging)\.(thch\|routeflags)'` | 2 ファイル（本書と `documents/live-validation-checklist.md` の記載） | 混入なし（ヒットは検索パターンの記載のみ） |
+| 8 | 第三者の本文 | `git ls-files \| grep -vE '\.(py\|md\|yaml\|yml\|txt\|toml\|lock\|json\|csv)$'` と `git ls-files \| grep -cE '\.(html\|htm\|json)$'` | 非コード 5 ファイル（`.gitattributes` / `.gitignore` / `.python-version` / `LICENSE` / `third_party/geo_optim/LICENSE`）、HTML・JSON 0 ファイル | 混入なし。取得した第三者の HTML・JSON は追跡していない |
+| 9 | 対象記事の本文 | `git ls-files -z \| xargs -0 grep -nE 'おすすめ商品\|CBXランキング\|ページ Version'` | 11 行（5 ファイル。うち 2 行は本書） | 混入なし（内訳を下に記載） |
+| 10 | 開発用 URL・内部ホスト名 | `git ls-files -z \| xargs -0 grep -lEi 'localhost\|127\.0\.0\.1\|(stg\|dev\|internal\|staging)\.(thch\|routeflags)'` | 2 ファイル（本書と `documents/live-validation-checklist.md` の記載） | 混入なし（ヒットは検索パターンの記載のみ） |
 | 11 | リポジトリ公開設定と記述の整合 | `gh repo view smapira/query-implied-geo-benchmark --json visibility -q .visibility` | `PUBLIC` | 確認済み。README §10 の公開前提の記述と一致 |
+| 12 | レビューキュー・盲検シート・スコアの内容（生成ファイルとその中身） | `git ls-files \| grep -E 'qi_geo_review\.ya?ml\|qi_geo_h1_human_[^/]*\.(csv\|json\|md)\|cbx_candidate_.*\.txt\|\.(csv\|xlsx)$'` と `git ls-files -z \| xargs -0 grep -lE '^query_id,query,covered\|^decision: (approve\|reject\|pending)'` | 0 ファイル | 混入なし。追跡されている該当名は実装・テストの 4 ファイル（`benchmarks/live/qi_geo_review.py`、`benchmarks/live/qi_geo_h1_human.py`、`tests/unit/test_live_qi_geo_review.py`、`tests/unit/test_live_qi_geo_h1_human.py`）のみで、生成 YAML / CSV / 集計 JSON / Markdown は追跡されていない。実データの `experiments/` は作業ツリーに存在しない |
 
 5 行目の内訳（GSC の実値ではない）: `benchmarks/live/runner.py` の `first_citation_position` の説明、`documents/live-validation-checklist.md` の本表自身の記載、`src/qigeo/optimizers/qi_geo/ranking.py` の `rank=position + 1`、`tests/unit/test_live_queries.py` の合成フィクスチャ `entry["impressions"] = 467`、`tests/unit/test_live_runner.py` の `first_citation_position` のアサート（3 行）、`third_party/geo_optim/prompts/geval/subjpos_detailed.txt` の上流プロンプト "Subjective Position (1-5)"、`documents/qi-geo-checklist.md` の本記載行。
 
 9 行目の内訳: `benchmarks/live/article.py` の抽出除外規則コメント（おすすめ商品 / CBXランキング）、`docs/live-validation-protocol.md` §2.1・§5 のウィジェット名と版表示（ページ Version：3.6）、`documents/live-validation-checklist.md` §2.1 の版表示と本表自身の記載、`tests/unit/test_live_article.py` の合成 HTML フィクスチャ 4 行、`documents/qi-geo-checklist.md` の本行と本記載行（2 行）。記事本文は含まない。
 
-注記: 件数は追跡 149 ファイルと新規の本書（計 150 ファイル）に対して 2026-12-21 に実行した。本書は検索パターンと検索例を本文に引用しているため、10 行目の `localhost` のヒットは本書と既存チェックリスト自身の記載である。5・9 行目も本書自身の記載（検索パターンと内訳の引用）を含む（内訳は上記）。いずれも GSC の実値・秘密情報・第三者の本文・実記事本文ではない。
+注記: 件数は追跡 156 ファイルに対して 2026-12-21 に実行した。本書は検索パターンと検索例を本文に引用しているため、10 行目の `localhost` のヒットは本書と既存チェックリスト自身の記載である。5・9 行目も本書自身の記載（検索パターンと内訳の引用）を含む（内訳は上記）。いずれも GSC の実値・秘密情報・第三者の本文・実記事本文・レビューシート/盲検シートの内容ではない。
 
 ---
 
-## 6. 受け入れコマンド実行結果（2026-12-21、issue #13）
+## 6. 受け入れコマンド実行結果（2026-12-21、issue #22）
 
 | コマンド | 結果 |
 |---|---|
 | `uv run ruff check .` | All checks passed! |
-| `uv run ruff format --check .` | 97 files already formatted |
-| `uv run pytest -q` | 714 passed（unit 701 + integration 13、テストファイル 36 件） |
+| `uv run ruff format --check .` | 101 files already formatted |
+| `uv run pytest -q` | 817 passed（unit 804 + integration 13、テストファイル 38 件（unit 36 + integration 2）） |
 | `uv run python tools/verify_provenance.py` | OK（exit 0） |
 
 `third_party/geo_optim/LICENSE` は HEAD とバイト一致（SHA-256 `1eb85fc97224598dad1852b5d6483bbcf0aa8608790dcc657a5a2a761ae9c8c6`、CRLF を保持。`.gitattributes` の `third_party/geo_optim/** -text`）。`LICENSE`（GPL-3.0-or-later）は変更していない。
@@ -251,9 +355,9 @@ QI-GEO フェーズの実 API 実行（すべて 2026-12-21、`web_search` 追�
 
 ## 7. 関連ドキュメント
 
-- `docs/live-validation-protocol.md`（第 5 版、§9 QI-GEO 接続設計、§11.0 全体サマリ、§11.1〜11.7 実装・H1/H2 記録）
+- `docs/live-validation-protocol.md`（第 6 版、§6.7 `web_search` 換算表、§9 QI-GEO 接続設計、§10.1・§10.2 完了状況、§11.0 全体サマリ、§11.1〜11.11 実装・H1/H2/H3 記録・レビュー手順・人手判定キット）
 - `documents/live-validation-checklist.md`（ライブ検証 issue #1〜#7 の完了状況・実測値・混入チェック）
-- `documents/plan.md` §9（QI-GEO の位置づけ・評価用クエリの非混入）、§12（Definition of Done）
-- `documents/schedule.md` §2.1（QI-GEO 実装フェーズ Q1〜Q6）
+- `documents/plan.md` §9（QI-GEO の位置づけ・評価用クエリの非混入）、§12（Definition of Done）。変更なしで矛盾なし
+- `documents/schedule.md` §2.1（QI-GEO 実装フェーズ Q1〜Q6）、§2.2（次期検証フェーズ R1〜R6）
 - `docs/dod-checklist.md`（DoD 15 項目の達成状況。判定は不変で、テスト件数と QI-GEO 実装状況を 2026-12-21 に更新）
-- `README.md` §2（検証仮説）、§4.2（Treatment）、§12.5（ライブ検証）、§13（構成・主要ドキュメント）、§14.3（差異・制約）
+- `README.md` §2（検証仮説）、§4.2（Treatment）、§10（非コミット対象）、§12.5（ライブ検証・レビュー・人手判定）、§13（構成・主要ドキュメント）、§14.3・§14.4（差異・制約）
