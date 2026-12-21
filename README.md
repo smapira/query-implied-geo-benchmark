@@ -19,7 +19,7 @@ Query Implied Generative Engine Optimization（QI-GEO）の再現実験および
 - H3：検索クエリの表現が変化しても、最適化による改善効果が一定程度維持される。
 - H4：本手法は日本語および実際のWebコンテンツにも適用可能である。
 
-現状（2026-12-21）: H1 は主クエリの LLM 判定パイロット 3 回（#11・#15・#16）でいずれも **不支持**（カバレッジ 47.1% → 41.2% → 11.8%、見出しベースライン 100%、妥当性 5/5。人手 2 名による独立判定は未実施）。H3 の第一歩として言い換えクエリセット（`configs/live-cbx-paraphrases.yaml`、17 本）で H1 パイロットを 1 回実施（#18、カバレッジ 2/17 = 11.8%、見出し 100%、同数 70.6%、妥当性 5/5）し、**不支持**（1 回のみの実行で非決定性が大きい）。H2 は固定プールのパイロット（#12、5 クエリ中 2 評価・回答 6 本）で `qi_geo` の `pawc` 0.9167 が `identity` 0.8500 を上回ったが **結論不能**、本実験（#19、17 クエリ × 12 optimizer、9 評価クエリ・回答 324 本）では `qi_geo` の `pawc` 0.8000 が `identity` 0.8304 を下回り（mean_gain -0.0304、95% CI [-0.0776, +0.0197]）、**改善の証拠なし（結論不能）**。保護セクション編集の人手レビュー手順（#20、`benchmarks/live/qi_geo_review.py`）と人手 H1 判定キット（#21、`benchmarks/live/qi_geo_h1_human.py`）は整備済みだが、人手 2 名による判定の実施・回収、H2 の独立 2 回目（再現性確認）、H3 の本格検証・H4、L2（公開後の効果測定）は未実施。`web_search` の追加課金（$10 / 1k calls、`gpt-5.4-mini` 固有料率は未公表のため前提値）は #17 で pricing に反映済みで、実請求額は未確認。判定基準・閾値は変更していない。詳細は `docs/live-validation-protocol.md` §11（H3 は §11.8、H2 本実験は §11.9、保護セクションのレビューは §11.10、人手判定は §11.11）と `documents/qi-geo-checklist.md`。 GEO-Bench 上での QI-GEO 再現（#33、run `20261221T150007Z-7c5b2dd1`、30 件・n=3、4.16297625 USD）では `qi_geo` の点推定は PAWC +0.0202（相対 +23.3%、95% CI [-0.0038, +0.0510]）、citation_rate 0.7222→0.7667（+4.44pt）、主観 G-Eval（5 件）2.9905→3.0286（+1.27%、95% CI [-0.2095, +0.2286]）で論文と同方向だが、CI は 0 を含み主観 +17.6% と WTR 0.70 は再現できなかった（**部分的一致・結論不能**）。詳細は `docs/reproduction-protocol.md` §8・`docs/live-validation-protocol.md` §12。恒久対応フェーズ（S1〜S5、issue #30〜#34）で、ドキュメント整合の自動検査（`tools/check_docs_consistency.py`）・オーナー向けのオフライン一括確認（`tools/owner_check.py`、22 項目）・承認済みの保護セクション編集を計測に反映する `review_file`（issue #32）・手順書 [docs/owner-runbook.md](docs/owner-runbook.md) を整備した。作業範囲と未実施事項は `documents/qi-geo-checklist.md`、タスクの直列計画は `documents/schedule.md` §2.3。オフライン確認は費用 0 で、人手が要るのは保護セクションのレビュー・H1 の人手判定・実測の追加実行だけ。判定基準・閾値・プロンプト・ガードレールは結果を見ても変更していない。
+現状（2026-12-21）: H1 は主クエリの LLM 判定パイロット 3 回（#11・#15・#16）でいずれも **不支持**（カバレッジ 47.1% → 41.2% → 11.8%、見出しベースライン 100%、妥当性 5/5。人手 2 名による独立判定は未実施）。H3 の第一歩として言い換えクエリセット（`configs/live-cbx-paraphrases.yaml`、17 本）で H1 パイロットを 1 回実施（#18、カバレッジ 2/17 = 11.8%、見出し 100%、同数 70.6%、妥当性 5/5）し、**不支持**（1 回のみの実行で非決定性が大きい）。H2 は固定プールのパイロット（#12、5 クエリ中 2 評価・回答 6 本）で `qi_geo` の `pawc` 0.9167 が `identity` 0.8500 を上回ったが **結論不能**、本実験（#19、17 クエリ × 12 optimizer、9 評価クエリ・回答 324 本）では `qi_geo` の `pawc` 0.8000 が `identity` 0.8304 を下回り（mean_gain -0.0304、95% CI [-0.0776, +0.0197]）、**改善の証拠なし（結論不能）**。保護セクション編集の人手レビュー手順（#20、`benchmarks/live/qi_geo_review.py`）と人手 H1 判定キット（#21、`benchmarks/live/qi_geo_h1_human.py`）は整備済みだが、人手 2 名による判定の実施・回収、H2 の独立 2 回目（再現性確認）、H3 の本格検証・H4、L2（公開後の効果測定）は未実施。`web_search` の追加課金（$10 / 1k calls、`gpt-5.4-mini` 固有料率は未公表のため前提値）は #17 で pricing に反映済みで、実請求額は未確認。判定基準・閾値は変更していない。詳細は `docs/live-validation-protocol.md` §11（H3 は §11.8、H2 本実験は §11.9、保護セクションのレビューは §11.10、人手判定は §11.11）と `documents/qi-geo-checklist.md`。 GEO-Bench 上での QI-GEO 再現（#33、run `20261221T150007Z-7c5b2dd1`、30 件・n=3、4.16297625 USD）では `qi_geo` の点推定は PAWC +0.0202（相対 +23.3%、95% CI [-0.0038, +0.0510]）、citation_rate 0.7222→0.7667（+4.44pt）、主観 G-Eval（5 件）2.9905→3.0286（+1.27%、95% CI [-0.2095, +0.2286]）で論文と同方向だが、CI は 0 を含み主観 +17.6% と WTR 0.70 は再現できなかった（**部分的一致・結論不能**）。詳細は `docs/reproduction-protocol.md` §8・`docs/live-validation-protocol.md` §12。恒久対応フェーズ（S1〜S5、issue #30〜#34）で、ドキュメント整合の自動検査（`tools/check_docs_consistency.py`）・オーナー向けのオフライン一括確認（`tools/owner_check.py`、22 項目。`--online` で実 LLM 最小スモークを 1 回だけ追加実行し計 23 項目）・承認済みの保護セクション編集を計測に反映する `review_file`（issue #32）・手順書 [docs/owner-runbook.md](docs/owner-runbook.md) を整備した。作業範囲と未実施事項は `documents/qi-geo-checklist.md`、タスクの直列計画は `documents/schedule.md` §2.3。オフライン確認は費用 0 で、人手が要るのは保護セクションのレビュー・H1 の人手判定・実測の追加実行だけ。判定基準・閾値・プロンプト・ガードレールは結果を見ても変更していない。
 
 ## 3. 処理パイプライン
 
@@ -170,7 +170,7 @@ uv run python -c "import nltk; nltk.download('punkt_tab')"
 
 GEO-Bench（Hugging Face `GEO-Optim/geo-bench`、revision `d60a5051227ab4b7e8f63429a3d25a574a827f9f`）は初回実行時に約 87.6 MB ダウンロードされ、ローカル HF キャッシュ（リポジトリ外）に保存される。データセットの内容（CC BY-SA 4.0）はリポジトリに含めない・コミットしない（`experiments/` は `.gitignore` 対象）。取得後は `HF_HUB_OFFLINE=1`（必要なら `HF_DATASETS_OFFLINE=1`）でオフライン利用できる。
 
-### 11.5 オーナー向けワンストップ確認（費用 0・API キー不要）
+### 11.5 オーナー向けワンストップ確認（既定は費用 0・API キー不要）
 
 セットアップ後、[docs/owner-runbook.md](docs/owner-runbook.md) の手順に沿って、まず次の 1 コマンドで環境・設定・`experiments/` の状態・ツールの機構をオフライン確認する。
 
@@ -178,9 +178,15 @@ GEO-Bench（Hugging Face `GEO-Optim/geo-bench`、revision `d60a5051227ab4b7e8f63
 uv run python tools/owner_check.py
 # pytest を省いて短時間で確認する場合: uv run python tools/owner_check.py --skip-tests
 # 機械可読出力: uv run python tools/owner_check.py --json
+
+# 実 LLM 最小スモークを 1 回だけ実行するオンライン確認（要 OPENAI_API_KEY、費用目安 約 $0.03、上限 budget_usd 0.1 USD）
+set -a; . ./.env; set +a
+uv run python tools/owner_check.py --online
 ```
 
-`tools/owner_check.py` は標準ライブラリのみ・ネットワーク不要・費用 0 で、検証コマンドの実行、`configs/` の主要設定の `--dry-run` と `configs/pricing.yaml`・`configs/live-cbx-queries.yaml` の読み込み、`experiments/<run_id>/` の一覧、一時ディレクトリでのオフライン演習（保護セクションのレビュー・H1 人手判定・Fake LLM スモーク）を順に実行し、✅/❌ と「次にやること」を表示する。すべて ✅ なら exit 0、❌ があれば exit 1。オフライン確認の後は [docs/owner-runbook.md](docs/owner-runbook.md) の「② 安い順の実測メニュー」へ進む。
+`tools/owner_check.py` は標準ライブラリのみ・ネットワーク不要・費用 0 で、検証コマンドの実行、`configs/` の主要設定の `--dry-run` と `configs/pricing.yaml`・`configs/live-cbx-queries.yaml` の読み込み、`experiments/<run_id>/` の一覧、一時ディレクトリでのオフライン演習（保護セクションのレビュー・H1 人手判定・Fake LLM スモーク）を順に実行し、✅/❌ と「次にやること」を表示する（4 グループ 22 項目）。すべて ✅ なら exit 0、❌ があれば exit 1。
+
+`--online` を付けたときだけ、`benchmarks/runner.py --config configs/real-smoke.yaml` 相当の実 LLM 最小スモークをサブプロセスで 1 回だけ実行し、`[5/5] オンライン確認` の 1 項目を加える（計 5 グループ 23 項目）。`OPENAI_API_KEY` が無い・空なら実 API を呼ばず ❌ とヒント（`set -a; . ./.env; set +a`）を出し、キーの値は表示しない。実行後は通常の `experiments/<run_id>/manifest.json` を読み、`error` が空・`cost_usd` が null でなく・`budget_usd` 以内なら ✅ として model・run_id・`cost_usd`・所要時間・出力先と、`results.jsonl` から `identity` と `original_geo_statistics_addition` の `pawc` / `word_count_impression` / `citation_rate` の平均を表示する。`--json` の出力にも `online` の結果を含める。オフライン確認の後は [docs/owner-runbook.md](docs/owner-runbook.md) の「② 安い順の実測メニュー」へ進む。
 
 ## 12. 実行方法
 
@@ -241,7 +247,7 @@ uv run python benchmarks/runner.py --config configs/smoke.yaml
 
 ### 12.5 ライブ検証（自社サイト CBX ページ）
 
-公開済みの自社 CBX ページ（https://www.thch-vape.shop/guide/substance/cbx）を対象に、実際の生成 AI 検索（OpenAI Responses API の `web_search`）での引用状況と、固定候補プールでの GEO 比較を計測する。設計・手順・結果・QI-GEO 接続設計は [docs/live-validation-protocol.md](docs/live-validation-protocol.md)、issue #1〜#7 の完了状況・実測値・未実施事項・混入チェックは [documents/live-validation-checklist.md](documents/live-validation-checklist.md)、オーナー向けの 1 枚手引き（オフライン確認 → 費用の安い順の実測メニュー → 人手作業 → 結果の読み方）は [docs/owner-runbook.md](docs/owner-runbook.md) を参照。オフライン確認は §11.5 の `uv run python tools/owner_check.py`（費用 0・API キー不要、4 グループ 22 項目で、`configs/geobench-qi-geo.yaml` を含む 9 設定の `--dry-run` と 2 ファイルの読み込みも行う）。
+公開済みの自社 CBX ページ（https://www.thch-vape.shop/guide/substance/cbx）を対象に、実際の生成 AI 検索（OpenAI Responses API の `web_search`）での引用状況と、固定候補プールでの GEO 比較を計測する。設計・手順・結果・QI-GEO 接続設計は [docs/live-validation-protocol.md](docs/live-validation-protocol.md)、issue #1〜#7 の完了状況・実測値・未実施事項・混入チェックは [documents/live-validation-checklist.md](documents/live-validation-checklist.md)、オーナー向けの 1 枚手引き（オフライン確認 → 費用の安い順の実測メニュー → 人手作業 → 結果の読み方）は [docs/owner-runbook.md](docs/owner-runbook.md) を参照。オフライン確認は §11.5 の `uv run python tools/owner_check.py`（費用 0・API キー不要、4 グループ 22 項目で、`configs/geobench-qi-geo.yaml` を含む 9 設定の `--dry-run` と 2 ファイルの読み込みも行う）。`--online` を付けると実 LLM 最小スモーク 1 回（1 クエリ・5 文書・n=5、費用目安 約 $0.03、上限 `budget_usd` 0.1 USD）が `[5/5] オンライン確認` として加わり、5 グループ 23 項目になる。
 
 - 必要環境
   - `OPENAI_API_KEY`（§12.4 と同じく環境変数で渡す。ランナーは `.env` を自動読み込みしない）
@@ -452,7 +458,7 @@ query-implied-geo-benchmark/
 ├── benchmarks/                 # datasets, evaluators, metrics, runner.py, qi_geo_config.py, live/（qi_geo_h1.py 含む）
 ├── tools/verify_provenance.py  # vendored ファイルの SHA-256 検証
 ├── tools/check_docs_consistency.py  # ドキュメント整合チェック
-├── tools/owner_check.py        # オーナー向けオフライン一括確認（費用 0・API キー不要）
+├── tools/owner_check.py        # オーナー向け一括確認（既定はオフライン・費用 0。--online で実 LLM 最小スモーク 1 回）
 ├── tests/                      # unit, integration
 ├── experiments/                # 実行結果・キャッシュ（.gitignore 対象、コミットしない）
 ├── documents/                  # plan.md, schedule.md, live-validation-checklist.md, qi-geo-checklist.md

@@ -23,6 +23,12 @@ for every check:
    section review (``export`` -> ``approve`` -> ``apply``), the human H1 kit
    (``export`` x2 -> filled CSV -> ``score``), and the Fake LLM smoke run of
    ``benchmarks/runner.py`` with ``configs/smoke.yaml`` (cost 0).
+5. **Online check** (``--online`` only, off by default): the real LLM minimal
+   smoke run of ``benchmarks/runner.py --config configs/real-smoke.yaml`` once,
+   with the normal ``experiments/`` directory. It is skipped (and reported as a
+   failure) when ``OPENAI_API_KEY`` is missing; the key value is never printed.
+   The manifest's ``model``, ``run_id``, ``cost_usd``, wall time and the
+   per-optimizer metric means from ``results.jsonl`` are shown.
 
 ``--json`` prints the same result as machine-readable JSON. Exit code 0 when
 every check passes (skips do not fail), 1 otherwise. The human follow-up menu
@@ -41,6 +47,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -59,12 +66,16 @@ GROUP_ENVIRONMENT = "environment"
 GROUP_CONFIGS = "configs"
 GROUP_EXPERIMENTS = "experiments"
 GROUP_DRILLS = "drills"
+GROUP_ONLINE = "online"
 
+# Group titles without the ``[N/M]`` prefix: ``format_human`` numbers the
+# groups that are actually present (4 offline groups, 5 with ``--online``).
 GROUP_TITLES: dict[str, str] = {
-    GROUP_ENVIRONMENT: "[1/4] 環境",
-    GROUP_CONFIGS: "[2/4] 設定の妥当性",
-    GROUP_EXPERIMENTS: "[3/4] experiments/ の状態",
-    GROUP_DRILLS: "[4/4] 機構のオフライン演習（一時ディレクトリ・Fake LLM・費用 0）",
+    GROUP_ENVIRONMENT: "環境",
+    GROUP_CONFIGS: "設定の妥当性",
+    GROUP_EXPERIMENTS: "experiments/ の状態",
+    GROUP_DRILLS: "機構のオフライン演習（一時ディレクトリ・Fake LLM・費用 0）",
+    GROUP_ONLINE: "オンライン確認（実 LLM 最小スモーク・1 回のみ）",
 }
 GROUP_ORDER: tuple[str, ...] = tuple(GROUP_TITLES)
 
@@ -1239,6 +1250,228 @@ def drill_checks(root: Path, *, run: Runner | None = None) -> list[CheckResult]:
     return results
 
 
+# --- online check (real LLM smoke, exactly one run) ------------------------
+
+REAL_SMOKE_CONFIG = "configs/real-smoke.yaml"
+ONLINE_CHECK_ID = "online.smoke"
+ONLINE_TIMEOUT_SEC = 900
+ONLINE_METRICS: tuple[str, ...] = ("pawc", "word_count_impression", "citation_rate")
+ONLINE_OPTIMIZERS: tuple[str, ...] = ("identity", "original_geo_statistics_addition")
+ONLINE_HINT = (
+    "docs/owner-runbook.md の「①」「⑤」を確認する"
+    "（API キーは `set -a; . ./.env; set +a` で export、"
+    f"費用上限は {REAL_SMOKE_CONFIG} の budget_usd）"
+)
+
+
+def _online_environment() -> dict[str, str]:
+    """Return a subprocess environment for the real API call (no offline flags)."""
+    env = os.environ.copy()
+    env.setdefault("PYTHONIOENCODING", "utf-8")
+    return env
+
+
+def _metric_value_from_mapping(metrics: Mapping[str, Any], metric: str) -> float | None:
+    value: Any = metrics.get(metric)
+    if metric == "citation_rate" and isinstance(value, Mapping):
+        value = value.get("rate")
+    return _numeric_or_none(value)
+
+
+def summarize_result_metrics(results_path: Path) -> dict[str, dict[str, float]]:
+    """Average per-optimizer target metrics from ``comparison`` result records."""
+    if not results_path.is_file():
+        return {}
+    try:
+        lines = results_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    buckets: dict[str, dict[str, list[float]]] = {}
+    for line in lines:
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(record, Mapping) or record.get("type") != "comparison":
+            continue
+        optimizer = record.get("optimizer")
+        optimized = record.get("optimized")
+        if not isinstance(optimizer, str) or not isinstance(optimized, Mapping):
+            continue
+        for metric in ONLINE_METRICS:
+            value = _metric_value_from_mapping(optimized, metric)
+            if value is not None:
+                buckets.setdefault(optimizer, {}).setdefault(metric, []).append(value)
+    return {
+        optimizer: {
+            metric: sum(values) / len(values) for metric, values in metrics.items() if values
+        }
+        for optimizer, metrics in buckets.items()
+    }
+
+
+def _format_metrics(metrics: Mapping[str, Mapping[str, float]]) -> str:
+    if not metrics:
+        return ""
+    ordered = [name for name in ONLINE_OPTIMIZERS if name in metrics]
+    ordered.extend(sorted(name for name in metrics if name not in ONLINE_OPTIMIZERS))
+    parts: list[str] = []
+    for name in ordered:
+        values = metrics[name]
+        cells = [f"{metric}={values[metric]:.4f}" for metric in ONLINE_METRICS if metric in values]
+        if cells:
+            parts.append(f"{name}: {' '.join(cells)}")
+    return " / ".join(parts)
+
+
+def online_check(
+    root: Path,
+    *,
+    run: Runner | None = None,
+    timeout: int = ONLINE_TIMEOUT_SEC,
+) -> tuple[CheckResult, dict[str, Any]]:
+    """Run the real LLM minimal smoke once and summarize ``manifest.json``.
+
+    Never prints or records the API key value. Returns the check result and a
+    structured summary (also embedded in ``--json`` as ``online``).
+    """
+    runner = run or run_command
+    label = (
+        f"実 LLM 最小スモーク: benchmarks/runner.py --config {REAL_SMOKE_CONFIG}"
+        "（1 クエリ・5 文書・n=5）"
+    )
+    summary: dict[str, Any] = {
+        "enabled": True,
+        "status": STATUS_FAIL,
+        "run_id": None,
+        "model": None,
+        "cost_usd": None,
+        "budget_usd": None,
+        "wall_time_sec": None,
+        "run_dir": None,
+        "metrics": {},
+        "error": None,
+    }
+
+    def failed(
+        detail: str, *, error: str, hint: str = ONLINE_HINT
+    ) -> tuple[CheckResult, dict[str, Any]]:
+        summary["status"] = STATUS_FAIL
+        summary["error"] = error
+        return CheckResult(ONLINE_CHECK_ID, GROUP_ONLINE, label, STATUS_FAIL, detail, hint), summary
+
+    if not os.environ.get("OPENAI_API_KEY", "").strip():
+        return failed(
+            "OPENAI_API_KEY が未設定のため実 API を呼ばない（費用 0）",
+            error="OPENAI_API_KEY が未設定",
+        )
+    if not (root / REAL_SMOKE_CONFIG).is_file():
+        return failed(
+            f"設定ファイルが見つからない: {REAL_SMOKE_CONFIG}",
+            error=f"{REAL_SMOKE_CONFIG} が見つからない",
+            hint=f"{REAL_SMOKE_CONFIG} を用意する（docs/owner-runbook.md）",
+        )
+
+    experiments_dir = root / EXPERIMENTS_DIRNAME
+    before = (
+        {path.name for path in experiments_dir.iterdir() if path.is_dir()}
+        if experiments_dir.is_dir()
+        else set()
+    )
+    started = time.monotonic()
+    result = runner(
+        [sys.executable, "benchmarks/runner.py", "--config", REAL_SMOKE_CONFIG],
+        cwd=root,
+        timeout=timeout,
+        env=_online_environment(),
+    )
+    elapsed = time.monotonic() - started
+
+    match = re.search(r"run_id=(\S+)", result.stdout)
+    run_id = match.group(1) if match else None
+    if run_id is None and experiments_dir.is_dir():
+        created = [
+            path
+            for path in experiments_dir.iterdir()
+            if path.is_dir() and not path.name.startswith(".") and path.name not in before
+        ]
+        if created:
+            run_id = max(created, key=lambda path: path.stat().st_mtime).name
+    run_dir = experiments_dir / run_id if run_id else None
+    manifest_path = run_dir / "manifest.json" if run_dir is not None else None
+    if manifest_path is None or not manifest_path.is_file():
+        error_text = (
+            f"runner が失敗: {_failure_detail(result)}"
+            if result.returncode != 0
+            else ("runner 実行後に manifest.json が見つからない")
+        )
+        return failed(
+            error_text + (f"（run_id={run_id}）" if run_id else ""),
+            error=error_text,
+        )
+
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if not isinstance(manifest, Mapping):
+            raise ValueError("manifest が JSON オブジェクトではない")
+    except (OSError, ValueError) as exc:
+        error_text = f"manifest.json を読めない: {exc}"
+        return failed(error_text, error=error_text)
+
+    summary["run_id"] = str(manifest.get("run_id") or run_id)
+    model = manifest.get("model")
+    summary["model"] = model if isinstance(model, str) else None
+    config = manifest.get("config")
+    budget = _numeric_or_none(config.get("budget_usd")) if isinstance(config, Mapping) else None
+    summary["budget_usd"] = budget
+    cost = _numeric_or_none(manifest.get("cost_usd"))
+    summary["cost_usd"] = cost
+    wall = _numeric_or_none(manifest.get("wall_time_sec"))
+    summary["wall_time_sec"] = wall if wall is not None else round(elapsed, 3)
+    summary["run_dir"] = f"{EXPERIMENTS_DIRNAME}/{summary['run_id']}"
+    metrics = summarize_result_metrics(run_dir / "results.jsonl")
+    summary["metrics"] = metrics
+
+    recorded_error = manifest.get("error")
+    recorded_text = str(recorded_error).strip() if recorded_error not in (None, "") else None
+    cost_text = f"{cost:.6f} USD" if cost is not None else "記録なし（null）"
+    budget_text = f"{budget:.6f}" if budget is not None else "なし"
+    parts = [
+        f"run_id={summary['run_id']}",
+        f"model={summary['model'] or '記録なし'}",
+        f"cost={cost_text}",
+        f"budget_usd={budget_text}",
+        f"所要時間={summary['wall_time_sec']:.1f} 秒",
+        f"出力先={summary['run_dir']}/",
+    ]
+    metrics_text = _format_metrics(metrics)
+    if metrics_text:
+        parts.append(metrics_text)
+    result_text = " / ".join(parts)
+
+    failure: str | None = None
+    if result.returncode != 0:
+        failure = f"runner が失敗: {_failure_detail(result)}"
+        if recorded_text:
+            failure += f" / error={recorded_text}"
+    elif recorded_text:
+        failure = f"manifest に error が記録された: {recorded_text}"
+    elif cost is None:
+        failure = "cost_usd が null（pricing に未登録のモデル・単価の確認）"
+    elif budget is not None and cost > budget:
+        failure = f"費用 {cost:.6f} USD が budget_usd {budget:.6f} USD を超えた"
+    if failure is not None:
+        return failed(f"{failure}（部分結果: {result_text}）", error=failure)
+
+    summary["status"] = STATUS_PASS
+    return (
+        CheckResult(ONLINE_CHECK_ID, GROUP_ONLINE, label, STATUS_PASS, result_text),
+        summary,
+    )
+
+
 # --- orchestration and output ----------------------------------------------
 
 
@@ -1255,18 +1488,21 @@ def next_steps(checks: Sequence[CheckResult]) -> list[str]:
 
 
 def build_payload(
-    checks: Sequence[CheckResult], experiments: Sequence[Mapping[str, Any]]
+    checks: Sequence[CheckResult],
+    experiments: Sequence[Mapping[str, Any]],
+    online: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     counts = {
         STATUS_PASS: sum(1 for check in checks if check.status == STATUS_PASS),
         STATUS_FAIL: sum(1 for check in checks if check.status == STATUS_FAIL),
         STATUS_SKIP: sum(1 for check in checks if check.status == STATUS_SKIP),
     }
-    return {
+    online_cost = _numeric_or_none(online.get("cost_usd")) if online is not None else None
+    payload: dict[str, Any] = {
         "tool": "owner_check",
         "version": 1,
-        "offline": True,
-        "cost_usd": 0.0,
+        "offline": online is None,
+        "cost_usd": online_cost if online_cost is not None else 0.0,
         "ok": counts[STATUS_FAIL] == 0,
         "counts": counts,
         "checks": [check.to_dict() for check in checks],
@@ -1274,21 +1510,33 @@ def build_payload(
         "next_steps": next_steps(checks),
         "owner_next_steps": list(OWNER_NEXT_STEPS),
     }
+    if online is not None:
+        payload["online"] = dict(online)
+    return payload
 
 
-def format_human(checks: Sequence[CheckResult], experiments: Sequence[Mapping[str, Any]]) -> str:
+def format_human(
+    checks: Sequence[CheckResult],
+    experiments: Sequence[Mapping[str, Any]],
+    online: Mapping[str, Any] | None = None,
+) -> str:
     """Render the human-readable Japanese report."""
-    payload = build_payload(checks, experiments)
+    payload = build_payload(checks, experiments, online)
     symbols = {STATUS_PASS: "✅", STATUS_FAIL: "❌", STATUS_SKIP: "⏭"}
-    lines: list[str] = [
-        "QI-GEO オーナーチェック（オフライン・費用 0・API キー不要）",
-        "",
+    online_enabled = any(check.group == GROUP_ONLINE for check in checks)
+    header = (
+        "QI-GEO オーナーチェック（オンライン確認を含む: 実 LLM 最小スモーク 1 回）"
+        if online_enabled
+        else "QI-GEO オーナーチェック（オフライン・費用 0・API キー不要）"
+    )
+    lines: list[str] = [header, ""]
+    present_groups = [
+        group for group in GROUP_ORDER if any(check.group == group for check in checks)
     ]
-    for group in GROUP_ORDER:
+    total_groups = len(present_groups)
+    for index, group in enumerate(present_groups, start=1):
         group_checks = [check for check in checks if check.group == group]
-        if not group_checks:
-            continue
-        lines.append(GROUP_TITLES[group])
+        lines.append(f"[{index}/{total_groups}] {GROUP_TITLES[group]}")
         for check in group_checks:
             symbol = symbols.get(check.status, "?")
             detail = f": {check.detail}" if check.detail else ""
@@ -1330,6 +1578,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="skip the pytest -q verification command",
     )
     parser.add_argument(
+        "--online",
+        action="store_true",
+        help=(
+            "run the real LLM minimal smoke once (configs/real-smoke.yaml, needs "
+            "OPENAI_API_KEY, capped by budget_usd) and add group [5/5]"
+        ),
+    )
+    parser.add_argument(
         "--root",
         type=Path,
         default=REPO_ROOT,
@@ -1348,11 +1604,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     experiments, experiments_check = collect_experiments(root)
     checks.append(experiments_check)
     checks.extend(drill_checks(root))
-    payload = build_payload(checks, experiments)
+    online_summary: dict[str, Any] | None = None
+    if args.online:
+        online_result, online_summary = online_check(root)
+        checks.append(online_result)
+    payload = build_payload(checks, experiments, online_summary)
     if args.json:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
-        print(format_human(checks, experiments))
+        print(format_human(checks, experiments, online_summary))
     return 0 if payload["ok"] else 1
 
 

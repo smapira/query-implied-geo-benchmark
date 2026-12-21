@@ -69,3 +69,7 @@ cache:
 
 pricing_path: configs/pricing.yaml
 experiments_dir: experiments
+
+# 1 回のオンライン確認を 0.1 USD で頭打ちにする（前回実測 0.0282645 USD）。
+# 累積の記録費用が budget_usd を超えた時点で中止し、manifest.json に error と部分結果を残す。
+budget_usd: 0.1

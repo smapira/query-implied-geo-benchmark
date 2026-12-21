@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import socket
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,7 @@ from tools.owner_check import (
     GROUP_DRILLS,
     GROUP_ENVIRONMENT,
     GROUP_EXPERIMENTS,
+    GROUP_ONLINE,
     STATUS_FAIL,
     STATUS_PASS,
     STATUS_SKIP,
@@ -415,6 +417,195 @@ def test_drill_checks_convert_exceptions_to_failures(monkeypatch: pytest.MonkeyP
     assert all("synthetic drill exception" in check.detail for check in checks)
 
 
+# --- online check (FakeRunner only; no real API call) ----------------------
+
+
+def _write_smoke_config(root: Path) -> None:
+    path = root / "configs" / "real-smoke.yaml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("# synthetic real-smoke config\n", encoding="utf-8")
+
+
+def _online_comparison(optimizer: str, pawc: float, word_count: float, rate: float) -> str:
+    return json.dumps(
+        {
+            "type": "comparison",
+            "step": 7,
+            "item_id": "test:776",
+            "optimizer": optimizer,
+            "optimized": {
+                "citation_rate": {"rate": rate},
+                "word_count_impression": word_count,
+                "pawc": pawc,
+            },
+        },
+        ensure_ascii=False,
+    )
+
+
+def test_online_check_requires_api_key_and_never_calls_runner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    _write_smoke_config(tmp_path)
+    runner = FakeRunner(lambda args: CommandResult(args, 0, "should not run", ""))
+
+    check, summary = owner_check.online_check(tmp_path, run=runner)
+
+    assert check.status == STATUS_FAIL
+    assert check.group == GROUP_ONLINE
+    assert "OPENAI_API_KEY" in check.detail
+    assert check.hint is not None and "set -a" in check.hint and ".env" in check.hint
+    assert runner.calls == []
+    assert summary["status"] == STATUS_FAIL
+    assert summary["cost_usd"] is None
+    assert summary["run_id"] is None
+
+
+def test_online_check_parses_manifest_and_metric_means(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-key-value-not-real")
+    _write_smoke_config(tmp_path)
+    run_dir = tmp_path / "experiments" / "20260101T000000Z-online"
+
+    def handler(args: tuple[str, ...]) -> CommandResult:
+        _write_json(
+            run_dir / "manifest.json",
+            {
+                "run_id": "20260101T000000Z-online",
+                "model": "gpt-5.4-mini",
+                "cost_usd": 0.0282645,
+                "wall_time_sec": 42.5,
+                "config": {"budget_usd": 0.1, "llm": {"provider": "openai_compatible"}},
+                "dataset_id": "GEO-Optim/geo-bench",
+            },
+        )
+        records = [
+            _online_comparison("identity", 0.4, 1.0, 1.0),
+            _online_comparison("identity", 0.6, 2.0, 0.0),
+            _online_comparison("original_geo_statistics_addition", 0.7, 1.5, 1.0),
+            _online_comparison("original_geo_statistics_addition", 0.9, 2.5, 0.0),
+        ]
+        (run_dir / "results.jsonl").write_text("\n".join(records) + "\n", encoding="utf-8")
+        return CommandResult(args, 0, "run_id=20260101T000000Z-online", "")
+
+    runner = FakeRunner(handler)
+    check, summary = owner_check.online_check(tmp_path, run=runner)
+
+    assert check.status == STATUS_PASS, check.detail
+    assert check.group == GROUP_ONLINE
+    assert "run_id=20260101T000000Z-online" in check.detail
+    assert "model=gpt-5.4-mini" in check.detail
+    assert "cost=0.028265 USD" in check.detail
+    assert "budget_usd=0.100000" in check.detail
+    assert "所要時間=42.5 秒" in check.detail
+    assert "experiments/20260101T000000Z-online/" in check.detail
+    assert "identity: pawc=0.5000 word_count_impression=1.5000 citation_rate=0.5000" in (
+        check.detail
+    )
+    assert (
+        "original_geo_statistics_addition: pawc=0.8000 "
+        "word_count_impression=2.0000 citation_rate=0.5000"
+    ) in check.detail
+    assert "synthetic-key-value-not-real" not in check.detail
+    assert "synthetic-key-value-not-real" not in json.dumps(summary)
+    assert runner.calls == [
+        (
+            sys.executable,
+            "benchmarks/runner.py",
+            "--config",
+            "configs/real-smoke.yaml",
+        )
+    ]
+    assert summary == {
+        "enabled": True,
+        "status": STATUS_PASS,
+        "run_id": "20260101T000000Z-online",
+        "model": "gpt-5.4-mini",
+        "cost_usd": 0.0282645,
+        "budget_usd": 0.1,
+        "wall_time_sec": 42.5,
+        "run_dir": "experiments/20260101T000000Z-online",
+        "metrics": {
+            "identity": {
+                "pawc": 0.5,
+                "word_count_impression": 1.5,
+                "citation_rate": 0.5,
+            },
+            "original_geo_statistics_addition": {
+                "pawc": 0.8,
+                "word_count_impression": 2.0,
+                "citation_rate": 0.5,
+            },
+        },
+        "error": None,
+    }
+
+
+@pytest.mark.parametrize(
+    ("manifest", "expected"),
+    [
+        (
+            {"cost_usd": 0.01, "error": "BudgetExceededError: synthetic limit"},
+            "BudgetExceededError: synthetic limit",
+        ),
+        ({"cost_usd": None}, "cost_usd が null"),
+        (
+            {
+                "cost_usd": 0.15,
+                "config": {"budget_usd": 0.1},
+            },
+            "budget_usd 0.100000 USD を超えた",
+        ),
+    ],
+)
+def test_online_check_fails_on_error_missing_cost_or_over_budget(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    manifest: dict[str, Any],
+    expected: str,
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-key-value-not-real")
+    _write_smoke_config(tmp_path)
+    run_dir = tmp_path / "experiments" / "20260101T000000Z-fail"
+
+    def handler(args: tuple[str, ...]) -> CommandResult:
+        _write_json(
+            run_dir / "manifest.json",
+            {"run_id": "20260101T000000Z-fail", "model": "gpt-5.4-mini", **manifest},
+        )
+        (run_dir / "results.jsonl").write_text(
+            _online_comparison("identity", 0.5, 1.0, 1.0) + "\n", encoding="utf-8"
+        )
+        return CommandResult(args, 0, "run_id=20260101T000000Z-fail", "")
+
+    check, summary = owner_check.online_check(tmp_path, run=FakeRunner(handler))
+
+    assert check.status == STATUS_FAIL
+    assert expected in check.detail
+    assert "部分結果: run_id=20260101T000000Z-fail" in check.detail
+    assert "identity: pawc=0.5000" in check.detail
+    assert summary["status"] == STATUS_FAIL
+    assert check.hint is not None and "owner-runbook.md" in check.hint
+
+
+def test_online_check_reports_runner_failure_without_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-key-value-not-real")
+    _write_smoke_config(tmp_path)
+    runner = FakeRunner(lambda args: CommandResult(args, 124, "", "timeout after 900s: synthetic"))
+
+    check, summary = owner_check.online_check(tmp_path, run=runner)
+
+    assert check.status == STATUS_FAIL
+    assert "runner が失敗" in check.detail
+    assert "timeout after 900s" in check.detail
+    assert summary["status"] == STATUS_FAIL
+    assert summary["error"] is not None
+
+
 # --- CLI / JSON / exit code ------------------------------------------------
 
 
@@ -579,6 +770,105 @@ def test_main_skip_tests_is_passed_to_environment_checks(
     assert owner_check.main(["--json", "--skip-tests", "--root", str(root)]) == 0
     capsys.readouterr()
     assert flags == [True]
+
+
+def test_main_without_online_never_calls_online_check(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _patch_fast_checks(monkeypatch)
+
+    def explode(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("online check must not run without --online")
+
+    monkeypatch.setattr(owner_check, "online_check", explode)
+
+    code = owner_check.main(["--json", "--skip-tests", "--root", str(root)])
+
+    assert code == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["offline"] is True
+    assert "online" not in payload
+
+
+def test_main_online_json_includes_online_summary(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _patch_fast_checks(monkeypatch)
+    summary = {
+        "enabled": True,
+        "status": STATUS_PASS,
+        "run_id": "20260101T000000Z-online",
+        "model": "gpt-5.4-mini",
+        "cost_usd": 0.0282645,
+        "budget_usd": 0.1,
+        "wall_time_sec": 42.5,
+        "run_dir": "experiments/20260101T000000Z-online",
+        "metrics": {"identity": {"pawc": 0.5}},
+        "error": None,
+    }
+    monkeypatch.setattr(
+        owner_check,
+        "online_check",
+        lambda root, **_: (
+            CheckResult("online.smoke", GROUP_ONLINE, "(online)", STATUS_PASS, "run_id=x"),
+            summary,
+        ),
+    )
+
+    code = owner_check.main(["--json", "--online", "--skip-tests", "--root", str(root)])
+
+    assert code == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["offline"] is False
+    assert payload["cost_usd"] == pytest.approx(0.0282645)
+    assert payload["online"]["run_id"] == "20260101T000000Z-online"
+    assert payload["online"]["model"] == "gpt-5.4-mini"
+    assert [check["id"] for check in payload["checks"]][-1] == "online.smoke"
+    assert payload["checks"][-1]["group"] == GROUP_ONLINE
+
+
+def test_human_output_numbers_five_groups_with_online(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    checks = [
+        CheckResult("environment.uv", GROUP_ENVIRONMENT, "uv", STATUS_PASS, "uv 0.12"),
+        CheckResult("config.smoke", GROUP_CONFIGS, "configs/smoke.yaml", STATUS_PASS, "ok"),
+        CheckResult("experiments.status", GROUP_EXPERIMENTS, "experiments/", STATUS_PASS, "ok"),
+        CheckResult("drill.review", GROUP_DRILLS, "(a)", STATUS_PASS, "ok"),
+        CheckResult(
+            "online.smoke",
+            GROUP_ONLINE,
+            "(online)",
+            STATUS_PASS,
+            "run_id=x / model=gpt-5.4-mini / cost=0.028264 USD",
+        ),
+    ]
+    summary = {
+        "enabled": True,
+        "status": STATUS_PASS,
+        "run_id": "x",
+        "model": "gpt-5.4-mini",
+        "cost_usd": 0.028264,
+        "budget_usd": 0.1,
+        "wall_time_sec": 42.5,
+        "run_dir": "experiments/x",
+        "metrics": {},
+        "error": None,
+    }
+
+    output = owner_check.format_human(checks, [], summary)
+
+    assert "[1/5] 環境" in output
+    assert "[4/5] 機構のオフライン演習（一時ディレクトリ・Fake LLM・費用 0）" in output
+    assert "[5/5] オンライン確認（実 LLM 最小スモーク・1 回のみ）" in output
+    assert "オンライン確認を含む" in output
+    assert "オンライン" not in owner_check.format_human(checks[:4], [])
 
 
 def test_human_output_lists_experiments(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

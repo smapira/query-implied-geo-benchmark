@@ -58,7 +58,7 @@
 |---|---|---|
 | 4 コマンドが成功 | 完了 | §6 |
 | 引用 URL と `search_queries` の抽出、utm 付き URL の正規化、キー未設定の `MissingApiKeyError`、429 リトライ / 4xx 即エラー / 5xx 3 回で打ち切り、注釈なしは `citations=()` で成功 | 完了 | `tests/unit/test_web_search_client.py`（モックの responses、ネットワーク不要） |
-| 既存テストを壊さない | 完了 | 当時 300 passed、現在 910 passed（`documents/qi-geo-checklist.md` §6） |
+| 既存テストを壊さない | 完了 | 当時 300 passed、現在 919 passed（`documents/qi-geo-checklist.md` §6） |
 | 実 API の確認（任意、キーは環境変数のみ） | 完了 | 実 API での動作は #3 のベースライン計測（run `20261220T172627Z-eafbc856`）で確認した。確認内容（引用 URL・検索クエリ・usage）は protocol §6.1・§6.3 に記録 |
 
 ### 2.3 #3 ライブ引用計測ランナーと CBX ベースライン計測
