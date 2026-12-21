@@ -76,7 +76,7 @@
 
 | # | 状態 | タスク | 主な成果物 |
 |---|---|---|---|
-| R1 | 未着手 | web_search 追加課金の確認と pricing 反映 | `configs/pricing.yaml`, `benchmarks/metrics/cost.py`, ライブ系ランナーの回数・費用記録, protocol 換算表 |
+| R1 | 完了 | web_search 追加課金の確認と pricing 反映 | `configs/pricing.yaml`（$10/1k calls）、`benchmarks/metrics/cost.py`、ランナーの回数・費用記録、protocol §6.7 換算表 |
 | R2 | 未着手 | H3: 言い換えクエリセットと H1 カバレッジ評価 | `configs/live-cbx-paraphrases.yaml`, `benchmarks/live/qi_geo_h1.py` のクエリセット切替, protocol §11 |
 | R3 | 未着手 | 固定プール H2 本実験（17 クエリ × 12 optimizer × n=3） | `configs/live-cbx-full-pool.yaml`, 本実験結果（protocol §11） |
 | R4 | 未着手 | 保護セクション編集提案の人手レビュー運用とツール | レビューキュー書き出し・適用スクリプト, 手順書（protocol §11） |
