@@ -656,8 +656,9 @@ def test_page_only_run_records_page_facts_and_skips_api(
     assert "## 1. ページの基本情報" in report
     assert "## 2. QI-GEO が推定した検索意図" in report
     assert "## 3. 引用状況（生成AI検索、`--live` のみ）" in report
-    assert "## 4. 情報ギャップと改善提案（`--optimize` のみ）" in report
-    assert "## 5. 費用と限界" in report
+    assert "## 4. 推定された不足（情報ギャップ）" in report
+    assert "## 5. 追記案（`--optimize` のみ）" in report
+    assert "## 6. 費用と限界" in report
     assert "未実施" in report
     assert "**単一 URL では検索順位や表示順位は測れない**" in report
 
@@ -957,13 +958,18 @@ def test_optimize_reports_gaps_and_edit_proposals(tmp_path: Path) -> None:
     assert manifest["flags"]["optimize"] is True
 
     report = outcome.report_path.read_text(encoding="utf-8")
-    assert "### 上位の情報ギャップ" in report
+    assert "## 2. QI-GEO が推定した検索意図" in report
+    assert "## 4. 推定された不足（情報ギャップ）" in report
+    assert "## 5. 追記案（`--optimize` のみ）" in report
     assert "Alpha topic usage" in report
     assert "How alpha topic is used." in report
-    assert "### 編集案（適用 / 破棄と理由）" in report
+    assert "| # | 推定検索意図 | アンカー | 信頼度 |" in report
+    assert "| # | 不足（ギャップ概念） | 何が足りないと推定したか |" in report
+    assert "| # | 対応する不足 | アンカー | 状態 | 理由 | 要人手レビュー | 追記案 |" in report
     assert "適用" in report
     assert EDIT_ADDITION in report
     assert "要人手レビュー" in report
+    assert "提案であり、ここで判定する義務はない" in report
 
 
 def test_optimize_never_passes_queries_to_the_optimizer(tmp_path: Path) -> None:

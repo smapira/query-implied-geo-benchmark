@@ -50,8 +50,10 @@ Outputs
   failure).
 - ``page_results.jsonl``: one ``page`` record, optionally one ``qi_geo``
   record, then one ``citation`` record per query x repetition.
-- ``page_report.md``: Japanese report (page facts, QI-GEO estimated intents,
-  citation table and domains, gaps and edit proposals, cost and limits).
+- ``page_report.md``: Japanese report in six sections: (1) page facts,
+  (2) QI-GEO estimated search intents, (3) live citation table and domains,
+  (4) the estimated gaps (what is missing), (5) the stage 08 edit proposals
+  (proposals only, no judgment required), (6) cost and limits.
 - ``qi_geo/<sanitized source_id>.json`` and, with ``--optimize``,
   ``optimized_document.txt``.
 
@@ -745,9 +747,9 @@ def build_report(manifest: Mapping[str, Any], records: Sequence[Mapping[str, Any
         gaps = [gap for gap in qi_geo_record.get("gaps") or [] if isinstance(gap, Mapping)]
         mode = qi_geo_record.get("mode")
         stage_text = (
-            "段階 01〜08（情報ギャップと編集案）"
+            "段階 01〜08（追記案まで）"
             if mode == QI_GEO_MODE_OPTIMIZE
-            else "段階 01〜07（情報ギャップまで）"
+            else "段階 01〜07（検索意図と不足まで）"
         )
         lines.extend(
             [
@@ -755,16 +757,18 @@ def build_report(manifest: Mapping[str, Any], records: Sequence[Mapping[str, Any
                 f"source_id `{qi_geo_record.get('source_id')}`、"
                 f"診断 `{qi_geo_record.get('diagnostics_path')}`）。",
                 "",
-                "| # | 推定検索意図（ギャップ概念） | 説明 | 根拠 | アンカー | 信頼度 |",
-                "|---|---|---|---|---|---|",
+                "**この節は「どんな検索意図に応えるべきか」だけを示す**（推定検索意図）。"
+                "足りない情報の中身は §4、追記案（`--optimize` のみ）は §5 にある。",
+                "",
+                "| # | 推定検索意図 | アンカー | 信頼度 |",
+                "|---|---|---|---|",
             ]
         )
         if not gaps:
-            lines.append("| - | (ギャップ検出なし) | - | - | - | - |")
+            lines.append("| - | (ギャップ検出なし) | - | - |")
         for index, gap in enumerate(gaps, start=1):
             lines.append(
                 f"| {gap.get('rank', index)} | {_cell(gap.get('concept'))} | "
-                f"{_cell(gap.get('explanation'))} | {_cell(gap.get('rationale'))} | "
                 f"`{gap.get('anchor_id') or '-'}` | "
                 f"{format_optional_float(gap.get('confidence'), 2)} |"
             )
@@ -788,19 +792,30 @@ def build_report(manifest: Mapping[str, Any], records: Sequence[Mapping[str, Any
     else:
         lines.extend(_citation_section(manifest, citation_records))
 
-    lines.extend(["", "## 4. 情報ギャップと改善提案（`--optimize` のみ）", ""])
-    if not flags.get("optimize") or qi_geo_record is None:
+    lines.extend(["", "## 4. 推定された不足（情報ギャップ）", ""])
+    if qi_geo_record is None:
         lines.append(
-            "未実施。`--optimize` を付けると QI-GEO の段階 01〜08 を 1 回適用し、"
-            "上位の情報ギャップと追記案（適用/破棄とその理由、要人手レビュー）を出す。"
+            "未実施。QI-GEO が走るのは `--optimize` を付けたときと、`--live` でクエリを"
+            "渡さないとき。QI-GEO は文書だけから「この文書が答えるべき検索意図」（§2）と、"
+            "そのために足りない情報（この節）を推定する。"
         )
     else:
-        lines.extend(_optimization_section(qi_geo_record))
+        lines.extend(_gaps_section(qi_geo_record))
+
+    lines.extend(["", "## 5. 追記案（`--optimize` のみ）", ""])
+    if not flags.get("optimize") or qi_geo_record is None:
+        lines.append(
+            "未実施。`--optimize` を付けると QI-GEO の段階 08 が §4 の不足に対する追記案を出す。"
+            "追記案は提案であり、ここで承認・却下しなくても記事は変わらない"
+            "（`optimized_document.txt` には自動採用分だけが入る）。"
+        )
+    else:
+        lines.extend(_proposals_section(qi_geo_record))
 
     lines.extend(
         [
             "",
-            "## 5. 費用と限界",
+            "## 6. 費用と限界",
             "",
             "| 項目 | 値 |",
             "|---|---|",
@@ -820,8 +835,8 @@ def build_report(manifest: Mapping[str, Any], records: Sequence[Mapping[str, Any
             "",
             "- この URL（と同一サイト）が、指定クエリの生成AI検索回答で引用されたか、"
             "どのドメインが引用されたか（回答の引用注釈 `url_citation` に基づく）。",
-            "- QI-GEO が文書だけから見つけた情報ギャップ（推定検索意図）と、"
-            "`--optimize` での追記案（適用/破棄の理由、要人手レビュー）。",
+            "- QI-GEO が文書だけから推定した検索意図（§2）、推定された不足（§4）、"
+            "`--optimize` での追記案（§5、適用/破棄の理由、要人手レビュー）。",
             "",
             "### この評価で分からないこと",
             "",
@@ -978,29 +993,15 @@ def _citation_section(
     return lines
 
 
-def _optimization_section(qi_geo_record: Mapping[str, Any]) -> list[str]:
+def _gaps_section(qi_geo_record: Mapping[str, Any]) -> list[str]:
+    """Render section 4: the estimated information gaps (what is missing)."""
     gaps = [gap for gap in qi_geo_record.get("gaps") or [] if isinstance(gap, Mapping)]
-    attempts = [a for a in qi_geo_record.get("attempts") or [] if isinstance(a, Mapping)]
-    edits = qi_geo_record.get("edits") or {}
     lines = [
-        "| 項目 | 値 |",
-        "|---|---|",
-        f"| source_id | `{qi_geo_record.get('source_id')}` |",
-        f"| 元 chars / 最適化後 chars | {qi_geo_record.get('original_chars')} / "
-        f"{qi_geo_record.get('optimized_chars')} |",
-        f"| 変更 | {'はい' if qi_geo_record.get('changed') else 'いいえ'} |",
-        f"| 上位ギャップ数 | {len(gaps)} |",
-        f"| 編集試行 / 採用 / 破棄 | {edits.get('attempt_count')} / "
-        f"{edits.get('applied_count')} / {edits.get('discarded_count')} |",
-        f"| 破棄理由 | {_format_reason_counts(edits.get('discard_reason_counts'))} |",
-        f"| 要人手レビューの試行数 | {edits.get('review_required_attempt_count', 0)} |",
-        f"| 診断 | `{qi_geo_record.get('diagnostics_path')}` |",
-        f"| 最適化文書 | `{qi_geo_record.get('optimized_text_path')}` |",
-        f"| 費用 (USD) | {format_cost(qi_geo_record.get('cost_usd'))} |",
+        "QI-GEO が §2 の検索意図に答えるために足りないと推定した情報（段階 06〜07 の"
+        "上位ギャップ）。検索クエリや追記文は含まず、不足の中身と根拠だけを示す。",
         "",
-        "### 上位の情報ギャップ",
-        "",
-        "| # | 概念 | 説明 | 根拠 | アンカー | 信頼度 | 支持エンティティ |",
+        "| # | 不足（ギャップ概念） | 何が足りないと推定したか | 根拠 | アンカー |"
+        " 信頼度 | 支持エンティティ |",
         "|---|---|---|---|---|---|---|",
     ]
     if not gaps:
@@ -1013,15 +1014,37 @@ def _optimization_section(qi_geo_record: Mapping[str, Any]) -> list[str]:
             f"`{gap.get('anchor_id') or '-'}` | "
             f"{format_optional_float(gap.get('confidence'), 2)} | {_cell(entities)} |"
         )
-    lines.extend(
-        [
-            "",
-            "### 編集案（適用 / 破棄と理由）",
-            "",
-            "| # | 概念 | アンカー | 状態 | 理由 | 要人手レビュー | 追記案 |",
-            "|---|---|---|---|---|---|---|",
-        ]
+    lines.append("")
+    lines.append(
+        "- 診断の実データ: `" + str(qi_geo_record.get("diagnostics_path")) + "`。"
+        "不足の一覧は `gaps.gaps`、順位付けは `ranking.ranked_gaps`。"
     )
+    return lines
+
+
+def _proposals_section(qi_geo_record: Mapping[str, Any]) -> list[str]:
+    """Render section 5: the stage 08 edit proposals (optional to act on)."""
+    attempts = [a for a in qi_geo_record.get("attempts") or [] if isinstance(a, Mapping)]
+    edits = qi_geo_record.get("edits") or {}
+    lines = [
+        "段階 08 が §4 の不足に対して作った追記案。**提案であり、ここで判定する義務はない**"
+        "（自動採用された分だけが `optimized_document.txt` に反映される）。",
+        "",
+        "| 項目 | 値 |",
+        "|---|---|",
+        f"| 元 chars / 最適化後 chars | {qi_geo_record.get('original_chars')} / "
+        f"{qi_geo_record.get('optimized_chars')} |",
+        f"| 変更 | {'はい' if qi_geo_record.get('changed') else 'いいえ'} |",
+        f"| 編集試行 / 採用 / 破棄 | {edits.get('attempt_count')} / "
+        f"{edits.get('applied_count')} / {edits.get('discarded_count')} |",
+        f"| 破棄理由 | {_format_reason_counts(edits.get('discard_reason_counts'))} |",
+        f"| 要人手レビューの試行数 | {edits.get('review_required_attempt_count', 0)} |",
+        f"| 最適化文書 | `{qi_geo_record.get('optimized_text_path')}` |",
+        f"| 費用 (USD) | {format_cost(qi_geo_record.get('cost_usd'))} |",
+        "",
+        "| # | 対応する不足 | アンカー | 状態 | 理由 | 要人手レビュー | 追記案 |",
+        "|---|---|---|---|---|---|---|",
+    ]
     if not attempts:
         lines.append("| - | (編集試行なし) | - | - | - | - | - |")
     for index, attempt in enumerate(attempts, start=1):
@@ -1037,7 +1060,7 @@ def _optimization_section(qi_geo_record: Mapping[str, Any]) -> list[str]:
         [
             "",
             "- 保護セクション（規制・法律・薬機法・指定薬物・安全性・医療・用量・用法・副作用）"
-            "の追記案は自動採用しない（`review_required`）。要人手レビューの案は "
+            "の追記案は自動採用しない（`review_required`）。判定する場合だけ "
             "`benchmarks/live/qi_geo_review.py` で確認する。",
             "- 数値・引用・URL・出典の創作、根拠（grounding）の無い追記、局所性の違反は"
             "ガードレールで破棄している（プロンプト・閾値・ガードレールは変更していない）。",

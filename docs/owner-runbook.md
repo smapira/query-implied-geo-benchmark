@@ -166,7 +166,7 @@ uv run python benchmarks/live/qi_geo_h1_human.py score --run-id <run_id> \
 | QI-GEO の段階 01〜08 | `experiments/<run_id>/qi_geo/<sanitized source_id>.json` | ブロック抽出、関係抽出、ギャップ、ランキング、編集試行（`status` / `reason` / `review_required` / `addition` / `grounding`） |
 | 最適化後の文書 | `experiments/<run_id>/optimized_documents/<optimizer>.txt`（H1 は `optimized_document.txt`） | optimizer ごとの最適化文書 |
 | 人手レビュー・人手判定 | `qi_geo_review.yaml` / `cbx_candidate_<run_id>.txt` / `qi_geo_h1_human_*` | ③ を参照 |
-| 汎用ページ評価（`benchmarks/live/page_report.py`） | `experiments/<run_id>/page_manifest.json` / `page_results.jsonl` / `page_report.md` | ページの基本情報（タイトル・`h1`・本文文字数・見出し数・FAQ 数・更新日・`fetched_at`・本文 SHA-256）、QI-GEO が推定した検索意図（上位ギャップ概念）、クエリ別の引用状況（対象 URL / 同一サイト / 引用シェア / 引用元ドメイン）、情報ギャップと編集案（適用/破棄と理由、要人手レビュー）、費用と限界 |
+| 汎用ページ評価（`benchmarks/live/page_report.py`） | `experiments/<run_id>/page_manifest.json` / `page_results.jsonl` / `page_report.md` | ページの基本情報（タイトル・`h1`・本文文字数・見出し数・FAQ 数・更新日・`fetched_at`・本文 SHA-256）、QI-GEO が推定した検索意図（§2。どういう検索意図に応えるべきか）、クエリ別の引用状況（§3。対象 URL / 同一サイト / 引用シェア / 引用元ドメイン）、推定された不足（§4。何が足りないか・根拠）、追記案（§5。`--optimize` のみ、提案であり判定は任意）、費用と限界（§6） |
 
 主要な指標の意味（定義は protocol §3、式は README §5・§14.2）:
 
