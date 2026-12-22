@@ -106,14 +106,16 @@ flowchart TD
 - #42 GEO-Bench QI-GEO 再現の追試（件数 100・反復・独立 judge）。未実施（予算・順序の判断待ち）
 - #43 他サービス（Perplexity・Gemini）横断の生成AI検索引用計測。未実施（API キー・契約待ち）
 - #44 L2 公開後計測の再構築。未着手（#40 の新しい検証設計の確定後）
+- #45 H1 の評価候補を段階 05.5 の `intents` に切り替えるか（protocol §13.4 の 9、オーナー判断待ち）。いまの実装は従来どおり上位 5 ギャップ（`gaps`、事前登録のまま）
 
 ### 3.5 次に優先する未実施項目
 
 1. 検証設計の再構築（#40）: オーナー判断（2026-12-22）で「QI-GEO の手法ではなく検証の設計（クエリ・判定・編集）を作り直す」を採用。対象文書は固有のサイトを使わず抽象化した文書にする（同判断）。ユーザーに実際に使ってもらいフィードバックをもらう形式を作成（§13.5、`docs/user-feedback.md`）。設計案は `docs/live-validation-protocol.md` §13（§13.2 に現行設計の制限の実測、§13.3 に作り直す設計案、§13.4 に未決のオーナー判断）
-2. GEO-Bench 再現の追試（#42）: 件数・反復・主観サンプルを増やす追試（`limit: 30` → 100、複数回実行、独立 judge）。30 件・主観 5 件・1 回実行の結果は CI が 0 を含み結論不能のまま
-3. QI-GEO の手法・プロンプトの見直し（#41）: #40 の結果を見てから着手を決める（段階 05〜08 の設計）
-4. 他サービス横断の引用計測（#43）: Perplexity・Gemini は API キー・有料契約待ち
-5. L2 公開後計測の再構築（#44）: #40 の新しい検証設計の確定後に再開
+2. H1 の評価候補を段階 05.5 の `intents` に切り替えるか（#45）: オーナー判断待ち（protocol §13.4 の 9）。いまの実装は従来どおり上位 5 ギャップ（事前登録のまま）
+3. GEO-Bench 再現の追試（#42）: 件数・反復・主観サンプルを増やす追試（`limit: 30` → 100、複数回実行、独立 judge）。30 件・主観 5 件・1 回実行の結果は CI が 0 を含み結論不能のまま
+4. QI-GEO の手法・プロンプトの見直し（#41）: #40 の結果を見てから着手を決める（段階 05〜08 の設計）
+5. 他サービス横断の引用計測（#43）: Perplexity・Gemini は API キー・有料契約待ち
+6. L2 公開後計測の再構築（#44）: #40 の新しい検証設計の確定後に再開
 
 ## 4. 主要ドキュメント
 
@@ -240,6 +242,7 @@ uv run python benchmarks/live/user_feedback.py summarize experiments/user_feedba
 | 検証設計の再構築の決定（#40、2026-12-22） | オーナー判断で「検証の設計（クエリ・判定・編集）を作り直す」を採用（QI-GEO の手法・プロンプトは変えない）。`docs/live-validation-protocol.md` §13 に設計案を追記: §13.2 に現行設計の制限（候補数の非対称・n=17 の Wilson CI・編集採用 9/40 = 22.5% と H3b の MDE 0.096・実 GSE 0/15 の CI 上限 21.8%・記事由来の正解データ）、§13.3 に作り直す設計の案（見出しを見ない意図インベントリ n≥50、凍結した QI-GEO 出力への複数判定と κ、同数ベースラインと recall@k、差の CI による判定、編集は供給と効果を分離して承認済み編集を主アームに、実 GSE はスクリーニング→本計測）、§13.4 に未決のオーナー判断。issue #40 を起票。新規 API 呼び出しなし | 費用 0 USD。`pytest -q` 987 passed、`check_docs_consistency` 0 violations。既存の事前登録・結果（§11）は変更なし |
 | H3/H4 本格検証の実行（#28、2026-12-22） | H3a `20261222T150351Z-9a5c7bb2`（68 本、0.128 USD）: 8/68 = 11.8%、見出し 100%、妥当性 5/5 → 不支持。H3b `20261222T150832Z-fa971f4a`（34 本 × 6 optimizer × n=3、15 評価クエリ・回答 270 本、1.221 USD）: `pawc` `qi_geo` 0.7043 vs `identity` 0.7078、mean_gain −0.0035（95% CI [−0.0648, +0.0658]）→ 不支持。**H3 不支持**。H4(a) `20261222T151637Z-5d14fd7a`（CBD ページ、`configs/live-cbd-queries.yaml` 17 本、0.206 USD）: 4/17 = 23.5%（参考値）、妥当性 4/5、編集 5 試行・自動採用 2。H4(b) `20261222T152127Z-dfaaf934`（CBX、0.319 USD）・`20261222T151852Z-ae5f289a`（CBD、0.343 USD）: `--live --force-search --heading-baseline` 15 クエリで web_search 15/15、対象 URL 引用 0/15・同一サイト引用 0/15 → **H4 は測った範囲で不支持**。`benchmarks/live/qi_geo_h1.py` のレポート見出しから「CBX 記事」を外した（CBD ページにも出ていた）。テスト 2 件追加（CBD クエリセット・設定）。protocol §11.13 | 費用計 2.216 USD（H3 1.349 + H4 0.867）、累計 約 11.27 USD（記録額）。`pytest -q` 987 passed、`check_docs_consistency` 0 violations。issue #28 クローズ |
 | H3/H4 本格検証の設計とデータ（#28、2026-12-22） | H3 用の拡張言い換えセット `configs/live-cbx-paraphrases-expanded.yaml`（17 意図 × 4 本 = 68 本、`source: paraphrase`。主クエリと CBX 記事の見出し・本文だけから QI-GEO 出力を見ずに作成、既存 17 本セットとは重複なし）、実行用設定 `configs/live-cbx-qi-geo-h1-expanded.yaml`（68 本、上限 2.0 USD）と `configs/live-cbx-paraphrases-expanded-h2.yaml`（各意図 1・3 番目の 34 本 × 6 optimizer × n=3、上限 6.0 USD）、事前登録 protocol §9.5.4（H3a/H3b の判定基準・測定計画・費用、H4 の追加ページ CBD と実 GSE の実施可能な範囲）。`tests/unit/test_live_queries.py` に 2 件、`tests/unit/test_live_pool.py` と `tests/unit/test_live_qi_geo_h1.py` に設定のテスト各 1 件を追加 | 根拠は§9.5.1・§9.5.2 の既存基準の再利用で、閾値・プロンプト・ガードレールは不変。CBD ページは `fetch_article` で取得可能（28,637 文字、SHA-256 `a889e0f5…`、見出し 57 件）を確認。実サービス横断は他サービスの API キー・契約が無く未実施。費用 $0（API なし） |
+| H1 評価候補の切り替え判断の issue 化（#45、2026-12-22） | オーナーが #45（H1 の評価候補を段階 05.5 の `intents` に切り替えるか、protocol §13.4 の 9）を起票。`AGENTS.md` §3.4・§3.5、`documents/schedule.md` §2.3（S14 を未完了で追加）、`docs/live-validation-protocol.md` §13.4 に #45 を反映 | 費用 0 USD・API 呼び出しなし。いまの実装は従来どおり上位 5 ギャップ（事前登録のまま） |
 | 段階 05.5 の検収とスキル更新（#40 関連、2026-12-22） | worker の実装（段階 05.5 検索意図推論）を検収し、6 コマンド（`ruff check`・`ruff format --check`・`pytest -q` 1023 passed・`verify_provenance`・`check_docs_consistency` 17 documents 0 violations・`doctor --skip-tests` ✅ 21 / ❌ 0 / ⏭ 1）を確認。ユーザーの AI エージェント向けスキル `skills/qigeo-page-review/SKILL.md` と `docs/user-feedback.md` を段階 05.5 に合わせて更新（§2 は意図・検索クエリ・根拠・アンカー・信頼度、`--live` の既定クエリは意図の `query`、推定検索意図が空のときはフォールバックせず 0 本で注記）。protocol §13.3(b)・§13.4 に評価候補の切り替え判断（#9）を追加。スレッド seo に通知 | 費用 0 USD・API 呼び出しなし |
 | 段階 05.5 検索意図推論の追加（#40 関連、2026-12-22） | `src/qigeo/optimizers/qi_geo/intents.py` を新設し、段階 05 のあと・段階 06 の前に文書由来の入力（ブロック見出し・抜粋とアンカー、エンティティ・関係、coverage map、拡張概念）だけから検索意図（`intent`・文書の語を使った `query`・`anchor_id`・`confidence`・`rationale`、最大 `max_intents`）を推定する LLM 1 回の段階を追加。`QiGeoConfig.max_intents`（既定 5、最小 1）を追加し、`QiGeoOptimizer._run`・`analyze` と診断 JSON（`intents`）に組み込んだ。`page_report.py` の §2 は新しい表（意図・検索クエリ・根拠・アンカー・信頼度）を表示し、`--live` の既定クエリは各 intent の `query` を使う（旧形式の診断はギャップ概念にフォールバック）。テスト `tests/unit/test_qi_geo_intents.py` 14 件を追加し、scripted LLM の既存テストを更新。`docs/live-validation-protocol.md` §9.2・§9.3・§11.1.3、`README.md`、`docs/cli-guide.md`、`docs/owner-runbook.md`、`docs/user-feedback.md`、`skills/qigeo-page-review/SKILL.md` を更新 | 実 API は呼ばず費用 0 USD（Fake/scripted LLM のみ）、コミットは親が行う。`uv run pytest -q` 1023 passed、`ruff check .` / `ruff format --check .` / `verify_provenance.py` / `check_docs_consistency.py` / `doctor.py --skip-tests` 成功。既存プロンプト・閾値・ガードレール・事前登録の評価は不変 |
 
