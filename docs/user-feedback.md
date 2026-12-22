@@ -66,6 +66,14 @@ QI-GEO のページ評価ツール（`benchmarks/live/page_report.py`）を実�
    集計結果（`summary.md`）だけを公開する場合は、シートの自由記述に個人情報が
    無いことを確認してから。
 
+## AI エージェントに任せる場合
+
+ユーザーの AI エージェントがこの手順を代行できるよう、配布用のスキルファイルを置いて
+いる: `skills/qigeo-page-review/SKILL.md`（使い方は `skills/README.md`）。エージェントは
+スキルに従って `page_report.py` を実行し、レポートを説明したうえで、**ユーザー本人の
+回答だけ**をシートに記入し、`validate` で検査する。API キー・費用・プライバシーの
+ルールは `docs/user-feedback.md`（この文書）と同じ。
+
 ## 書いてはいけないもの
 
 - 氏名・メールアドレス・電話番号などの連絡先（`tester` は匿名 ID か役割だけ）。

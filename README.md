@@ -537,6 +537,7 @@ query-implied-geo-benchmark/
 - [docs/live-validation-protocol.md](docs/live-validation-protocol.md) — ライブ検証プロトコル（CBX ページのベースライン計測・固定プール比較・公開後 L2 設計・QI-GEO 接続設計・QI-GEO 実装/検証記録 §11）
 - [docs/cli-guide.md](docs/cli-guide.md) — CLI ガイド（全コマンドの入力・出力・保存先・費用・終了コード）
 - [docs/user-feedback.md](docs/user-feedback.md) — ユーザーフィードバックの手順と形式（issue #40・protocol §13.5。`configs/user-feedback-template.yaml`・`configs/user-feedback-example.yaml`・`benchmarks/live/user_feedback.py`）
+- [skills/qigeo-page-review/SKILL.md](skills/qigeo-page-review/SKILL.md) — ユーザーの AI エージェント向けのスキル（ページ評価・フィードバックの記入。使い方は [skills/README.md](skills/README.md)）
 - [docs/owner-runbook.md](docs/owner-runbook.md) — オーナー向けランブック（オフライン確認・費用の安い順の実測メニュー・人手レビュー/H1 人手判定・結果の読み方・トラブル対処）
 - [documents/live-validation-checklist.md](documents/live-validation-checklist.md) — ライブ検証（issue #1〜#7）の完了状況・実測値・未実施事項・混入チェック
 - [documents/qi-geo-checklist.md](documents/qi-geo-checklist.md) — QI-GEO 実装フェーズ（issue #8〜#13・#15・#16、トラッキング #14）、次期検証（issue #17〜#22、トラッキング #23）、恒久対応フェーズ（issue #30〜#34、トラッキング #35）の完了状況・根拠・費用合計（7.58959575 USD）・未実施事項・混入チェック

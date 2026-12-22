@@ -122,6 +122,7 @@ flowchart TD
 - `documents/schedule.md` — 直列タスク計画（E1〜E21、QI-GEO Q1〜Q6・Q4.5・Q4.6、次期検証 R1〜R6、恒久対応 S1〜S5）
 - `docs/live-validation-protocol.md` — ライブ検証プロトコル 第 7 版（§1〜§10 設計と結果、§9.5.4 H3/H4 の事前登録、§11 実装・検証記録、§11.10 保護セクションのレビュー、§11.11 人手 H1 判定、§12 GEO-Bench QI-GEO 再現、§13 検証設計の再構築）
 - `docs/user-feedback.md` — ユーザーフィードバックの手順と形式（#40・protocol §13.5。`configs/user-feedback-template.yaml`・`configs/user-feedback-example.yaml`・`benchmarks/live/user_feedback.py`）
+- `skills/qigeo-page-review/SKILL.md` — ユーザーの AI エージェント向けの配布用スキル（ページ評価の実行・説明・フィードバックの記入と検査）。使い方は `skills/README.md`
 - `docs/owner-runbook.md` — オーナー向けの 1 枚手引き（オフライン確認、費用の安い順の実測メニュー、任意 URL の汎用ページ評価 `benchmarks/live/page_report.py`、人手レビュー/H1 人手判定、結果の読み方、トラブル対処）
 - `docs/cli-guide.md` — CLI ガイド（各コマンドの入力・出力・保存先・費用・終了コードの一覧）
 - `documents/qi-geo-checklist.md` — QI-GEO 実装（#8〜#16）・次期検証（#17〜#22）・恒久対応（#30〜#35）の完了確認・費用・混入チェック
@@ -232,6 +233,7 @@ uv run python benchmarks/live/user_feedback.py summarize experiments/user_feedba
 
 | 保護セクションのレビューを 1 名でクローズ（#25、2026-12-22） | 残っていた 2 名目のレビューは行わない判断（3 件とも reject で適用する提案が無いため）。protocol §11.10.10 の記録を「1 名の判定で完了」とし、#25 をクローズ | コード・文書の実質変更なし（§11.10.10 の残タスク欄のみ更新）。費用 $0 |
 
+| ユーザーの AI エージェント向けスキルを作成（#40、2026-12-22） | `skills/qigeo-page-review/SKILL.md`（Agent Skills 形式。ユーザーの許可確認・API キー・費用の同意・代筆禁止・シート記入・`validate`/`summarize`・限界の説明を手順化）、`skills/README.md`（スキルの渡し方・依頼テンプレート）。`docs/user-feedback.md` に「AI エージェントに任せる場合」、`AGENTS.md` §4、`README.md` §13 | 費用 0 USD・API 呼び出しなし。`check_docs_consistency` 17 documents・0 violations |
 | ユーザーフィードバックの形式を作成（#40、2026-12-22） | オーナー判断「ユーザー側に実際に使ってもらいフィードバックをもらう形にする」を採り、フィードバックの形式と道具を作成: `configs/user-feedback-template.yaml`（記入シート、schema version 1）、`configs/user-feedback-example.yaml`（架空のサンプルページの記入例）、`docs/user-feedback.md`（手順・項目・選択肢・記入ルール・集計の読み方）、`benchmarks/live/user_feedback.py`（`validate` / `summarize`、LLM なし・費用 0）、`tests/unit/test_user_feedback.py` 15 件。記録は 3 層（§2 推定検索意図・§4 不足・§5 追記案）の項目別判定 + `missed_intents` / `actual_queries` + `overall`。protocol §13.5、§13.4 に 6〜8（対象・人数、受け渡し、使い方）を追加。`docs/cli-guide.md` §11、`AGENTS.md` §3.4/§3.5/§4/§5/§6 | 費用 0 USD・API 呼び出しなし。`pytest -q` 1002 passed、`check_docs_consistency` 17 documents・0 violations |
 | 対象文書の抽象化の決定（#40、2026-12-22） | オーナー判断「このツールは公開しているので、固有のサイトなどは使わず抽象化する」を採り、`docs/live-validation-protocol.md` §13.3(a) を抽象化・合成の評価文書に書き換えた（実在のサイト・商品名・GSC の実クエリを使わない。CBX・CBD の既存データは当時の記録として残し、新設計には使わない）。§13.3(c) の実 GSE は抽象文書では測らない（公開ページを持つ場合の任意の追加として #43・#44 に分離）。§13.4 の 1 は決定済みにし、残る判断を「抽象文書の題材・本数」に更新 | 費用 0 USD、API 呼び出しなし。`check_docs_consistency` 0 violations |
 | 未実施項目の issue 化（#41〜#44、2026-12-22） | 「未実施のまま残しているもの（issue なし）」のうち未着手・実施待ちの 4 件を起票: #41 QI-GEO の手法・プロンプトの見直し（段階 05〜08、#40 の結果を見てから）、#42 GEO-Bench QI-GEO 再現の追試（件数 100・反復・独立 judge、費用目安 約 14 USD〜）、#43 他サービス（Perplexity・Gemini）横断の引用計測（API キー・契約待ち）、#44 L2 公開後計測の再構築（#40 の設計確定後）。`AGENTS.md` §3.4・§3.5・`documents/schedule.md` §2.3（S10〜S13 を未完了で追加） | コード変更なし・費用 0 USD。`check_docs_consistency` 0 violations。行わない判断/スコープ外の項目（H1 2 名目・保護セクション 2 名目・H2 独立 2 回目・実請求額確認）は issue にしない |
