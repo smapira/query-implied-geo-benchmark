@@ -125,6 +125,7 @@ uv run python benchmarks/live/qi_geo_review.py export --run-id <run_id> --dry-ru
 uv run python benchmarks/live/qi_geo_review.py apply --run-id <run_id> --dry-run
 ```
 
+- 同じ手順は `make review-export RUN_ID=...` と `make review-apply RUN_ID=...` でも実行できる。
 - 出力: `experiments/<run_id>/qi_geo_review.yaml` と `experiments/<run_id>/cbx_candidate_<run_id>.txt`。
 - `apply` は `approve` だけを適用し、ガードレール（数値・引用・URL・出典の創作禁止、grounding 必須、局所性）で拒否した件数は `guardrail_blocked` に出る。保護セクションの提案は 1 名の承認で適用しない（2 名で独立に確認し、不一致は協議して `note` に残す）。
 - 候補文書はサイト側の別リポジトリのコンテンツゲートへ渡す。本番記事はこのリポジトリから編集しない。
@@ -144,6 +145,7 @@ uv run python benchmarks/live/qi_geo_h1_human.py score --run-id <run_id> \
   --llm-judgments experiments/<run_id>/results.jsonl
 ```
 
+- 同じ手順は `make h1-human-export RUN_ID=... REVIEWER=1|2` と `make h1-human-score RUN_ID=...` でも実行できる。
 - 出力: `experiments/<run_id>/qi_geo_h1_human_r1.csv` / `_r2.csv`、`qi_geo_h1_human_candidates.md`、`qi_geo_h1_human_score.json`、`qi_geo_h1_human_report.md`。
 - シートは出所・条件名・LLM 判定・仮説を含まない盲検形式で、行の並びは固定 seed でシャッフルされる。評価者には自分のシートと候補一覧だけを渡す。
 - `score` は評価者別カバレッジ、一致率、Cohen's κ、不一致項目、source 別内訳、H1 基準（§9.5.1 の 50% 以上）への当てはめ（参考値）を出す。判定基準は結果を見てから変えない。

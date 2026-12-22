@@ -23,7 +23,7 @@
 | `benchmarks/live/pool_runner.py` | 固定候補プールでの GEO 比較（H2） | config YAML + クエリ YAML（任意で `review_file`） | `manifest.json`, `results.jsonl`, `report.md`, `optimized_documents/`, `qi_geo/` | パイロット約 $0.12（上限 1）、本実験約 $1.31（上限 5） | `make h2` / `make h2-full` |
 | `benchmarks/live/qi_geo_h1.py` | H1（クエリなしの意図推定）の評価 | config YAML + `--queries`（任意） | `manifest.json`, `results.jsonl`, `report.md`, `optimized_document.txt`, `qi_geo/` | 約 $0.16〜0.25（上限 1） | `make h1` |
 | `benchmarks/live/qi_geo_review.py` | 保護セクション編集案のレビューキュー出力・適用 | `--run-id` | `qi_geo_review.yaml`, `cbx_candidate_<run_id>.txt` | 0（LLM なし） | `make review-export` / `review-apply` |
-| `benchmarks/live/qi_geo_h1_human.py` | H1 の人手判定シート出力・κ 集計 | `--run-id`, `--reviewer` | `qi_geo_h1_human_r<reviewer>.csv`, `qi_geo_h1_human_candidates.md`, `qi_geo_h1_human_score.json`, `qi_geo_h1_human_report.md` | 0（LLM なし） | `make h1-human-export`（score は直接） |
+| `benchmarks/live/qi_geo_h1_human.py` | H1 の人手判定シート出力・κ 集計 | `--run-id`, `--reviewer` | `qi_geo_h1_human_r<reviewer>.csv`, `qi_geo_h1_human_candidates.md`, `qi_geo_h1_human_score.json`, `qi_geo_h1_human_report.md` | 0（LLM なし） | `make h1-human-export` / `make h1-human-score` |
 | `benchmarks/live/page_report.py` | 任意 URL のページ評価（QI-GEO 推定意図・引用状況・改善提案） | `--url` + 任意のクエリ | `page_manifest.json`, `page_results.jsonl`, `page_report.md`, `optimized_document.txt`, `qi_geo/` | ページ次第。例: 記事ページ `--live --optimize` 約 $0.13、トップページ 約 $0.05（上限 0.5） | `make page` / `page-live` / `page-full` |
 
 ## 1. `tools/doctor.py`（環境・機構の診断）
@@ -91,7 +91,7 @@
 |---|---|---|
 | 環境の確認 | `make doctor` → `make doctor-online` | 0 → 約 $0.03 |
 | 任意ページの評価 | `make page URL=...`（無料・ページ取得のみ）→ `make page-full URL=...`（QI-GEO 推定意図 + 引用状況 + 改善提案） | 0 → 約 $0.05〜0.3 |
-| H1 | `make h1`（LLM 判定）→ `make h1-human-export RUN_ID=... REVIEWER=1` と `2` → 2 名が記入 → `uv run python benchmarks/live/qi_geo_h1_human.py score --run-id <id>` | 約 $0.16 + 0 |
+| H1 | `make h1`（LLM 判定）→ `make h1-human-export RUN_ID=... REVIEWER=1` と `2` → 2 名が記入 → `make h1-human-score RUN_ID=...` | 約 $0.16 + 0 |
 | H2 | `make h2`（パイロット）→ `make h2-full`（本実験） | 約 $0.12 → 約 $1.31 |
 | GEO-Bench 再現 | `make geobench-dry` → `make geobench-pilot` → `make geobench` | 0 → 約 $0.86 → 約 $4.16（上限 15） |
 | 保護セクションのレビュー | `make review-export RUN_ID=...` → 人が `decision: approve/reject` → `make review-apply RUN_ID=...` → `review_file` を設定して H2/H1 を再計測 | 0（再計測は H2 と同じ） |

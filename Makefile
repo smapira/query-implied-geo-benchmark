@@ -24,7 +24,7 @@ PAGE_FLAGS = $(QUERIES_FLAG) $(EXTRA)
 .PHONY: help verify lint fmt test doctor doctor-online \
         page page-dry page-live page-full \
         h1 h2 h2-full geobench-dry geobench-pilot geobench \
-        review-export review-apply h1-human-export
+        review-export review-apply h1-human-export h1-human-score
 
 help:
 	@printf '%s\n' \
@@ -48,6 +48,7 @@ help:
 	  '  make review-export RUN_ID=...   保護セクション編集のレビューキューを書き出す' \
 	  '  make review-apply RUN_ID=...    承認済み（approve）の追記を候補文書に適用' \
 	  '  make h1-human-export RUN_ID=... REVIEWER=1   H1 の人手判定シート（盲検 CSV と候補一覧）' \
+	  '  make h1-human-score RUN_ID=...   記入済み 2 名分のシートからカバレッジ・Cohen κ を集計' \
 	  '' \
 	  'Options: QUERIES=file.yaml  EXTRA="--heading-baseline"  RUN_ID=<run_id>  REVIEWER=1|2' \
 	  'Docs: docs/owner-runbook.md'
@@ -138,3 +139,7 @@ h1-human-export:
 	@test -n "$(RUN_ID)" || { echo 'usage: make h1-human-export RUN_ID=20261221T... REVIEWER=1'; exit 1; }
 	@test -n "$(REVIEWER)" || { echo 'usage: make h1-human-export RUN_ID=20261221T... REVIEWER=1'; exit 1; }
 	$(PYTHON) benchmarks/live/qi_geo_h1_human.py export --run-id "$(RUN_ID)" --reviewer "$(REVIEWER)"
+
+h1-human-score:
+	@test -n "$(RUN_ID)" || { echo 'usage: make h1-human-score RUN_ID=20261221T...'; exit 1; }
+	$(PYTHON) benchmarks/live/qi_geo_h1_human.py score --run-id "$(RUN_ID)"
