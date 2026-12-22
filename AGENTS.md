@@ -92,19 +92,19 @@ flowchart TD
 - #26・#39: L2 公開後計測と検証サイトへの接続（not planned でクローズし再構築。候補文書が弱く #38 後も数値が改善しないため、protocol §11.12.3）
 - #27: H2 固定プール本実験の独立 2 回目（実施しない。1 回目と #38 後の 2 回とも改善の証拠なし）
 - #37: 計測の穴を塞ぐ（protocol §11.12.3 に計測の整理を記録。固定プールは `pawc` で見る・引用は `page_report --live --force-search` と L2 で測る・`review_file` 再計測は承認 0 件のため実施しない・H1 人手判定は 1 名の参考値・L2 はクローズ）
+- #25: 保護セクション編集提案の実レビューと候補文書作成（オーナー 1 名の判定で 3 件とも reject。候補文書は自動採用 1 件のみで作成。2 名目のレビューは行わない判断でクローズ。protocol §11.10.10）
 - #24: H1 人手判定（評価者 1 名で実施・完了。covered = 1 が 7/17 = 41.2%、基準 50% 未満。2 名目・κ は行わない。protocol §11.11.7）
 - #30〜#35: 恒久対応フェーズ S1〜S5（ドキュメント整合チェック、`doctor.py` と runbook、承認済み編集を計測に反映する `review_file`、GEO-Bench 上での QI-GEO 再現実験、QA と最終整備）。トラッキング #35（S1〜S5 すべて完了）
 - #38: QI-GEO の弱点修正（段階 05 拡張の（概念, 出所ノード）重複判定、段階 06 複合概念の既出除外、段階 07 アンカー分散選択、段階 08 `安全` 追加・見出し階層/追記文/ギャップ根拠の照合・保護時も `claim_check` を実行して記録）。H1 再測定 `20261222T135035Z-64eb8a7b`（1/17 = 5.9%、不支持）、H2 再測定 `20261222T135241Z-db44cc5e`（5 評価クエリ、`qi_geo` 0.8230 vs `identity` 0.8353、mean_gain −0.0123、95% CI [−0.1033, +0.1068]、改善の証拠なし）。protocol §11.1.3・§11.12
 - #36: `page_report --live` で回答モデルが `web_search` を呼ばず引用を測れない問題（`--force-search` を追加。`tool_choice: {"type": "web_search"}` を指定。トップページ実測 `20261222T120847Z-57c82447` で 5/5 回答が検索、対象 URL 引用 0/5、0.105 USD）
 
 オープン:
-- #25 保護セクション編集提案の 2 名レビューと候補文書作成（$0、`human-action`。実レビューは 1 名で 3 件とも reject、protocol §11.10.10）
 - #28 H3/H4 本格検証の設計と実施（`human-action`）
 - #29 `web_search` 実請求額の確認と pricing 前提の確定（$0、`human-action`）
 
 ### 3.5 次に優先する未実施項目
 
-1. 人手・承認待ち（並行可）: #25 保護セクションの実レビュー → #29 実請求額の確認 → #28 H3/H4 本格検証（L2 はクローズし再構築待ち）
+1. 人手・承認待ち（並行可）: #29 実請求額の確認 → #28 H3/H4 本格検証（L2 はクローズし再構築待ち）
 2. GEO-Bench 再現（完了済み、追試は issue 未作成）の延長: 件数・反復・主観サンプルを増やす追試（`limit: 30` → 100、複数回実行、独立 judge）。30 件・主観 5 件・1 回実行の結果は CI が 0 を含み結論不能のまま
 
 ## 4. 主要ドキュメント
@@ -212,5 +212,7 @@ uv run python benchmarks/live/page_report.py --url https://example.com/page --li
 | QI-GEO の弱点修正の再測定（#38、2026-12-22） | worker（隔離 worktree）の実装をレビューし `e1edeea` でコミット。H1 再測定 `20261222T135035Z-64eb8a7b`（0.166 USD）: 1/17 = 5.9%、不支持、編集 5 試行・自動採用 0・保護 4 件（`claim_check` 2 failed）。H2 再測定 `20261222T135241Z-db44cc5e`（0.901 USD）: 5 評価クエリ、`qi_geo` 0.8230 vs `identity` 0.8353、mean_gain −0.0123（CI [−0.1033, +0.1068]）、改善の証拠なし。protocol §11.12 | `pytest -q` 981 passed、`check_docs_consistency` 0 violations、費用計 1.067 USD（累計 約 9.05 USD） |
 
 | 計測の整理（#37、2026-12-22） | 固定プールは `citation_rate` 1.0 の天井なので H2 は `pawc` と派生指標で見る／引用は `page_report --live --force-search` と L2 で測る（`web_search_calls > 0` の回答だけを分母に）／`review_file` の承認済み編集再計測は #25 で承認 0 件のため実施しない／H1 人手判定は 1 名の参考値（41.2%）／L2（#26・#39）はクローズし再構築、#27 は実施しない。protocol §11.12.3、`documents/schedule.md` S6 完了・S8 クローズ | コード変更なし（ドキュメントのみ）。`check_docs_consistency` 0 violations、`pytest -q` 981 passed |
+
+| 保護セクションのレビューを 1 名でクローズ（#25、2026-12-22） | 残っていた 2 名目のレビューは行わない判断（3 件とも reject で適用する提案が無いため）。protocol §11.10.10 の記録を「1 名の判定で完了」とし、#25 をクローズ | コード・文書の実質変更なし（§11.10.10 の残タスク欄のみ更新）。費用 $0 |
 
 最終検証（2026-12-21、`page_report.py` 追加後、この worktree）: `uv run ruff check .` → All checks passed! / `uv run ruff format --check .` → 108 files already formatted / `uv run pytest -q` → **969 passed**（unit 952 + integration 17）/ `uv run python tools/verify_provenance.py` → OK / `uv run python tools/check_docs_consistency.py` → OK（16 documents、0 violations）/ `uv run python tools/doctor.py` → 結果 ✅ 22 / ❌ 0 / ⏭ 0。追跡ファイル・混入チェックは `documents/qi-geo-checklist.md` §5 を参照（追跡 169 ファイル、新規追跡ファイルは S フェーズの 6 件と `page_report.py` の 3 件、`.agents/skills/qigeo-goal/SKILL.md`、`Makefile`、`docs/cli-guide.md`、実験データ・回答・API キーはコミットしない）。
