@@ -1600,7 +1600,7 @@ def build_report(manifest: Mapping[str, Any]) -> str:
             f"{decisions.get('reject', 0)} 件 / 未承認 {decisions.get('pending', 0)} 件 |"
         )
     lines = [
-        "# QI-GEO H1 パイロットレポート（CBX 記事）",
+        "# QI-GEO H1 パイロットレポート",
         "",
         "| 項目 | 値 |",
         "|---|---|",

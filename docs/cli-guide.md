@@ -51,7 +51,7 @@
 
 ## 5. `benchmarks/live/qi_geo_h1.py`（H1 の評価）
 
-- **入力**: `--config <yaml>`（既定 `configs/live-cbx-qi-geo-h1.yaml`。H3 の拡張言い換え 68 本は `configs/live-cbx-qi-geo-h1-expanded.yaml`）、`--queries <yaml>`（既定は 17 本の主クエリ。H3 の言い換えは `configs/live-cbx-paraphrases.yaml`、拡張セットは `configs/live-cbx-paraphrases-expanded.yaml`）、`--dry-run`。設定に任意で `review_file`。
+- **入力**: `--config <yaml>`（既定 `configs/live-cbx-qi-geo-h1.yaml`。H3 の拡張言い換え 68 本は `configs/live-cbx-qi-geo-h1-expanded.yaml`、H4(a) の CBD ページは `configs/live-cbd-qi-geo-h1.yaml`）、`--queries <yaml>`（既定は 17 本の主クエリ。H3 の言い換えは `configs/live-cbx-paraphrases.yaml`、拡張セットは `configs/live-cbx-paraphrases-expanded.yaml`、CBD ページは `configs/live-cbd-queries.yaml`）、`--dry-run`。設定に任意で `review_file`。
 - **出力**: `manifest.json`、`results.jsonl`（`target_article`・`optimizer`・`coverage`・`validity`・`summary` レコード）、`report.md`（QI-GEO 推定集合・見出し全件・見出し同数・妥当性のカバレッジと事前登録基準の当てはめ）、`optimized_document.txt`、`qi_geo/`。
 
 ## 6. `benchmarks/live/qi_geo_review.py`（保護セクション編集のレビュー）

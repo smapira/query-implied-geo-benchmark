@@ -1,0 +1,71 @@
+# Hand-written query set for the CBD page (H4(a), issue #28, live validation
+# protocol §9.5.4).
+#
+# 17 queries with source: article, written by hand from the CBD page headings
+# and FAQ questions (https://www.thch-vape.shop/guide/substance/cbd, article
+# SHA-256 a889e0f5…, updated 2026-12-20). The page has no GSC query list in
+# the repository, so these are NOT real user queries: they are labelled
+# article-derived (same handling as the 3 source: article entries of
+# configs/live-cbx-queries.yaml).
+#
+# Creation policy: written from the headings, FAQ questions and domain knowledge
+# only, before any QI-GEO output on this page was produced. No QI-GEO output,
+# gap, diagnostic or GSC metric was consulted.
+#
+# Loaded and validated by benchmarks/live/queries.py::load_query_set.
+
+target_url: https://www.thch-vape.shop/guide/substance/cbd
+target_site: https://www.thch-vape.shop
+
+queries:
+  - query: "cbd とは"
+    source: article
+    note: "見出し「CBD（カンナビジオール）とは」「概要」から。物質の基本説明を求める検索"
+  - query: "cbd 成分"
+    source: article
+    note: "見出し「成分名・基本情報」「化学的基本情報」から。成分・化学的基本情報の確認"
+  - query: "cbd 生合成"
+    source: article
+    note: "見出し「生成・由来」「生合成」から。生成経路の確認"
+  - query: "cbd 半合成"
+    source: article
+    note: "見出し「半合成・合成」から。半合成・合成の説明を求める検索"
+  - query: "cbd 分析"
+    source: article
+    note: "見出し「分析・同定」から。分析方法・同定の確認"
+  - query: "cbd coa"
+    source: article
+    note: "見出し「COA」から。分析証明書の確認"
+  - query: "cbd 作用機序"
+    source: article
+    note: "見出し「作用機序」「受容体・酵素」から。作用の仕組みの確認"
+  - query: "cbd エビデンス"
+    source: article
+    note: "見出し「エビデンスレベル」「ヒト研究」から。根拠の強さの確認"
+  - query: "cbd 毒性"
+    source: article
+    note: "見出し「安全性」「毒性」から。毒性の確認"
+  - query: "cbd 薬物相互作用"
+    source: article
+    note: "見出し「薬物相互作用」「特に注意が必要な対象」から。併用時の注意の確認"
+  - query: "cbd と thc の違い"
+    source: article
+    note: "見出し「他のカンナビノイドとの違い」と FAQ「CBDとTHCは同じ物質ですか」から"
+  - query: "cbd 合法"
+    source: article
+    note: "見出し「法的位置づけ」「日本」と FAQ「CBDは日本で合法ですか」から。違法性・合法の確認"
+  - query: "cbd 規制"
+    source: article
+    note: "見出し「法的位置づけ」「規制の経緯（概略）」「海外」から。規制の内容の確認"
+  - query: "cbd 精神作用"
+    source: article
+    note: "FAQ「CBDは精神作用を起こしますか」から。精神作用の有無の確認"
+  - query: "cbd オイル 純度"
+    source: article
+    note: "FAQ「市販のCBDオイルはどれくらい純度ですか」から。市販品の純度の確認"
+  - query: "cbd 市場"
+    source: article
+    note: "見出し「市場・社会動向」「検索動向」から。市場・社会的な動向の確認"
+  - query: "cbd リキッド"
+    source: article
+    note: "見出し「YouTube 動画分析（CBD リキッド の収集 run）」から。リキッド製品の情報を求める検索"

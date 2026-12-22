@@ -31,6 +31,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 CBX_QUERIES_PATH = REPO_ROOT / "configs" / "live-cbx-queries.yaml"
 CBX_PARAPHRASES_PATH = REPO_ROOT / "configs" / "live-cbx-paraphrases.yaml"
 CBX_PARAPHRASES_EXPANDED_PATH = REPO_ROOT / "configs" / "live-cbx-paraphrases-expanded.yaml"
+CBD_QUERIES_PATH = REPO_ROOT / "configs" / "live-cbd-queries.yaml"
 TARGET_URL = "https://www.thch-vape.shop/guide/substance/cbx"
 TARGET_SITE = "https://www.thch-vape.shop"
 
@@ -104,6 +105,25 @@ def test_cbx_query_set_queries_target_the_cbx_page() -> None:
 
     assert all("cbx" in query.casefold() for query in queries)
     assert "cbx とは" in queries
+
+
+def test_cbd_query_set_loads_for_the_cbd_page_as_hand_written_queries() -> None:
+    """configs/live-cbd-queries.yaml は CBD ページ向けの人手クエリ 17 本（article）。"""
+    query_set = load_query_set(CBD_QUERIES_PATH)
+    raw = yaml.safe_load(CBD_QUERIES_PATH.read_text(encoding="utf-8"))
+
+    assert set(raw) == {"target_url", "target_site", "queries"}
+    assert query_set.target_url == "https://www.thch-vape.shop/guide/substance/cbd"
+    assert query_set.target_site == TARGET_SITE
+    assert len(query_set.queries) == 17
+    assert {spec.source for spec in query_set.queries} == {SOURCE_ARTICLE}
+    assert len({spec.query.casefold() for spec in query_set.queries}) == 17
+    assert all("cbd" in spec.query.casefold() for spec in query_set.queries)
+    for entry in raw["queries"]:
+        assert set(entry) == {"query", "source", "note"}
+        assert entry["source"] == SOURCE_ARTICLE
+        assert not set(entry) & set(GSC_METRIC_KEYS)
+        assert not re.search(r"[0-9]", entry["note"]), entry["note"]
 
 
 # --- committed paraphrase query set (issue #18) ---------------------------
