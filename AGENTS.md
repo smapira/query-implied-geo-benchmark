@@ -101,7 +101,7 @@ flowchart TD
 - #28: H3/H4 本格検証の設計と実施（拡張言い換え 68 本の H3a/H3b、CBD ページの H4(a)、OpenAI `web_search` での H4(b)。H3 不支持・H4 は測った範囲で不支持。protocol §9.5.4・§11.13、費用 2.216 USD）
 
 オープン:
-- #40 検証設計の再構築（クエリ・判定・編集）。オーナー判断（2026-12-22）で「検証の設計を作り直す」を採り、設計案を `docs/live-validation-protocol.md` §13 に置いた。対象文書は**固有のサイトを使わず抽象化**で決定済み（§13.3(a)）。残る決めることは §13.4（抽象文書の題材・本数、意図インベントリの作り方、判定の人手、H2 の規模、issue の切り方）
+- #40 検証設計の再構築（クエリ・判定・編集）。オーナー判断（2026-12-22）で「検証の設計を作り直す」を採り、設計案を `docs/live-validation-protocol.md` §13 に置いた。対象文書は**固有のサイトを使わず抽象化**で決定済み（§13.3(a)）。ユーザーに実際に使ってもらいフィードバックをもらう形式を用意（§13.5、`configs/user-feedback-template.yaml`・`docs/user-feedback.md`・`benchmarks/live/user_feedback.py`）。残る決めることは §13.4（抽象文書の題材・本数、意図インベントリの作り方、判定の人手、H2 の規模、issue の切り方、ユーザー体験の対象・人数・受け渡し・使い方）
 - #41 QI-GEO の手法・プロンプトの見直し（段階 05〜08 の設計）。未着手（#40 の結果を見てから着手を決める）
 - #42 GEO-Bench QI-GEO 再現の追試（件数 100・反復・独立 judge）。未実施（予算・順序の判断待ち）
 - #43 他サービス（Perplexity・Gemini）横断の生成AI検索引用計測。未実施（API キー・契約待ち）
@@ -109,7 +109,7 @@ flowchart TD
 
 ### 3.5 次に優先する未実施項目
 
-1. 検証設計の再構築（#40）: オーナー判断（2026-12-22）で「QI-GEO の手法ではなく検証の設計（クエリ・判定・編集）を作り直す」を採用。対象文書は固有のサイトを使わず抽象化した文書にする（同判断）。設計案は `docs/live-validation-protocol.md` §13（§13.2 に現行設計の制限の実測、§13.3 に作り直す設計案、§13.4 に未決のオーナー判断）
+1. 検証設計の再構築（#40）: オーナー判断（2026-12-22）で「QI-GEO の手法ではなく検証の設計（クエリ・判定・編集）を作り直す」を採用。対象文書は固有のサイトを使わず抽象化した文書にする（同判断）。ユーザーに実際に使ってもらいフィードバックをもらう形式を作成（§13.5、`docs/user-feedback.md`）。設計案は `docs/live-validation-protocol.md` §13（§13.2 に現行設計の制限の実測、§13.3 に作り直す設計案、§13.4 に未決のオーナー判断）
 2. GEO-Bench 再現の追試（#42）: 件数・反復・主観サンプルを増やす追試（`limit: 30` → 100、複数回実行、独立 judge）。30 件・主観 5 件・1 回実行の結果は CI が 0 を含み結論不能のまま
 3. QI-GEO の手法・プロンプトの見直し（#41）: #40 の結果を見てから着手を決める（段階 05〜08 の設計）
 4. 他サービス横断の引用計測（#43）: Perplexity・Gemini は API キー・有料契約待ち
@@ -120,7 +120,8 @@ flowchart TD
 - `README.md` — セットアップ・実行方法・構成・原論文との差異
 - `documents/plan.md` — Phase 0〜6 の計画書（ミッション・DoD）
 - `documents/schedule.md` — 直列タスク計画（E1〜E21、QI-GEO Q1〜Q6・Q4.5・Q4.6、次期検証 R1〜R6、恒久対応 S1〜S5）
-- `docs/live-validation-protocol.md` — ライブ検証プロトコル 第 7 版（§1〜§10 設計と結果、§9.5.4 H3/H4 の事前登録、§11 実装・検証記録、§11.10 保護セクションのレビュー、§11.11 人手 H1 判定、§12 GEO-Bench QI-GEO 再現）
+- `docs/live-validation-protocol.md` — ライブ検証プロトコル 第 7 版（§1〜§10 設計と結果、§9.5.4 H3/H4 の事前登録、§11 実装・検証記録、§11.10 保護セクションのレビュー、§11.11 人手 H1 判定、§12 GEO-Bench QI-GEO 再現、§13 検証設計の再構築）
+- `docs/user-feedback.md` — ユーザーフィードバックの手順と形式（#40・protocol §13.5。`configs/user-feedback-template.yaml`・`configs/user-feedback-example.yaml`・`benchmarks/live/user_feedback.py`）
 - `docs/owner-runbook.md` — オーナー向けの 1 枚手引き（オフライン確認、費用の安い順の実測メニュー、任意 URL の汎用ページ評価 `benchmarks/live/page_report.py`、人手レビュー/H1 人手判定、結果の読み方、トラブル対処）
 - `docs/cli-guide.md` — CLI ガイド（各コマンドの入力・出力・保存先・費用・終了コードの一覧）
 - `documents/qi-geo-checklist.md` — QI-GEO 実装（#8〜#16）・次期検証（#17〜#22）・恒久対応（#30〜#35）の完了確認・費用・混入チェック
@@ -173,12 +174,17 @@ uv run python benchmarks/live/page_report.py --url https://example.com/page --li
 uv run python benchmarks/live/page_report.py --url https://example.com/page --optimize # QI-GEO のギャップと追記案（段階 01〜08）
 uv run python benchmarks/live/page_report.py --url https://example.com/page --live --query "実際の検索語" --heading-baseline  # 利用者クエリ + 見出しベースライン（参考値）
 uv run python benchmarks/live/page_report.py --url https://example.com/page --live --dry-run  # 設定と計画の表示（ネットワーク・API なし）
+
+# ユーザーフィードバック（#40・protocol §13.5。費用 0・API 不要）
+uv run python benchmarks/live/user_feedback.py validate experiments/user_feedback/<feedback_id>.yaml
+uv run python benchmarks/live/user_feedback.py summarize experiments/user_feedback/*.yaml --output experiments/user_feedback/summary.md
 ```
 
 ## 6. 運用ルール・制約（必ず守る）
 
 - **作業を始める前・設計を変える前に `.agents/skills/qigeo-goal/SKILL.md` を読む**（QI-GEO のゴールを見失わないためのチェックリスト。H1/H2 など結果が否定的なときに、推定ではなく利用者提供クエリや見出し由来クエリを主役にしてしまう罠を防ぐ）。
 - **コミットしないもの**: API キー等の秘密情報（`.env`）、`experiments/`（生データ・診断・最適化文書・レビュー/盲検シート・キャッシュ）、`.cassettes/`、GSC の生値（表示回数・クリック数・表示順位・取得 JSON）、顧客情報、取得した第三者ページ本文、生成AI検索の回答本文、GEO-Bench のデータ内容（CC BY-SA 4.0）。これらは `experiments/<run_id>/` にのみ保存する。`.gitignore` 済み。
+- **ユーザーフィードバック**: `docs/user-feedback.md` の形式（schema version 1）で記入し、`experiments/user_feedback/` に置く（コミットしない）。氏名・連絡先・公開したくない URL・ページ本文・回答本文はシートに書かない。集計は `benchmarks/live/user_feedback.py summarize`（費用 0）。探索的な材料であり、事前登録された検証の代わりにしない（protocol §13.5）。
 - **本番記事はこのリポジトリから編集しない**。CBX ページの改稿は別リポジトリ・サイト側のコンテンツゲートを通す（protocol §5.1）。
 - **評価用クエリを最適化に渡さない**（データリーク防止）。テストで固定している。
 - **事前登録の判定基準・閾値・クエリセットを結果に合わせて変更しない**（H1: カバレッジ ≥50% かつ見出し比 +20pt、妥当性 ≥70%）。
@@ -226,6 +232,7 @@ uv run python benchmarks/live/page_report.py --url https://example.com/page --li
 
 | 保護セクションのレビューを 1 名でクローズ（#25、2026-12-22） | 残っていた 2 名目のレビューは行わない判断（3 件とも reject で適用する提案が無いため）。protocol §11.10.10 の記録を「1 名の判定で完了」とし、#25 をクローズ | コード・文書の実質変更なし（§11.10.10 の残タスク欄のみ更新）。費用 $0 |
 
+| ユーザーフィードバックの形式を作成（#40、2026-12-22） | オーナー判断「ユーザー側に実際に使ってもらいフィードバックをもらう形にする」を採り、フィードバックの形式と道具を作成: `configs/user-feedback-template.yaml`（記入シート、schema version 1）、`configs/user-feedback-example.yaml`（架空のサンプルページの記入例）、`docs/user-feedback.md`（手順・項目・選択肢・記入ルール・集計の読み方）、`benchmarks/live/user_feedback.py`（`validate` / `summarize`、LLM なし・費用 0）、`tests/unit/test_user_feedback.py` 15 件。記録は 3 層（§2 推定検索意図・§4 不足・§5 追記案）の項目別判定 + `missed_intents` / `actual_queries` + `overall`。protocol §13.5、§13.4 に 6〜8（対象・人数、受け渡し、使い方）を追加。`docs/cli-guide.md` §11、`AGENTS.md` §3.4/§3.5/§4/§5/§6 | 費用 0 USD・API 呼び出しなし。`pytest -q` 1002 passed、`check_docs_consistency` 17 documents・0 violations |
 | 対象文書の抽象化の決定（#40、2026-12-22） | オーナー判断「このツールは公開しているので、固有のサイトなどは使わず抽象化する」を採り、`docs/live-validation-protocol.md` §13.3(a) を抽象化・合成の評価文書に書き換えた（実在のサイト・商品名・GSC の実クエリを使わない。CBX・CBD の既存データは当時の記録として残し、新設計には使わない）。§13.3(c) の実 GSE は抽象文書では測らない（公開ページを持つ場合の任意の追加として #43・#44 に分離）。§13.4 の 1 は決定済みにし、残る判断を「抽象文書の題材・本数」に更新 | 費用 0 USD、API 呼び出しなし。`check_docs_consistency` 0 violations |
 | 未実施項目の issue 化（#41〜#44、2026-12-22） | 「未実施のまま残しているもの（issue なし）」のうち未着手・実施待ちの 4 件を起票: #41 QI-GEO の手法・プロンプトの見直し（段階 05〜08、#40 の結果を見てから）、#42 GEO-Bench QI-GEO 再現の追試（件数 100・反復・独立 judge、費用目安 約 14 USD〜）、#43 他サービス（Perplexity・Gemini）横断の引用計測（API キー・契約待ち）、#44 L2 公開後計測の再構築（#40 の設計確定後）。`AGENTS.md` §3.4・§3.5・`documents/schedule.md` §2.3（S10〜S13 を未完了で追加） | コード変更なし・費用 0 USD。`check_docs_consistency` 0 violations。行わない判断/スコープ外の項目（H1 2 名目・保護セクション 2 名目・H2 独立 2 回目・実請求額確認）は issue にしない |
 | 検証設計の再構築の決定（#40、2026-12-22） | オーナー判断で「検証の設計（クエリ・判定・編集）を作り直す」を採用（QI-GEO の手法・プロンプトは変えない）。`docs/live-validation-protocol.md` §13 に設計案を追記: §13.2 に現行設計の制限（候補数の非対称・n=17 の Wilson CI・編集採用 9/40 = 22.5% と H3b の MDE 0.096・実 GSE 0/15 の CI 上限 21.8%・記事由来の正解データ）、§13.3 に作り直す設計の案（見出しを見ない意図インベントリ n≥50、凍結した QI-GEO 出力への複数判定と κ、同数ベースラインと recall@k、差の CI による判定、編集は供給と効果を分離して承認済み編集を主アームに、実 GSE はスクリーニング→本計測）、§13.4 に未決のオーナー判断。issue #40 を起票。新規 API 呼び出しなし | 費用 0 USD。`pytest -q` 987 passed、`check_docs_consistency` 0 violations。既存の事前登録・結果（§11）は変更なし |

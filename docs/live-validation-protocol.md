@@ -3290,5 +3290,42 @@ uv run python benchmarks/runner.py --config configs/geobench-qi-geo.yaml
 | 3 | 判定の人手を何名出すか | A: 人手 2 名（κ を測る、所要は 30〜50 件 × 2 名）／B: 人手 1 名の参考値 + LLM 複数反復（κ は出さない）／C: LLM のみ（判定者間の一致は測らない） |
 | 4 | H2 の効果測定の規模 | A: 検出力のある固定プール（評価クエリ 約 56 本 × 6 optimizer × n=3、目安 約 4〜6 USD/実行）／B: まず編集収量と人手承認率だけ（0 USD）で、効果は後回し。実 GSE は抽象文書では行わない（§13.3(c)） |
 | 5 | この issue の切り方 | A: 1 本にまとめる／B: クエリ・判定・編集で 3 つの子 issue に分ける |
+| 6 | ユーザー体験の対象と人数（§13.5） | A: 外部の利用者 3 名から始める／B: 5〜10 名／C: まずオーナー 1 名のパイロットだけ |
+| 7 | フィードバックの受け渡しと実行環境（§13.5） | A: 利用者が自分の環境で実行し YAML を返す（API キーは利用者負担）／B: オーナー（または私）が代わりに実行して `page_report.md` を共有し、利用者は記入だけ／C: 両方 |
+| 8 | フィードバックを新しい設計にどう使うか（§13.5） | A: 意図インベントリ（§13.3(a)）の材料と、層ごとの判定の参考にする／B: 定性の参考として併記するだけ／C: 使わず公開レポートにだけ使う |
 
 新規の API 呼び出しはまだ行っていない（この節の執筆まで費用 0 USD）。
+
+### 13.5 ユーザーに実際に使ってもらいフィードバックをもらう（2026-12-22 オーナー判断）
+
+オーナー判断（2026-12-22）: 残る設計判断はオーナーだけで決めず、**ユーザー側に
+実際に使ってもらい、フィードバックをもらう形にする**。そのための形式と手順を
+用意した。
+
+- **形式**: 1 ページ・1 run につき YAML 1 枚（schema version 1）。
+  - 雛形 `configs/user-feedback-template.yaml`（コメント付きの記入シート）
+  - 記入例 `configs/user-feedback-example.yaml`（架空のサンプルページ）
+  - 手順・項目・選択肢・記入ルール `docs/user-feedback.md`
+  - 検査・集計 `benchmarks/live/user_feedback.py`（`validate` / `summarize`、LLM なし・
+    費用 0・ネットワーク不要）
+- **何を聞くか**（レポートの 3 層に対応）: (i) §2 推定検索意図ごとに「その文書が
+  答えるべき意図か（`is_intent`）」「実際の利用者が検索しそうか（`would_search`）」
+  「見出し・FAQ に既にあるか（`already_in_headings`）」、(ii) §4 不足ごとに
+  「文書に根拠があるか（`grounded`）」「既に書かれているか（`already_present`）」
+  「足りない情報か（`is_missing`）」、(iii) §5 追記案ごとに「そのまま使えるか
+  （`decision`: approve / reject / unsure）」と理由（`reason`: grounded / rewording /
+  not_in_article / fabricated_number_or_citation / protected_section / off_topic /
+  other）、(iv) 自由記述として、ツールが出さなかった意図（`missed_intents`）、実際に
+  使いそうな検索語（`actual_queries`）、全体の有用性（`overall.usefulness` 1〜5、
+  `would_use_again`、`most_useful_layer`）と感想。
+- **使い方の位置づけ**: 探索的な材料。少人数・定性であり、事前登録された統計的検証
+  ではない（確定した基準は §13.3 で別に事前登録する）。`missed_intents` と
+  `actual_queries` は見出し・FAQ を見ずに作る意図インベントリ（§13.3(a)）の材料に
+  なるが、フィードバックから得た語をそのまま正解データにすると後知恵になるため、
+  使う場合は事前登録の前に固定し、フィードバックとは別の集合として記録する。
+- **取り扱い**: 氏名・連絡先・公開したくない URL・ページ本文・回答本文はシートに
+  書かない（`tester` は匿名 ID か役割、`run_id` と `target_kind` だけ）。シートは
+  `experiments/user_feedback/` に置きコミットしない（`.gitignore` 対象）。公開する
+  のは集計結果だけ。
+- **まだ決めていないこと**: ユーザーの対象と人数、実行環境と受け渡し、フィードバック
+  の使い方（§13.4 の 6〜8）。

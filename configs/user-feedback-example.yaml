@@ -1,0 +1,53 @@
+# ユーザーフィードバックの記入例（架空のサンプルページ。実在のサイト・商品ではない）
+# 形式の確認用。docs/user-feedback.md から参照する。
+schema_version: 1
+
+feedback_id: "example-001"
+date: "2026-12-23"
+tester: "example-tester"
+role: "content_editor"
+run_id: "20261223T000000Z-00000000"
+tool_commit: "unknown"
+
+usage:
+  target_kind: "sample"
+  flags: ["optimize"]
+  page_public: false
+
+overall:
+  usefulness: 4
+  would_use_again: "yes"
+  most_useful_layer: "intents"
+  comment: "推定検索意図は参考になった。追記案はもう少し根拠が欲しい。"
+
+intents:
+  - item: 1
+    text: "架空の素材Xの安全性"
+    is_intent: "yes"
+    would_search: "yes"
+    already_in_headings: "no"
+    note: "記事に無い観点だった"
+  - item: 2
+    text: "架空の素材Xの市場規模"
+    is_intent: "partial"
+    would_search: "unsure"
+    already_in_headings: "yes"
+    note: "見出しに近い"
+gaps:
+  - item: 1
+    text: "素材Xの安全性試験の結果"
+    grounded: "yes"
+    already_present: "no"
+    is_missing: "yes"
+    note: ""
+proposals:
+  - item: 1
+    text: "素材Xの安全性試験については、本ページの調査範囲では確認できていない。"
+    decision: "approve"
+    reason: "grounded"
+    note: "記事の範囲を超えない"
+missed_intents:
+  - "素材Xの原料の産地"
+actual_queries:
+  - "素材X 安全性"
+other_comments: "推定検索意図の番号がレポートと対応していて分かりやすい。"

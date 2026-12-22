@@ -1,0 +1,64 @@
+# QI-GEO ページ評価ツール ユーザーフィードバック記入シート（#40、protocol §13.5）
+#
+# 使い方:
+#   1. このファイルをコピーして experiments/user_feedback/<feedback_id>.yaml にする
+#      （experiments/ は .gitignore 対象。フィードバックはコミットしない）。
+#   2. 評価したページの experiments/<run_id>/page_report.md を見ながら記入する。
+#   3. 次のコマンドで形式を検査・集計できる（費用 0・API 不要）:
+#        uv run python benchmarks/live/user_feedback.py validate experiments/user_feedback/<feedback_id>.yaml
+#        uv run python benchmarks/live/user_feedback.py summarize experiments/user_feedback/*.yaml
+#   詳しい説明と選択肢の意味は docs/user-feedback.md。
+#
+# 書いてはいけないもの: 氏名・メールアドレスなどの連絡先、公開したくない URL、
+# ページ本文・回答本文・個人情報。tester は匿名 ID か役割だけにする。
+# 例: configs/user-feedback-example.yaml（架空のサンプルページの記入例）
+
+schema_version: 1
+
+# --- 記録の識別 ---
+feedback_id: "sample-001"        # 任意の ID（ファイル名と合わせる）
+date: "YYYY-MM-DD"               # 記入日（例: 2026-12-23）
+tester: "anonymous-1"            # 匿名 ID または役割（氏名・連絡先は書かない）
+role: "other"                    # 例: content_editor / marketer / engineer / other
+run_id: "experiments/<run_id>"   # page_report の出力にある run_id
+tool_commit: "unknown"           # 使ったリポジトリの git short sha（分からなければ unknown）
+
+# --- 使った評価の記録 ---
+usage:
+  target_kind: "sample"          # own_page | public_page | sample | other
+  flags: ["optimize"]            # 付けたフラグ: optimize / live / force_search / heading_baseline
+  page_public: false             # 対象ページが公開されているか（true / false）
+
+# --- 全体の印象 ---
+overall:
+  usefulness: 3                  # 1（役に立たない）〜 5（とても役に立つ）の整数
+  would_use_again: "unsure"      # yes | no | unsure
+  most_useful_layer: "unsure"    # intents | gaps | proposals | none | unsure
+  comment: ""                    # 自由記述（1〜3 文）
+
+# --- 層ごとの評価（レポートの番号 # に対応。無い層は空リスト []） ---
+intents:                         # レポート §2 推定検索意図
+  - item: 1
+    text: ""                     # 任意: レポートから短く引用
+    is_intent: "unsure"          # このページが答えるべき意図か（yes | no | partial | unsure）
+    would_search: "unsure"       # 実際の利用者が検索しそうか（yes | no | partial | unsure）
+    already_in_headings: "unsure" # 見出し・FAQ に既にある内容か（yes | no | partial | unsure）
+    note: ""
+gaps:                            # レポート §4 推定された不足
+  - item: 1
+    text: ""
+    grounded: "unsure"           # 文書に根拠があるか・事実の創作が無いか（yes | no | partial | unsure）
+    already_present: "unsure"    # 既に書かれている内容か（yes | no | partial | unsure）
+    is_missing: "unsure"         # 足りない情報か（yes | no | partial | unsure）
+    note: ""
+proposals:                       # レポート §5 追記案（--optimize のとき）
+  - item: 1
+    text: ""
+    decision: "unsure"           # approve | reject | unsure
+    reason: "other"              # approve/reject の理由（1 つ。下の一覧）
+    note: ""
+
+# --- ツールが出さなかったもの・実際の利用者の観点（自由記述） ---
+missed_intents: []               # 例: ["このページが答えるべきだと思うがツールが出さなかった意図"]
+actual_queries: []               # 例: ["実際にこのページに来る人が使いそうな検索語"]
+other_comments: ""               # ツール全体への要望など

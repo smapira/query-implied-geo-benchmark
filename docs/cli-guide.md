@@ -25,6 +25,7 @@
 | `benchmarks/live/qi_geo_review.py` | 保護セクション編集案のレビューキュー出力・適用 | `--run-id` | `qi_geo_review.yaml`, `cbx_candidate_<run_id>.txt` | 0（LLM なし） | `make review-export` / `review-apply` |
 | `benchmarks/live/qi_geo_h1_human.py` | H1 の人手判定シート出力・κ 集計 | `--run-id`, `--reviewer` | `qi_geo_h1_human_r<reviewer>.csv`, `qi_geo_h1_human_candidates.md`, `qi_geo_h1_human_score.json`, `qi_geo_h1_human_report.md` | 0（LLM なし） | `make h1-human-export` / `make h1-human-score` |
 | `benchmarks/live/page_report.py` | 任意 URL のページ評価（QI-GEO 推定意図・引用状況・改善提案） | `--url` + 任意のクエリ | `page_manifest.json`, `page_results.jsonl`, `page_report.md`, `optimized_document.txt`, `qi_geo/` | ページ次第。例: 記事ページ `--live --optimize` 約 $0.13、トップページ 約 $0.05（上限 0.5） | `make page` / `page-live` / `page-full` |
+| `benchmarks/live/user_feedback.py` | ユーザーフィードバックシートの形式検査・集計（#40） | YAML シート（`configs/user-feedback-template.yaml` をコピーして記入） | `--output <path>` で Markdown 集計（既定は標準出力） | 0（LLM なし） | — |
 
 ## 1. `tools/doctor.py`（環境・機構の診断）
 
@@ -86,7 +87,14 @@
 - **`results.jsonl`**: 1 行 1 JSON で、書き込みごとに flush される（落ちても途中まで読める）。`type` フィールドで種類を見分ける。
 - **`report.md`**（`page_report.md` など）: 人間向けの要約。表の見出しと、数値の定義は各ドキュメント（`docs/live-validation-protocol.md` §10・`docs/reproduction-protocol.md`）に合わせている。
 
-## 11. よく使う組み合わせ
+## 11. `benchmarks/live/user_feedback.py`（ユーザーフィードバック）
+
+- `validate <yaml>...`: 記入シートを schema version 1 で検査し、`OK: <path>` を出す。違反があれば `error:` を stderr に出して終了コード 1。
+- `summarize <yaml>... [--output <path>]`: 複数シートを Markdown に集計する（全体の印象、§2 推定検索意図・§4 不足・§5 追記案の件数、approve 率と理由、`missed_intents`・`actual_queries`、自由記述、読み方と限界）。`--output` を付けるとファイルに書く。
+- **入力**: `configs/user-feedback-template.yaml` をコピーして記入した YAML（`experiments/user_feedback/<feedback_id>.yaml`、非コミット）。形式・項目・選択肢・記入ルールは `docs/user-feedback.md`、記入例は `configs/user-feedback-example.yaml`。
+- **LLM なし・費用 0・ネットワーク不要**。個人情報と公開したくない URL はシートに書かない（`docs/user-feedback.md`）。
+
+## 12. よく使う組み合わせ
 
 | 目的 | 順番 | 費用目安 |
 |---|---|---|
