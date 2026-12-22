@@ -113,7 +113,7 @@ def test_parse_qi_geo_section_defaults_and_values() -> None:
     assert parsed.config.max_gaps == 3
     assert parsed.diagnostics is False
 
-    for bad in ("x", {"unknown": 1}, {"max_gaps": 0}, {"diagnostics": "yes"}):
+    for bad in ("x", {"unknown": 1}, {"max_gaps": 0}, {"max_intents": 0}, {"diagnostics": "yes"}):
         with pytest.raises(QiGeoSectionError):
             parse_qi_geo_section(bad)
 

@@ -5,8 +5,9 @@ them only when a ``diagnostics_dir`` is configured (expected to be under
 ``experiments/`` per protocol §9.2). ``diagnostics_dir=None`` writes nothing.
 Each run writes one JSON file at
 ``<diagnostics_dir>/qi_geo/<sanitized source_id>.json`` containing blocks,
-coreference, relations, KG mapping, expansion, gaps, ranking, edit attempts
-and diffs, guardrail checks, discard reasons, and LLM call counts/usage.
+coreference, relations, KG mapping, expansion, intents, gaps, ranking, edit
+attempts and diffs, guardrail checks, discard reasons, and LLM call
+counts/usage.
 :class:`QiGeoOptimizer.optimize` still returns a
 :class:`~qigeo.optimizers.base.Document`.
 """
@@ -27,6 +28,7 @@ from qigeo.optimizers.qi_geo.coref import CoreferenceResult
 from qigeo.optimizers.qi_geo.edits import AnchoredEditResult
 from qigeo.optimizers.qi_geo.expansion import GraphExpansionResult
 from qigeo.optimizers.qi_geo.gaps import InformationGapResult
+from qigeo.optimizers.qi_geo.intents import SearchIntentResult
 from qigeo.optimizers.qi_geo.mapping import KnowledgeGraphMappingResult
 from qigeo.optimizers.qi_geo.ranking import GapRankingResult
 from qigeo.optimizers.qi_geo.relations import RelationExtractionResult
@@ -47,6 +49,7 @@ class QiGeoDiagnostics:
     relations: RelationExtractionResult
     mapping: KnowledgeGraphMappingResult
     expansion: GraphExpansionResult
+    intents: SearchIntentResult
     gaps: InformationGapResult
     ranking: GapRankingResult
     edits: AnchoredEditResult
@@ -72,6 +75,7 @@ class QiGeoDiagnostics:
             "relations": self.relations.to_dict(),
             "mapping": self.mapping.to_dict(),
             "expansion": self.expansion.to_dict(),
+            "intents": self.intents.to_dict(),
             "gaps": self.gaps.to_dict(),
             "ranking": self.ranking.to_dict(),
             "edits": self.edits.to_dict(),

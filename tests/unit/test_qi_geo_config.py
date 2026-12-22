@@ -18,6 +18,7 @@ def test_default_config_matches_protocol_table() -> None:
     assert config.chunk_chars == 8000
     assert config.chunk_overlap_chars == 500
     assert config.max_expansion_terms == 20
+    assert config.max_intents == 5
     assert config.max_gaps == 5
     assert config.max_edits == 5
     assert config.max_tokens_per_call == 1024
@@ -36,6 +37,7 @@ def test_parse_config_applies_defaults_and_overrides() -> None:
             "chunk_chars": 4000,
             "chunk_overlap_chars": 100,
             "max_expansion_terms": 7,
+            "max_intents": 3,
             "max_gaps": 3,
             "max_edits": 2,
             "max_tokens_per_call": 512,
@@ -49,6 +51,7 @@ def test_parse_config_applies_defaults_and_overrides() -> None:
     assert config.chunk_chars == 4000
     assert config.chunk_overlap_chars == 100
     assert config.max_expansion_terms == 7
+    assert config.max_intents == 3
     assert config.max_gaps == 3
     assert config.max_edits == 2
     assert config.max_tokens_per_call == 512
@@ -88,6 +91,8 @@ def test_config_to_dict_is_json_compatible_round_trip() -> None:
         {"chunk_chars": 100, "chunk_overlap_chars": 100},
         {"chunk_chars": 100, "chunk_overlap_chars": 101},
         {"max_expansion_terms": 0},
+        {"max_intents": 0},
+        {"max_intents": "5"},
         {"max_gaps": 0},
         {"max_edits": 0},
         {"max_tokens_per_call": 0},

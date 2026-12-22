@@ -284,6 +284,19 @@ def _pipeline_responses(addition: str = DOC_ADDITION, *, claim_preserved: bool =
             ]
         }
     )
+    intents = json.dumps(
+        {
+            "intents": [
+                [
+                    "How storage conditions keep the sample dry",
+                    "storage conditions sample dry",
+                    "b0002",
+                    0.8,
+                    "The paragraph mentions the sample is kept dry.",
+                ]
+            ]
+        }
+    )
     gaps = json.dumps(
         {
             "gaps": [
@@ -302,7 +315,7 @@ def _pipeline_responses(addition: str = DOC_ADDITION, *, claim_preserved: bool =
         preserved=claim_preserved,
         differences=[] if claim_preserved else ["synthetic difference"],
     )
-    return [coref, relations, mapping, expansion, gaps, edit, claim]
+    return [coref, relations, mapping, expansion, intents, gaps, edit, claim]
 
 
 # ---------------------------------------------------------------------------
@@ -1539,7 +1552,7 @@ def test_optimizer_writes_diagnostics_with_all_keys_and_usage(tmp_path: Path) ->
 
     result = optimizer.optimize(document, _context())
 
-    assert len(llm.calls) == 7
+    assert len(llm.calls) == 8
     assert result is not document
     assert result.source_id == document.source_id
     extraction = extract_blocks(DOC_TEXT)
@@ -1562,6 +1575,7 @@ def test_optimizer_writes_diagnostics_with_all_keys_and_usage(tmp_path: Path) ->
         "relations",
         "mapping",
         "expansion",
+        "intents",
         "gaps",
         "ranking",
         "edits",
@@ -1575,6 +1589,9 @@ def test_optimizer_writes_diagnostics_with_all_keys_and_usage(tmp_path: Path) ->
     assert data["relations"]["relations"][0]["object"] == "synthetic sample"
     assert data["mapping"]["nodes"][0]["kg_id"] == "kg:person:alice"
     assert data["expansion"]["terms"][0]["concept"] == "storage conditions"
+    assert data["intents"]["intents"][0]["intent"] == "How storage conditions keep the sample dry"
+    assert data["intents"]["intents"][0]["query"] == "storage conditions sample dry"
+    assert data["intents"]["call_records"][0]["status"] == "ok"
     assert data["gaps"]["gaps"][0]["anchor_id"] == "b0002"
     ranked = data["ranking"]["ranked_gaps"][0]
     assert ranked["rank"] == 1
@@ -1605,10 +1622,10 @@ def test_optimizer_writes_diagnostics_with_all_keys_and_usage(tmp_path: Path) ->
         "final_text_chars": len(expected),
     }
     assert data["llm_usage"] == {
-        "call_count": 7,
-        "prompt_tokens": 70,
-        "completion_tokens": 35,
-        "total_tokens": 105,
+        "call_count": 8,
+        "prompt_tokens": 80,
+        "completion_tokens": 40,
+        "total_tokens": 120,
     }
     assert len(list((tmp_path / "qi_geo").iterdir())) == 1
 
@@ -1629,7 +1646,7 @@ def test_optimizer_with_no_valid_edits_returns_original_and_records_discard(
     assert data["edits"]["attempts"][0]["reason"] == "claim_changed"
     assert data["finalization"]["text_changed"] is False
     assert data["finalization"]["edited_anchor_ids"] == []
-    assert data["llm_usage"]["call_count"] == 7
+    assert data["llm_usage"]["call_count"] == 8
 
 
 def test_optimizer_without_diagnostics_dir_writes_nothing(
@@ -1712,7 +1729,7 @@ def test_full_pipeline_prompts_and_arguments_exclude_evaluation_query() -> None:
 
     result = optimizer.optimize(document, _context())
 
-    assert len(llm.calls) == 7
+    assert len(llm.calls) == 8
     serialized_calls = json.dumps(llm.calls, ensure_ascii=False, sort_keys=True)
     assert SECRET_QUERY not in serialized_calls
     for call in llm.calls:

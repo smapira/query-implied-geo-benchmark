@@ -3,10 +3,11 @@
 This implements ``docs/live-validation-protocol.md`` §9.2: stage 01 document
 extraction (deterministic, no LLM), stages 02-03 coreference resolution and
 relation extraction (one LLM call per chunk), stage 04 KG mapping, stage 05
-one-hop graph expansion and coverage mapping, stage 06 information gap
-detection, stage 07 deterministic convergence/relation-importance gap ranking
-(zero LLM calls, top ``max_gaps``), and stage 08 anchored local edits (one LLM
-call per selected gap, at most ``max_edits``) guarded by the §9.6 checks.
+one-hop graph expansion and coverage mapping, stage 05.5 search intent
+inference, stage 06 information gap detection, stage 07 deterministic
+convergence/relation-importance gap ranking (zero LLM calls, top ``max_gaps``),
+and stage 08 anchored local edits (one LLM call per selected gap, at most
+``max_edits``) guarded by the §9.6 checks.
 
 :meth:`QiGeoOptimizer.analyze` runs stages 01-07 and returns in-memory
 diagnostics without writing or editing the caller's document.
@@ -49,6 +50,10 @@ from qigeo.optimizers.qi_geo.expansion import (
 from qigeo.optimizers.qi_geo.gaps import (
     InformationGapResult,
     detect_information_gaps,
+)
+from qigeo.optimizers.qi_geo.intents import (
+    SearchIntentResult,
+    infer_search_intents,
 )
 from qigeo.optimizers.qi_geo.mapping import (
     KnowledgeGraphMappingResult,
@@ -182,6 +187,7 @@ class QiGeoOptimizer:
                 discarded_concepts=(),
                 call_records=(),
             )
+            intents = SearchIntentResult(intents=(), call_records=())
             gaps = InformationGapResult(
                 gaps=(),
                 excluded_covered_concepts=(),
@@ -191,9 +197,9 @@ class QiGeoOptimizer:
             if self._llm is None:
                 raise QiGeoLLMRequiredError(
                     "qi_geo requires an LLM client for stages 02-08 (coreference resolution, "
-                    "relation extraction, KG mapping, graph expansion, gap detection, and local "
-                    "edit validation); pass llm=... to QiGeoOptimizer or "
-                    "get_optimizer('qi_geo', llm=...)."
+                    "relation extraction, KG mapping, graph expansion, search intent "
+                    "inference, gap detection, and local edit validation); pass llm=... to "
+                    "QiGeoOptimizer or get_optimizer('qi_geo', llm=...)."
                 )
             coreference = resolve_coreferences(
                 extraction.blocks,
@@ -218,6 +224,14 @@ class QiGeoOptimizer:
             )
             expansion = expand_graph(
                 mapping,
+                llm=tracker,
+                config=self._config,
+                context=context,
+            )
+            intents = infer_search_intents(
+                extraction.blocks,
+                relations,
+                expansion,
                 llm=tracker,
                 config=self._config,
                 context=context,
@@ -263,6 +277,7 @@ class QiGeoOptimizer:
             relations=relations,
             mapping=mapping,
             expansion=expansion,
+            intents=intents,
             gaps=gaps,
             ranking=ranking,
             edits=edits,

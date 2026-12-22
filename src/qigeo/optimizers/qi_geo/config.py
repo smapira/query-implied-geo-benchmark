@@ -20,6 +20,9 @@ single LLM call. Per stage:
 * 04 KG mapping / 05 graph expansion: compact index/tuple JSON schemas
   (``[["E1", "kg_id", "kg_type"]]`` / short term arrays) so the response
   stays concise for the whole document.
+* 05.5 search intent inference: compact tuple arrays with short rationales for
+  at most ``max_intents`` intents, so the document-level response stays within
+  the same cap.
 * 06 gap detection: at most ``max_gaps`` gaps with one-sentence explanations
   and rationales per chunk.
 * 08 anchored additions: the LLM returns a short addition and grounding list,
@@ -46,6 +49,7 @@ import yaml
 DEFAULT_CHUNK_CHARS = 8000
 DEFAULT_CHUNK_OVERLAP_CHARS = 500
 DEFAULT_MAX_EXPANSION_TERMS = 20
+DEFAULT_MAX_INTENTS = 5
 DEFAULT_MAX_GAPS = 5
 DEFAULT_MAX_EDITS = 5
 DEFAULT_MAX_TOKENS_PER_CALL = 1024
@@ -59,6 +63,7 @@ CONFIG_KEYS = frozenset(
         "chunk_chars",
         "chunk_overlap_chars",
         "max_expansion_terms",
+        "max_intents",
         "max_gaps",
         "max_edits",
         "max_tokens_per_call",
@@ -103,6 +108,7 @@ class QiGeoConfig:
     chunk_chars: int = DEFAULT_CHUNK_CHARS
     chunk_overlap_chars: int = DEFAULT_CHUNK_OVERLAP_CHARS
     max_expansion_terms: int = DEFAULT_MAX_EXPANSION_TERMS
+    max_intents: int = DEFAULT_MAX_INTENTS
     max_gaps: int = DEFAULT_MAX_GAPS
     max_edits: int = DEFAULT_MAX_EDITS
     max_tokens_per_call: int = DEFAULT_MAX_TOKENS_PER_CALL
@@ -120,6 +126,7 @@ class QiGeoConfig:
                 f"got {self.chunk_overlap_chars} >= {self.chunk_chars}"
             )
         _as_int(self.max_expansion_terms, "max_expansion_terms", minimum=1)
+        _as_int(self.max_intents, "max_intents", minimum=1)
         _as_int(self.max_gaps, "max_gaps", minimum=1)
         _as_int(self.max_edits, "max_edits", minimum=1)
         _as_int(self.max_tokens_per_call, "max_tokens_per_call", minimum=1)
@@ -139,6 +146,7 @@ class QiGeoConfig:
             "chunk_chars": self.chunk_chars,
             "chunk_overlap_chars": self.chunk_overlap_chars,
             "max_expansion_terms": self.max_expansion_terms,
+            "max_intents": self.max_intents,
             "max_gaps": self.max_gaps,
             "max_edits": self.max_edits,
             "max_tokens_per_call": self.max_tokens_per_call,
@@ -160,6 +168,7 @@ def parse_config(data: Any) -> QiGeoConfig:
         chunk_chars=data.get("chunk_chars", DEFAULT_CHUNK_CHARS),
         chunk_overlap_chars=data.get("chunk_overlap_chars", DEFAULT_CHUNK_OVERLAP_CHARS),
         max_expansion_terms=data.get("max_expansion_terms", DEFAULT_MAX_EXPANSION_TERMS),
+        max_intents=data.get("max_intents", DEFAULT_MAX_INTENTS),
         max_gaps=data.get("max_gaps", DEFAULT_MAX_GAPS),
         max_edits=data.get("max_edits", DEFAULT_MAX_EDITS),
         max_tokens_per_call=data.get("max_tokens_per_call", DEFAULT_MAX_TOKENS_PER_CALL),
@@ -182,6 +191,7 @@ def load_config(path: str | os.PathLike[str]) -> QiGeoConfig:
 
 __all__ = [
     "CONFIG_KEYS",
+    "DEFAULT_MAX_INTENTS",
     "QiGeoConfig",
     "QiGeoConfigError",
     "load_config",

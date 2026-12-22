@@ -105,7 +105,7 @@ uv run python benchmarks/live/page_report.py --url https://example.com/page --li
 ```
 
 - 費用目安（`configs/pricing.yaml` の単価ベースの記録額、2026-12-21 時点の推定）: QI-GEO 1 回（`--optimize`、または `--live` でクエリ未指定）で約 0.1〜0.2 USD/ページ（ページ長による）、`--live` は 1 クエリあたり約 0.02 USD（CBX ベースライン実測 17 クエリで 0.346 USD 換算、`web_search` $10 / 1k calls 込み）。上限は `--budget-usd`（既定 0.5 USD）で、累積の記録費用が超えた時点で中止し、`page_manifest.json` に `error` と部分結果を残す。
-- `--live` のクエリは、渡さなければ QI-GEO の段階 01〜07 で得た上位ギャップ概念（推定検索意図）をそのままクエリ文字列にする。新しい LLM プロンプトは追加していない。`--query` / `--queries` を渡した場合はそれが計測対象になり、QI-GEO は走らない（`--optimize` のときだけ走る）。`--queries` は YAML（`queries:` に文字列のリスト、または `{query, note}` のリスト）、1 行 1 クエリのテキスト、既存の `configs/live-cbx-queries.yaml` 形式（`target_url` は無視）を受ける。
+- `--live` のクエリは、渡さなければ QI-GEO の段階 05.5 が文書から推定した検索意図の `query`（文書の語を使った短い検索クエリ）を使う。古い診断（`intents` 無し）は従来の上位ギャップ概念にフォールバックする。`--query` / `--queries` を渡した場合はそれが計測対象になり、QI-GEO は走らない（`--optimize` のときだけ走る）。`--queries` は YAML（`queries:` に文字列のリスト、または `{query, note}` のリスト）、1 行 1 クエリのテキスト、既存の `configs/live-cbx-queries.yaml` 形式（`target_url` は無視）を受ける。
 - **見出し由来のクエリは主役ではない**: 見出し（`h2`〜`h6`）と JSON-LD FAQ からのクエリは `--heading-baseline` を明示したときだけ参考のベースラインとして加わり、レポートでは「見出し由来（参考値）」と表示する。H1 の実測では見出し・FAQ 由来の候補はカバレッジが高く出やすい（QI-GEO 11.8% 対 見出しベースライン 100%、protocol §11.8）。
 - 推定検索意図が実際のユーザー検索語と一致するかは未検証（H1 の LLM 判定は不支持、人手判定は評価者 1 名で実施し 7/17 = 41.2%・基準 50% 未満、protocol §11.11.7）。`--live` の引用状況は「推定意図に対するもの」と読む。レポートの「この評価で分からないこと」にも同じ注意を書いている。
 - `--optimize` は保護セクションの追記案を自動採用しない（`review_required`）。要人手レビューの案は ③ の `benchmarks/live/qi_geo_review.py` で確認する。
@@ -166,7 +166,7 @@ uv run python benchmarks/live/qi_geo_h1_human.py score --run-id <run_id> \
 | QI-GEO の段階 01〜08 | `experiments/<run_id>/qi_geo/<sanitized source_id>.json` | ブロック抽出、関係抽出、ギャップ、ランキング、編集試行（`status` / `reason` / `review_required` / `addition` / `grounding`） |
 | 最適化後の文書 | `experiments/<run_id>/optimized_documents/<optimizer>.txt`（H1 は `optimized_document.txt`） | optimizer ごとの最適化文書 |
 | 人手レビュー・人手判定 | `qi_geo_review.yaml` / `cbx_candidate_<run_id>.txt` / `qi_geo_h1_human_*` | ③ を参照 |
-| 汎用ページ評価（`benchmarks/live/page_report.py`） | `experiments/<run_id>/page_manifest.json` / `page_results.jsonl` / `page_report.md` | ページの基本情報（タイトル・`h1`・本文文字数・見出し数・FAQ 数・更新日・`fetched_at`・本文 SHA-256）、QI-GEO が推定した検索意図（§2。どういう検索意図に応えるべきか）、クエリ別の引用状況（§3。対象 URL / 同一サイト / 引用シェア / 引用元ドメイン）、推定された不足（§4。何が足りないか・根拠）、追記案（§5。`--optimize` のみ、提案であり判定は任意）、費用と限界（§6） |
+| 汎用ページ評価（`benchmarks/live/page_report.py`） | `experiments/<run_id>/page_manifest.json` / `page_results.jsonl` / `page_report.md` | ページの基本情報（タイトル・`h1`・本文文字数・見出し数・FAQ 数・更新日・`fetched_at`・本文 SHA-256）、QI-GEO が推定した検索意図（§2。どういう検索意図に応えるべきか、意図・検索クエリ・根拠・アンカー・信頼度）、クエリ別の引用状況（§3。対象 URL / 同一サイト / 引用シェア / 引用元ドメイン）、推定された不足（§4。何が足りないか・根拠）、追記案（§5。`--optimize` のみ、提案であり判定は任意）、費用と限界（§6） |
 
 主要な指標の意味（定義は protocol §3、式は README §5・§14.2）:
 

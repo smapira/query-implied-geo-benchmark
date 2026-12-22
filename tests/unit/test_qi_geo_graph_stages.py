@@ -1206,6 +1206,19 @@ def test_full_optimizer_runs_stages_01_to_08_and_keeps_original_document() -> No
             ]
         }
     )
+    intents = json.dumps(
+        {
+            "intents": [
+                [
+                    "How the synthetic sample is stored",
+                    "synthetic sample storage conditions",
+                    "b0002",
+                    0.8,
+                    "The block mentions storage conditions.",
+                ]
+            ]
+        }
+    )
     gaps = json.dumps(
         {
             "gaps": [
@@ -1219,9 +1232,9 @@ def test_full_optimizer_runs_stages_01_to_08_and_keeps_original_document() -> No
             ]
         }
     )
-    # analyze consumes stages 02-06 (5 calls); optimize consumes the same 5 and
+    # analyze consumes stages 02-06 (6 calls); optimize consumes the same 6 and
     # then one stage 08 edit call, whose empty response is discarded safely.
-    llm = _ScriptedLLMClient([coref, relations, mapping, expansion, gaps] * 2 + [""])
+    llm = _ScriptedLLMClient([coref, relations, mapping, expansion, intents, gaps] * 2 + [""])
     optimizer = get_optimizer("qi_geo", llm=llm)
     document = Document(text=DOC_TEXT, source_id="test:0:source:2")
     context = _context()
@@ -1229,22 +1242,25 @@ def test_full_optimizer_runs_stages_01_to_08_and_keeps_original_document() -> No
     diagnostics = optimizer.analyze(document, context)
     result = optimizer.optimize(document, context)
 
-    assert len(llm.calls) == 11
+    assert len(llm.calls) == 13
     assert result is document
     assert "Append one short localized addition" in llm.calls[-1]["prompt"]
     assert len(diagnostics.mapping.nodes) == 2
     assert diagnostics.mapping.nodes[0].kg_id == "kg:person:alice"
     assert len(diagnostics.expansion.terms) == 1
     assert len(diagnostics.expansion.coverage_map) >= 2
+    assert len(diagnostics.intents.intents) == 1
+    assert diagnostics.intents.intents[0].anchor_id == "b0002"
     assert len(diagnostics.gaps.gaps) == 1
     assert len(diagnostics.ranking.selected_gaps) == 1
     assert diagnostics.edits.attempts == ()
     serialized = json.loads(diagnostics.to_json())
     assert serialized["mapping"]["call_records"][0]["status"] == "ok"
     assert serialized["expansion"]["terms"][0]["concept"] == "storage conditions"
+    assert serialized["intents"]["intents"][0]["query"] == "synthetic sample storage conditions"
     assert serialized["gaps"]["gaps"][0]["confidence"] == 0.8
     assert serialized["ranking"]["ranked_gaps"][0]["score"] > 0
-    assert serialized["llm_usage"]["call_count"] == 5
+    assert serialized["llm_usage"]["call_count"] == 6
     assert result.text == DOC_TEXT
 
 
@@ -1277,6 +1293,19 @@ def test_stage_prompts_never_contain_evaluation_query() -> None:
             ]
         }
     )
+    intents = json.dumps(
+        {
+            "intents": [
+                [
+                    "How the synthetic sample is stored",
+                    "synthetic sample storage conditions",
+                    "b0002",
+                    0.8,
+                    "The block mentions storage conditions.",
+                ]
+            ]
+        }
+    )
     gaps = json.dumps(
         {
             "gaps": [
@@ -1305,19 +1334,19 @@ def test_stage_prompts_never_contain_evaluation_query() -> None:
         }
     )
     llm = _ScriptedLLMClient(
-        [coref, relations, _mapping_payload(), expansion, gaps, edit, claim_check]
+        [coref, relations, _mapping_payload(), expansion, intents, gaps, edit, claim_check]
     )
     optimizer = get_optimizer("qi_geo", llm=llm)
     document = Document(text=DOC_TEXT, source_id="test:0:source:3")
 
     result = optimizer.optimize(document, _context())
 
-    assert len(llm.calls) == 7
+    assert len(llm.calls) == 8
     assert result is not document
     assert result.source_id == document.source_id
     assert SECRET_QUERY not in result.text
-    assert "Append one short localized addition" in llm.calls[5]["prompt"]
-    assert "claims_preserved" in llm.calls[6]["prompt"]
+    assert "Append one short localized addition" in llm.calls[6]["prompt"]
+    assert "claims_preserved" in llm.calls[7]["prompt"]
     serialized_calls = json.dumps(llm.calls, ensure_ascii=False, sort_keys=True)
     assert SECRET_QUERY not in serialized_calls
     for call in llm.calls:
@@ -1338,5 +1367,7 @@ def test_optimizer_without_llm_still_handles_empty_document() -> None:
     assert diagnostics.mapping.call_records == ()
     assert diagnostics.expansion.terms == ()
     assert diagnostics.expansion.coverage_map == ()
+    assert diagnostics.intents.intents == ()
+    assert diagnostics.intents.call_records == ()
     assert diagnostics.gaps.gaps == ()
     assert diagnostics.gaps.call_records == ()

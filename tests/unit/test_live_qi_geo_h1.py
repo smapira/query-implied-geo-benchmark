@@ -162,6 +162,20 @@ class _ScriptedLLM:
                     ]
                 }
             )
+        if "Infer the search intents" in prompt:
+            return json.dumps(
+                {
+                    "intents": [
+                        [
+                            "How alpha topic is used",
+                            "alpha topic usage",
+                            "b0001",
+                            0.8,
+                            "The block explains alpha topic.",
+                        ]
+                    ]
+                }
+            )
         if "Identify informational gaps" in prompt:
             return json.dumps(
                 {

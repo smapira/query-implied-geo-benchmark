@@ -113,6 +113,20 @@ GAPS_OK = json.dumps(
     }
 )
 
+INTENTS_OK = json.dumps(
+    {
+        "intents": [
+            [
+                "How the synthetic sample is stored",
+                "synthetic sample storage conditions",
+                "b0002",
+                0.8,
+                "The block says the sample is kept dry.",
+            ]
+        ]
+    }
+)
+
 
 @pytest.fixture(autouse=True)
 def _block_network(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -605,7 +619,7 @@ def test_optimizer_analyze_returns_serializable_diagnostics_and_does_not_write(
     """optimize は 01〜06 を実行し、診断はまだ書き出さず空で受理する。"""
     document = Document(text=TEXT, source_id="test:0:source:4")
     context = _make_context()
-    llm = _ScriptedLLMClient([COREF_OK, REL_OK, MAP_OK, EXPANSION_OK, GAPS_OK])
+    llm = _ScriptedLLMClient([COREF_OK, REL_OK, MAP_OK, EXPANSION_OK, INTENTS_OK, GAPS_OK])
     optimizer = get_optimizer(
         "qi_geo", llm=llm, config={"max_tokens_per_call": 256}, diagnostics_dir=tmp_path
     )
@@ -613,12 +627,13 @@ def test_optimizer_analyze_returns_serializable_diagnostics_and_does_not_write(
     diagnostics = optimizer.analyze(document, context)
 
     assert optimizer.diagnostics_dir == tmp_path
-    assert len(llm.calls) == 5
+    assert len(llm.calls) == 6
     assert "Resolve coreferences" in llm.calls[0]["prompt"]
     assert "Extract entities" in llm.calls[1]["prompt"]
     assert "Map each entity" in llm.calls[2]["prompt"]
     assert "Expand the document knowledge graph" in llm.calls[3]["prompt"]
-    assert "Identify informational gaps" in llm.calls[4]["prompt"]
+    assert "Infer the search intents" in llm.calls[4]["prompt"]
+    assert "Identify informational gaps" in llm.calls[5]["prompt"]
     assert diagnostics.source_id == "test:0:source:4"
     assert diagnostics.text_chars == len(TEXT)
     assert diagnostics.extraction_fallback is False
@@ -627,6 +642,8 @@ def test_optimizer_analyze_returns_serializable_diagnostics_and_does_not_write(
     assert len(diagnostics.relations.relations) == 1
     assert len(diagnostics.mapping.nodes) == 2
     assert len(diagnostics.expansion.terms) == 1
+    assert len(diagnostics.intents.intents) == 1
+    assert diagnostics.intents.intents[0].query == "synthetic sample storage conditions"
     assert len(diagnostics.gaps.gaps) == 1
     serialized = diagnostics.to_json(indent=2)
     parsed = json.loads(serialized)
@@ -637,6 +654,7 @@ def test_optimizer_analyze_returns_serializable_diagnostics_and_does_not_write(
     assert parsed["relations"]["relations"][0]["object"] == "synthetic sample"
     assert parsed["mapping"]["nodes"][0]["kg_id"] == "kg:person:alice"
     assert parsed["expansion"]["terms"][0]["concept"] == "storage conditions"
+    assert parsed["intents"]["intents"][0]["query"] == "synthetic sample storage conditions"
     assert parsed["gaps"]["gaps"][0]["anchor_id"] == "b0002"
     assert list(tmp_path.iterdir()) == []
 
@@ -654,12 +672,14 @@ def test_optimizer_records_extraction_fallback(
 
     monkeypatch.setattr(blocks_module, "_parse_blocks", _boom)
     document = Document(text=TEXT, source_id="test:0:source:5")
-    llm = _ScriptedLLMClient(["", "", ""])
+    llm = _ScriptedLLMClient(["", "", "", ""])
     optimizer = get_optimizer("qi_geo", llm=llm)
 
     diagnostics = optimizer.analyze(document, _make_context())
 
     assert diagnostics.extraction_fallback is True
+    assert diagnostics.intents.intents == ()
+    assert diagnostics.intents.call_records[0].error == "empty_response"
     assert "synthetic extraction failure" in (
         diagnostics.extraction.extraction_fallback_reason or ""
     )

@@ -30,6 +30,7 @@ Query Implied Generative Engine Optimization（QI-GEO）の再現実験および
 | 03 | Relation Extraction | エンティティおよび関係の抽出 |
 | 04 | Knowledge Graph Mapping | 知識グラフへの対応付け |
 | 05 | Graph Expansion | 1ホップによる関連概念の探索 |
+| 05.5 | Search Intent Inference | 文書から検索意図（意図・検索クエリ・根拠）を推定 |
 | 06 | Information Gap Detection | 未充足情報の抽出 |
 | 07 | Gap Ranking | 収束度・関係の重要度による順位付け |
 | 08 | Anchored Optimization | アンカーに基づく局所的な文書編集 |
@@ -52,7 +53,7 @@ GEO-BenchおよびExtendedGEOBenchの利用可能性を調査し、固定され�
 
 評価用クエリはTreatmentの最適化処理には与えず、評価時にのみ使用する。
 
-Treatment の QI-GEO は `src/qigeo/optimizers/qi_geo/` に段階 01〜08 を実装済み（issue #8〜#10、#15・#16 で出力上限と編集設計を修正。#11 でランナー統合と H1、#12 で H2 パイロット、#19 で H2 本実験）。編集はアンカーブロックへの追記型局所編集（論文 §IV.E）で、数値・引用の創作禁止、局所性、保護セクション、主張保持のガードレールを既定で有効にする。設定は `qi_geo:` の 10 キー（既定値は `docs/live-validation-protocol.md` §9.3、例は `configs/live-cbx-qi-geo-h1.yaml`・`configs/live-cbx-qi-geo.yaml`・`configs/live-cbx-full-pool.yaml`）。実装と検証の記録は同書 §11、完了確認は `documents/qi-geo-checklist.md`。
+Treatment の QI-GEO は `src/qigeo/optimizers/qi_geo/` に段階 01〜08 と 05.5（検索意図推論）を実装済み（issue #8〜#10、#15・#16 で出力上限と編集設計を修正。#11 でランナー統合と H1、#12 で H2 パイロット、#19 で H2 本実験）。編集はアンカーブロックへの追記型局所編集（論文 §IV.E）で、数値・引用の創作禁止、局所性、保護セクション、主張保持のガードレールを既定で有効にする。設定は `qi_geo:` の 11 キー（既定値は `docs/live-validation-protocol.md` §9.3、例は `configs/live-cbx-qi-geo-h1.yaml`・`configs/live-cbx-qi-geo.yaml`・`configs/live-cbx-full-pool.yaml`）。実装と検証の記録は同書 §11、完了確認は `documents/qi-geo-checklist.md`。
 
 ### 4.3 実環境における検証
 
@@ -493,11 +494,11 @@ uv run python benchmarks/runner.py --config configs/smoke.yaml
   uv run python benchmarks/live/page_report.py --url https://example.com/page --live --dry-run
   ```
 
-  `--live` で `web_search` を呼ぶかどうかは回答モデルが決めるため、呼ばなかった回答（`web_search_calls` が 0）は引用の有無を判定できない（`--force-search` を付けると Responses API の `tool_choice` で web_search ツールを指定し、モデルの判断に任せず検索させる。既定では付けない。トップページでの実測 `20261222T120847Z-57c82447`: 5/5 回答が検索し、対象 URL 引用 0/5、0.105 USD）。レポートは「web_search を実行した回答」を表示し、対象 URL・同一サイトの引用率は web_search を実行した回答を分母にする（0 件なら「—」と注記）。`--live` のクエリは、渡さなければ QI-GEO の段階 01〜07 で得た上位ギャップ概念（推定検索意図）をそのままクエリ文字列にする（新しい LLM プロンプトは追加していない）。`--query` / `--queries` を渡した場合はそれが計測対象になり、QI-GEO は走らない（`--optimize` を付けたときだけ走る）。見出し（`h2`〜`h6`）と JSON-LD FAQ からのクエリは `--heading-baseline` を明示したときだけ参考ベースラインとして加わり、レポートでは「見出し由来（参考値）」と表示する（H1 の実測では見出し由来は高く出やすい、protocol §11.8）。推定検索意図が実際のユーザー検索語と一致するかは未検証（H1 の LLM 判定は不支持、人手判定は評価者 1 名で実施し 41.2%・基準 50% 未満、protocol §11.11.7）で、`--live` の引用状況は「推定意図に対するもの」になる。
+  `--live` で `web_search` を呼ぶかどうかは回答モデルが決めるため、呼ばなかった回答（`web_search_calls` が 0）は引用の有無を判定できない（`--force-search` を付けると Responses API の `tool_choice` で web_search ツールを指定し、モデルの判断に任せず検索させる。既定では付けない。トップページでの実測 `20261222T120847Z-57c82447`: 5/5 回答が検索し、対象 URL 引用 0/5、0.105 USD）。レポートは「web_search を実行した回答」を表示し、対象 URL・同一サイトの引用率は web_search を実行した回答を分母にする（0 件なら「—」と注記）。`--live` のクエリは、渡さなければ QI-GEO の段階 05.5 が文書から推定した検索意図の `query`（文書の語を使った短い検索クエリ）を使う。古い診断（`intents` 無し）は従来の上位ギャップ概念にフォールバックする。`--query` / `--queries` を渡した場合はそれが計測対象になり、QI-GEO は走らない（`--optimize` を付けたときだけ走る）。見出し（`h2`〜`h6`）と JSON-LD FAQ からのクエリは `--heading-baseline` を明示したときだけ参考ベースラインとして加わり、レポートでは「見出し由来（参考値）」と表示する（H1 の実測では見出し由来は高く出やすい、protocol §11.8）。推定検索意図が実際のユーザー検索語と一致するかは未検証（H1 の LLM 判定は不支持、人手判定は評価者 1 名で実施し 41.2%・基準 50% 未満、protocol §11.11.7）で、`--live` の引用状況は「推定意図に対するもの」になる。
 
   費用目安（`configs/pricing.yaml` の単価ベースの記録額）: QI-GEO 1 回（`--optimize` または「`--live` でクエリ未指定」）で約 0.1〜0.2 USD、`--live` は 1 クエリあたり約 0.02 USD（CBX ベースライン実測 17 クエリで 0.346 USD 換算、`web_search` $10 / 1k calls 込み）。上限は `--budget-usd`（既定 0.5 USD）で、累積の記録費用が超えた時点で中止し `page_manifest.json` に `error` と部分結果を残す。出力は `experiments/<run_id>/` の `page_manifest.json` / `page_results.jsonl` / `page_report.md`（`--optimize` 時は `optimized_document.txt`、QI-GEO 実行時は `qi_geo/` の診断）。ページ本文・回答・診断は `experiments/` にのみ保存し、コミットしない。
 
-- `qi_geo:` 設定（`configs/live-cbx-qi-geo-h1.yaml`・`configs/live-cbx-qi-geo.yaml`・`configs/live-cbx-full-pool.yaml`）は `chunk_chars` 8000、`chunk_overlap_chars` 500、`max_expansion_terms` 20、`max_gaps` 5、`max_edits` 5、`max_tokens_per_call` 1024、`kg_vocabulary_path` null、`preserve_numbers` true、`preserve_citations` true、`require_claim_check` true、`diagnostics` true（`benchmarks/qi_geo_config.py` で検証、未知キーは拒否）。`benchmarks/runner.py` と `benchmarks/live/pool_runner.py` の両方が受け付ける。診断は `experiments/<run_id>/qi_geo/` にのみ書き、コミットしない。トップレベルの任意キー `review_file`（`configs/live-cbx-qi-geo.yaml`・`configs/live-cbx-full-pool.yaml`・`configs/live-cbx-qi-geo-h1.yaml` にコメント例）を指定すると、承認済みの保護セクション編集を反映してから測る（前述の issue #32 の箇条、protocol §11.10.9）。
+- `qi_geo:` 設定（`configs/live-cbx-qi-geo-h1.yaml`・`configs/live-cbx-qi-geo.yaml`・`configs/live-cbx-full-pool.yaml`）は `chunk_chars` 8000、`chunk_overlap_chars` 500、`max_expansion_terms` 20、`max_intents` 5、`max_gaps` 5、`max_edits` 5、`max_tokens_per_call` 1024、`kg_vocabulary_path` null、`preserve_numbers` true、`preserve_citations` true、`require_claim_check` true、`diagnostics` true（`benchmarks/qi_geo_config.py` で検証、未知キーは拒否）。`benchmarks/runner.py` と `benchmarks/live/pool_runner.py` の両方が受け付ける。診断は `experiments/<run_id>/qi_geo/` にのみ書き、コミットしない。トップレベルの任意キー `review_file`（`configs/live-cbx-qi-geo.yaml`・`configs/live-cbx-full-pool.yaml`・`configs/live-cbx-qi-geo-h1.yaml` にコメント例）を指定すると、承認済みの保護セクション編集を反映してから測る（前述の issue #32 の箇条、protocol §11.10.9）。
 
 - 出力先: `experiments/<run_id>/`（`.gitignore` 対象）。ベースラインは `live_manifest.json` / `live_results.jsonl` / `report.md`、固定プール比較は `manifest.json` / `results.jsonl` / `report.md` / `optimized_documents/`、保護セクションのレビューは `qi_geo_review.yaml` / `cbx_candidate_<run_id>.txt`、H1 人手判定は `qi_geo_h1_human_r<reviewer>.csv` / `qi_geo_h1_human_candidates.md` / `qi_geo_h1_human_score.json` / `qi_geo_h1_human_report.md`、汎用ページ評価は `page_manifest.json` / `page_results.jsonl` / `page_report.md`。`--dry-run` は API を呼ばず、`experiments/` にもファイルを作らない。
 - 注意: 対象ページは本番サイトの公開記事であり、このリポジトリからは編集しない（本文の修正はサイト側の別リポジトリでコンテンツゲートを通す）。回答本文・取得した第三者ページ本文・GSC の生値・API キーはコミットしない（§10）。
@@ -513,7 +514,7 @@ query-implied-geo-benchmark/
 ├── THIRD_PARTY_NOTICES.md
 ├── configs/                    # default.yaml, smoke.yaml, real-smoke.yaml, geobench-qi-geo.yaml, live-cbx*.yaml, pricing.yaml, user-feedback-template.yaml
 ├── third_party/geo_optim/      # vendored 資産（Apache-2.0）, LICENSE, UPSTREAM.md
-├── src/qigeo/                  # LLM クライアント・キャッシュ, optimizers（qi_geo/ に QI-GEO 段階 01〜08）, adapters, manifest
+├── src/qigeo/                  # LLM クライアント・キャッシュ, optimizers（qi_geo/ に QI-GEO 段階 01〜08・05.5）, adapters, manifest
 ├── benchmarks/                 # datasets, evaluators, metrics, runner.py, qi_geo_config.py, live/（runner.py, pool_runner.py, qi_geo_h1.py, page_report.py など）
 ├── tools/verify_provenance.py  # vendored ファイルの SHA-256 検証
 ├── tools/check_docs_consistency.py  # ドキュメント整合チェック
@@ -566,7 +567,7 @@ query-implied-geo-benchmark/
 - C11: 温度は既定 `0.7`（論文準拠、設定可）。上流は `temperature=0.5` などをハードコードしていた。
 - 引用抽出: 修正版は `[1]`、`[2][3]` に加え `[1, 2, 3]` 形式も認識する。`[0]` や範囲外の引用番号は不正引用として `invalid_citations` に記録し、評価から無視する。
 - 主観指標（G-Eval）: `benchmarks/metrics/subjective.py` で再実装し、既定で無効（`subjective.enabled: false`）。issue #33 で `benchmarks/runner.py` が `subjective.enabled: true` を受け付け、対象文書（`target_index`）を 7 観点 × `n` 回答 × 2 条件（baseline / optimized）で採点するようにした。費用と時間を抑えるため、評価する item は `subjective.max_items` で先頭 N 件に限定できる（`configs/geobench-qi-geo.yaml` は 5 件。`null` なら全件）。主観の派生指標は `results.jsonl` の `derived_metrics`（`metric: "subjective"`）に記録する。
-- QI-GEO: `src/qigeo/optimizers/qi_geo/` に段階 01〜08（ブロック抽出、共参照解決、関係抽出、KG 対応付け、1 ホップ拡張、情報ギャップ検出、ランキング、追記型局所編集）とガードレール・診断を実装済み（issue #8〜#10・#15・#16）。論文に実装仕様がない部分は `docs/live-validation-protocol.md` §9 の実装仮説として docstring に明記する。既定値は `qi_geo:` の 10 キー + `diagnostics: true`（同 §9.3）。H1 は LLM 判定で不支持（主クエリ 3 回・言い換え 1 回、人手判定は実施・回収待ち）、H2 は固定プール・パイロット（#12）で結論不能、本実験（#19、17 クエリ × 12 optimizer、9 評価クエリ・回答 324 本）では `qi_geo` が `identity` 比 `pawc` -0.0304（95% CI は 0 を含む）で改善の証拠なし（結論不能）で、記録は同 §11（本実験は §11.9）・`documents/qi-geo-checklist.md`。保護セクションの提案は自動採用せず、人手レビュー（#20、同 §11.10）を経て承認分だけを候補文書に適用する。評価用クエリは最適化に渡さない。
+- QI-GEO: `src/qigeo/optimizers/qi_geo/` に段階 01〜08 と 05.5（ブロック抽出、共参照解決、関係抽出、KG 対応付け、1 ホップ拡張、検索意図推論、情報ギャップ検出、ランキング、追記型局所編集）とガードレール・診断を実装済み（issue #8〜#10・#15・#16）。論文に実装仕様がない部分は `docs/live-validation-protocol.md` §9 の実装仮説として docstring に明記する。既定値は `qi_geo:` の 11 キー + `diagnostics: true`（同 §9.3）。H1 は LLM 判定で不支持（主クエリ 3 回・言い換え 1 回、人手判定は実施・回収待ち）、H2 は固定プール・パイロット（#12）で結論不能、本実験（#19、17 クエリ × 12 optimizer、9 評価クエリ・回答 324 本）では `qi_geo` が `identity` 比 `pawc` -0.0304（95% CI は 0 を含む）で改善の証拠なし（結論不能）で、記録は同 §11（本実験は §11.9）・`documents/qi-geo-checklist.md`。保護セクションの提案は自動採用せず、人手レビュー（#20、同 §11.10）を経て承認分だけを候補文書に適用する。評価用クエリは最適化に渡さない。
 - 評価用クエリのデータリーク防止: `OptimizationContext` に `query` フィールドを持たせず、`Optimizer.optimize(document, context)` に評価用クエリを渡さない構造にしている。
 - その他の改修（旧 OpenAI SDK から `LLMClient` への置換、モデル名の設定化、JSONL + SHA-256 キャッシュ、manifest 記録など）は `docs/implementation-plan.md` §3（C1〜C11）を参照。
 

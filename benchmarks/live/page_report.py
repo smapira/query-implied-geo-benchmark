@@ -13,8 +13,9 @@ the page facts (title, ``h1``, body length, headings, FAQ questions, updated
 date, ``fetched_at``, body SHA-256).
 2. When ``--optimize`` is given, or ``--live`` is given without user queries,
 run :class:`~qigeo.optimizers.QiGeoOptimizer` once on the page body. Stages
-01-07 (``analyze``) are enough to derive the estimated search intents; with
-``--optimize`` stages 01-08 (``optimize``) also produce the edit proposals.
+01-07 (``analyze``) are enough to derive the estimated search intents from
+stage 05.5; with ``--optimize`` stages 01-08 (``optimize``) also produce the
+edit proposals.
 3. ``--live`` asks the generative search engine (``web_search``) the queries
 and records, per query and repetition, whether the target URL and the target
 site were cited (same rule as :mod:`benchmarks.live.citations`).
@@ -23,11 +24,13 @@ Query sources
 -------------
 
 QI-GEO infers search intents from the document without a query, so the
-estimated intents (the top stage 07 gap concepts, used verbatim as query
-strings) are the primary query source of ``--live``:
+estimated intents from stage 05.5 (each intent's short search query string) are
+the primary query source of ``--live``:
 
 ``qi_geo``
-    The default: the top ``--max-queries`` gap concepts of the QI-GEO run.
+    The default: the top ``--max-queries`` stage 05.5 search queries. Older
+diagnostics without the ``intents`` key fall back to the top stage 07 gap
+concepts used verbatim.
 ``provided``
     ``--query`` / ``--queries`` given by the user (optional; for real search
     queries or GSC data). When present they replace the estimated intents.
@@ -180,10 +183,17 @@ HEADING_SOURCE_NOTE = (
     "実ユーザーの検索クエリでの値ではない。"
 )
 QI_GEO_QUERY_NOTE = (
-    "QI-GEO 推定検索意図: クエリを与えずに文書から推定した検索意図（段階 05〜07 の上位ギャップ"
-    "概念をそのままクエリ文字列にしたもの。新しい LLM プロンプトは追加していない）。"
+    "QI-GEO 推定検索意図: クエリを与えずに文書から推定した検索意図（段階 05.5 が"
+    "文書のブロック・エンティティ・関係・カバレッジ・拡張概念だけから推定した意図と"
+    "その短い検索クエリ。評価クエリ・利用者クエリは使わない）。"
     "この推定が実際のユーザー検索語と一致するかは未検証（H1 の LLM 判定は不支持、"
-    "人手 2 名の判定は issue #24 未実施）。"
+    "人手判定は評価者 1 名で 7/17 = 41.2%・基準 50% 未満、protocol §11.11.7）。"
+)
+QI_GEO_LEGACY_QUERY_NOTE = (
+    "QI-GEO 推定検索意図（旧形式の診断）: 段階 05〜07 の上位ギャップ概念を"
+    "そのままクエリ文字列にしている。"
+    "この推定が実際のユーザー検索語と一致するかは未検証（H1 の LLM 判定は不支持、"
+    "人手判定は評価者 1 名で 7/17 = 41.2%・基準 50% 未満、protocol §11.11.7）。"
 )
 
 COST_NOTE = (
@@ -432,29 +442,82 @@ def collect_provided_queries(config: PageReportConfig) -> tuple[PageQuery, ...]:
     return dedupe_queries(entries)
 
 
+def _record_intents(qi_geo_record: Mapping[str, Any]) -> tuple[Mapping[str, Any], ...] | None:
+    """Return stage 05.5 intents, or ``None`` for older diagnostics without them."""
+    if "intents" not in qi_geo_record:
+        return None
+    raw = qi_geo_record.get("intents")
+    if not isinstance(raw, list):
+        return ()
+    return tuple(intent for intent in raw if isinstance(intent, Mapping))
+
+
+def _estimated_query_strings(
+    gaps: Sequence[Mapping[str, Any]],
+    intents: Sequence[Mapping[str, Any]] | None,
+) -> list[str]:
+    """Return unique estimated query strings from intents or legacy gap concepts."""
+    entries: list[str] = []
+    if intents is not None:
+        for intent in intents:
+            query = _normalize_query(str(intent.get("query") or ""))
+            if query:
+                entries.append(query)
+    else:
+        for gap in gaps:
+            concept = _normalize_query(str(gap.get("concept") or ""))
+            if concept:
+                entries.append(concept)
+    seen: set[str] = set()
+    unique: list[str] = []
+    for entry in entries:
+        key = entry.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(entry)
+    return unique
+
+
 def estimated_intent_queries(
     gaps: Sequence[Mapping[str, Any]],
     *,
+    intents: Sequence[Mapping[str, Any]] | None = None,
     max_queries: int,
 ) -> tuple[PageQuery, ...]:
-    """Turn the top QI-GEO gap concepts into query strings (``SOURCE_QI_GEO``).
+    """Turn the stage 05.5 search intents into query strings (``SOURCE_QI_GEO``).
 
-    The concept text is used verbatim (whitespace-collapsed); no new prompt is
-    added and nothing is invented, so the query is exactly the intent QI-GEO
-    inferred from the document.
+    Each intent's ``query`` is used verbatim (whitespace-collapsed). When
+    ``intents`` is ``None`` (older diagnostics without the ``intents`` key),
+    the top stage 07 gap concepts are used verbatim as before.
     """
     queries: list[PageQuery] = []
-    for gap in gaps:
+    if intents is None:
+        for gap in gaps:
+            if len(queries) >= max_queries:
+                break
+            concept = _normalize_query(str(gap.get("concept") or ""))
+            if not concept:
+                continue
+            queries.append(
+                PageQuery(
+                    query=concept,
+                    source=SOURCE_QI_GEO,
+                    note=f"gap rank {gap.get('rank')} / anchor {gap.get('anchor_id') or '-'}",
+                )
+            )
+        return dedupe_queries(queries)
+    for index, intent in enumerate(intents, start=1):
         if len(queries) >= max_queries:
             break
-        concept = _normalize_query(str(gap.get("concept") or ""))
-        if not concept:
+        query = _normalize_query(str(intent.get("query") or ""))
+        if not query:
             continue
         queries.append(
             PageQuery(
-                query=concept,
+                query=query,
                 source=SOURCE_QI_GEO,
-                note=f"gap rank {gap.get('rank')} / anchor {gap.get('anchor_id') or '-'}",
+                note=f"intent rank {index} / anchor {intent.get('anchor_id') or '-'}",
             )
         )
     return dedupe_queries(queries)
@@ -481,19 +544,23 @@ def plan_live_queries(
     *,
     provided: Sequence[PageQuery],
     gaps: Sequence[Mapping[str, Any]],
+    intents: Sequence[Mapping[str, Any]] | None = None,
     article: Article,
 ) -> tuple[PageQuery, ...]:
     """Return the queries ``--live`` measures, in order, without duplicates.
 
     The primary source is the user's queries when given, otherwise the QI-GEO
-    estimated intents. ``--heading-baseline`` appends the heading/FAQ baseline
-    as a reference comparison.
+    estimated intents from stage 05.5 (falling back to selected gap concepts
+    for older diagnostics). ``--heading-baseline`` appends the heading/FAQ
+    baseline as a reference comparison.
     """
     entries: list[PageQuery] = []
     if provided:
         entries.extend(provided)
     else:
-        entries.extend(estimated_intent_queries(gaps, max_queries=config.max_queries))
+        entries.extend(
+            estimated_intent_queries(gaps, intents=intents, max_queries=config.max_queries)
+        )
     if config.heading_baseline:
         entries.extend(heading_baseline_queries(article, max_queries=config.max_queries))
     return dedupe_queries(entries)
@@ -611,6 +678,8 @@ def run_qi_geo(
     diag_path = diagnostics_path(run_dir, document.source_id)
     diagnostics: dict[str, Any] = json.loads(diag_path.read_text(encoding="utf-8"))
     gaps = selected_gap_candidates(diagnostics)
+    raw_intents = (diagnostics.get("intents") or {}).get("intents") or []
+    intents = [intent for intent in raw_intents if isinstance(intent, Mapping)]
     edit_summary = summarize_edits(diagnostics)
     raw_attempts = (diagnostics.get("edits") or {}).get("attempts") or []
     attempts = [_attempt_summary(a) for a in raw_attempts if isinstance(a, Mapping)]
@@ -635,6 +704,7 @@ def run_qi_geo(
         "original_sha256": sha256_text(document.text),
         "optimized_sha256": sha256_text(final_text),
         "gaps": [gap.to_dict() for gap in gaps],
+        "intents": [dict(intent) for intent in intents],
         "edits": edit_summary,
         "attempts": attempts,
         "extraction_fallback": diagnostics.get("extraction_fallback"),
@@ -741,10 +811,11 @@ def build_report(manifest: Mapping[str, Any], records: Sequence[Mapping[str, Any
     if qi_geo_record is None:
         lines.append(
             "未実施。`--optimize` を付けるか、`--live` でクエリを渡さずに実行すると、"
-            "QI-GEO が文書だけから推定した検索意図（上位の情報ギャップ概念）を出す。"
+            "QI-GEO の段階 05.5 が文書だけから推定した検索意図（意図・検索クエリ・根拠）を出す。"
         )
     else:
         gaps = [gap for gap in qi_geo_record.get("gaps") or [] if isinstance(gap, Mapping)]
+        record_intents = _record_intents(qi_geo_record)
         mode = qi_geo_record.get("mode")
         stage_text = (
             "段階 01〜08（追記案まで）"
@@ -760,28 +831,69 @@ def build_report(manifest: Mapping[str, Any], records: Sequence[Mapping[str, Any
                 "**この節は「どんな検索意図に応えるべきか」だけを示す**（推定検索意図）。"
                 "足りない情報の中身は §4、追記案（`--optimize` のみ）は §5 にある。",
                 "",
-                "| # | 推定検索意図 | アンカー | 信頼度 |",
-                "|---|---|---|---|",
             ]
         )
-        if not gaps:
-            lines.append("| - | (ギャップ検出なし) | - | - |")
-        for index, gap in enumerate(gaps, start=1):
-            lines.append(
-                f"| {gap.get('rank', index)} | {_cell(gap.get('concept'))} | "
-                f"`{gap.get('anchor_id') or '-'}` | "
-                f"{format_optional_float(gap.get('confidence'), 2)} |"
+        if record_intents is None:
+            lines.extend(
+                [
+                    "| # | 推定検索意図 | アンカー | 信頼度 |",
+                    "|---|---|---|---|",
+                ]
             )
-        lines.extend(
-            [
-                "",
-                f"> {QI_GEO_QUERY_NOTE}",
-                ">",
-                "> 推定検索意図はギャップ概念をそのままクエリ文字列にしている"
-                "（言い換えや補完はしていない）。"
-                "引用率や順位の予測ではなく、「この文書が答えるべきと推定された意図」の一覧である。",
-            ]
-        )
+            if not gaps:
+                lines.append("| - | (ギャップ検出なし) | - | - |")
+            for index, gap in enumerate(gaps, start=1):
+                lines.append(
+                    f"| {gap.get('rank', index)} | {_cell(gap.get('concept'))} | "
+                    f"`{gap.get('anchor_id') or '-'}` | "
+                    f"{format_optional_float(gap.get('confidence'), 2)} |"
+                )
+            lines.extend(
+                [
+                    "",
+                    f"> {QI_GEO_LEGACY_QUERY_NOTE}",
+                    ">",
+                    "> 旧形式の診断（段階 05.5 の `intents` 無し）なので、段階 05〜07 の"
+                    "上位ギャップ概念をそのままクエリ文字列にしている。",
+                    "引用率や順位の予測ではなく、「この文書が答えるべきと推定された意図」の一覧である。",
+                ]
+            )
+        else:
+            lines.extend(
+                [
+                    "| # | 推定検索意図 | 検索クエリ | 根拠 | アンカー | 信頼度 |",
+                    "|---|---|---|---|---|---|",
+                ]
+            )
+            if not record_intents:
+                lines.append("| - | (検出なし) | - | - | - | - |")
+                lines.extend(
+                    [
+                        "",
+                        "> 段階 05.5 の検索意図が空（LLM の失敗・空応答など）。"
+                        "`--live` の推定クエリも 0 本になる。"
+                        "診断の `intents.call_records` を確認する。",
+                    ]
+                )
+            for index, intent in enumerate(record_intents, start=1):
+                lines.append(
+                    f"| {index} | {_cell(intent.get('intent'))} | "
+                    f"{_cell(intent.get('query'))} | {_cell(intent.get('rationale'))} | "
+                    f"`{intent.get('anchor_id') or '-'}` | "
+                    f"{format_optional_float(intent.get('confidence'), 2)} |"
+                )
+            lines.extend(
+                [
+                    "",
+                    f"> {QI_GEO_QUERY_NOTE}",
+                    ">",
+                    "> 推定検索意図は段階 05.5 が文書のブロック・エンティティ・関係・"
+                    "カバレッジ・拡張概念だけから推定したもの。検索クエリは文書の語を使った"
+                    "短いクエリ文字列で、言い換えや補完はしていない。評価クエリ・利用者クエリは"
+                    "使っていない。引用率や順位の予測ではなく、"
+                    "「この文書が答えるべきと推定された意図」の一覧である。",
+                ]
+            )
 
     lines.extend(["", "## 3. 引用状況（生成AI検索、`--live` のみ）", ""])
     if not flags.get("live"):
@@ -790,7 +902,8 @@ def build_report(manifest: Mapping[str, Any], records: Sequence[Mapping[str, Any
             "この URL と同一サイトが回答で引用されたかを集計する。"
         )
     else:
-        lines.extend(_citation_section(manifest, citation_records))
+        legacy_qi_geo = qi_geo_record is not None and _record_intents(qi_geo_record) is None
+        lines.extend(_citation_section(manifest, citation_records, legacy_qi_geo=legacy_qi_geo))
 
     lines.extend(["", "## 4. 推定された不足（情報ギャップ）", ""])
     if qi_geo_record is None:
@@ -845,7 +958,10 @@ def build_report(manifest: Mapping[str, Any], records: Sequence[Mapping[str, Any
             "- 引用の有無は回答生成モデル・時点・地域・索引更新で変わる。"
             "サンプルはクエリ数 × 反復数と少なく、差の有意性は評価できない。",
             "- QI-GEO が推定した検索意図が実際のユーザー検索語と一致するかは未検証。"
-            "H1 の LLM 判定は不支持で、人手 2 名の判定は issue #24 未実施。"
+            "H1 の LLM 判定は不支持で、人手判定は評価者 1 名で 7/17 = 41.2%（基準 50% 未満、"
+            "protocol §11.11.7）。段階 05.5（推定検索意図）は 2026-12-22 に追加した段階で、"
+            "既存の H1/H2 の事前登録評価は従来どおり上位 5 ギャップで行っている（実 API での"
+            "再測定は未実施）。"
             + (
                 "このレポートの `--live` の引用状況は「推定意図に対するもの」である。"
                 if uses_estimated_intents
@@ -878,6 +994,8 @@ def _answer_searched(record: Mapping[str, Any]) -> bool:
 def _citation_section(
     manifest: Mapping[str, Any],
     citation_records: Sequence[Mapping[str, Any]],
+    *,
+    legacy_qi_geo: bool = False,
 ) -> list[str]:
     answer_count = len(citation_records)
     searched_records = [record for record in citation_records if _answer_searched(record)]
@@ -987,7 +1105,8 @@ def _citation_section(
             "モデルの判断に任せず検索させる）。"
         )
     if any(source == SOURCE_QI_GEO for source in query_sources):
-        lines.append(f"- {QI_GEO_QUERY_NOTE}")
+        note = QI_GEO_LEGACY_QUERY_NOTE if legacy_qi_geo else QI_GEO_QUERY_NOTE
+        lines.append(f"- {note}")
     if any(source == SOURCE_HEADING for source in query_sources):
         lines.append(f"- {HEADING_SOURCE_NOTE}")
     return lines
@@ -1151,6 +1270,7 @@ def run_page_report(
         qi_geo_summary: dict[str, Any] | None = None
         if qi_geo_record is not None:
             gaps = qi_geo_record["gaps"]
+            record_intents = _record_intents(qi_geo_record)
             qi_geo_summary = {
                 "mode": qi_geo_record["mode"],
                 "source_id": qi_geo_record["source_id"],
@@ -1159,8 +1279,14 @@ def run_page_report(
                 "original_chars": qi_geo_record["original_chars"],
                 "optimized_chars": qi_geo_record["optimized_chars"],
                 "changed": qi_geo_record["changed"],
+                "intents_count": len(record_intents or ()),
+                "intents": (
+                    [dict(intent) for intent in record_intents]
+                    if record_intents is not None
+                    else None
+                ),
                 "gaps_count": len(gaps),
-                "estimated_intents": [gap["concept"] for gap in gaps],
+                "estimated_intents": _estimated_query_strings(gaps, record_intents),
                 "edits": qi_geo_record["edits"],
                 "usage": qi_geo_record["usage"],
                 "cost_usd": qi_geo_record["cost_usd"],
@@ -1240,10 +1366,12 @@ def run_page_report(
 
             if resolved.live:
                 gaps = qi_geo_record["gaps"] if qi_geo_record is not None else []
+                live_intents = _record_intents(qi_geo_record) if qi_geo_record is not None else None
                 live_queries = plan_live_queries(
                     resolved,
                     provided=provided,
                     gaps=gaps,
+                    intents=live_intents,
                     article=article,
                 )
                 search_client: WebSearchClient = (

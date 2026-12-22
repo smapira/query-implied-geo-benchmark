@@ -152,6 +152,27 @@ class _ScriptedLLM:
                     ]
                 }
             )
+        if "Infer the search intents" in prompt:
+            return json.dumps(
+                {
+                    "intents": [
+                        [
+                            "How alpha topic is used",
+                            "alpha topic usage",
+                            "b0001",
+                            0.8,
+                            "The block explains alpha topic.",
+                        ],
+                        [
+                            "Alpha topic safety",
+                            "alpha topic safety",
+                            "b0001",
+                            0.6,
+                            "The block mentions safety.",
+                        ],
+                    ]
+                }
+            )
         if "Identify informational gaps" in prompt:
             return json.dumps(
                 {
@@ -444,12 +465,57 @@ def test_estimated_intent_queries_use_gap_concepts_verbatim() -> None:
     assert queries[0].note == "gap rank 1 / anchor b0001"
 
 
+def test_estimated_intent_queries_use_stage_intent_queries() -> None:
+    gaps = [{"rank": 1, "concept": "Old gap concept", "anchor_id": "b0001"}]
+    intents = [
+        {
+            "intent": "How alpha topic is used",
+            "query": "Alpha topic  usage",
+            "anchor_id": "b0001",
+            "confidence": 0.8,
+            "rationale": "The block explains alpha topic.",
+        },
+        {
+            "intent": "Alpha topic safety",
+            "query": "alpha topic usage",
+            "anchor_id": "b0001",
+            "confidence": 0.6,
+            "rationale": "Duplicate query.",
+        },
+        {
+            "intent": "Alpha topic storage",
+            "query": "alpha topic storage",
+            "anchor_id": "b0001",
+            "confidence": 0.5,
+            "rationale": "The block mentions storage.",
+        },
+    ]
+
+    queries = estimated_intent_queries(gaps, intents=intents, max_queries=10)
+
+    assert [q.query for q in queries] == ["Alpha topic usage", "alpha topic storage"]
+    assert all(q.source == SOURCE_QI_GEO for q in queries)
+    assert queries[0].note == "intent rank 1 / anchor b0001"
+
+
+def test_estimated_intent_queries_empty_intents_does_not_fall_back() -> None:
+    gaps = [{"rank": 1, "concept": "Old gap concept", "anchor_id": "b0001"}]
+
+    assert estimated_intent_queries(gaps, intents=(), max_queries=10) == ()
+
+
 def test_estimated_intent_queries_respect_max_queries() -> None:
     gaps = [{"rank": index, "concept": f"concept {index}"} for index in range(1, 6)]
 
     queries = estimated_intent_queries(gaps, max_queries=2)
 
     assert [q.query for q in queries] == ["concept 1", "concept 2"]
+    intent_queries = estimated_intent_queries(
+        gaps,
+        intents=[{"query": f"intent {index}", "anchor_id": "b0001"} for index in range(3)],
+        max_queries=2,
+    )
+    assert [q.query for q in intent_queries] == ["intent 0", "intent 1"]
 
 
 def test_heading_baseline_queries_respect_max_and_label() -> None:
@@ -470,6 +536,20 @@ def test_plan_uses_qi_geo_intents_by_default_not_headings() -> None:
         ("Alpha topic usage", SOURCE_QI_GEO),
     ]
     assert not any(q.source == SOURCE_HEADING for q in planned)
+
+
+def test_plan_uses_stage_intent_queries_over_gap_concepts() -> None:
+    config = PageReportConfig(url=PAGE_URL, live=True)
+    gaps = [{"rank": 1, "concept": "Old gap concept", "anchor_id": "b0001"}]
+    intents = [
+        {"intent": "How alpha topic is used", "query": "alpha topic usage", "anchor_id": "b0001"}
+    ]
+
+    planned = plan_live_queries(config, provided=(), gaps=gaps, intents=intents, article=_article())
+
+    assert [(q.query, q.source) for q in planned] == [
+        ("alpha topic usage", SOURCE_QI_GEO),
+    ]
 
 
 def test_plan_uses_provided_queries_instead_of_estimated_intents() -> None:
@@ -695,8 +775,8 @@ def test_live_uses_qi_geo_estimated_intents_by_default(tmp_path: Path) -> None:
     )
 
     assert [query for query, _ in client.calls] == [
-        "Alpha topic usage",
-        "Alpha topic safety",
+        "alpha topic usage",
+        "alpha topic safety",
     ]
     assert llm.calls, "QI-GEO must run to derive the estimated intents"
     records = _read_records(outcome.results_path)
@@ -709,15 +789,22 @@ def test_live_uses_qi_geo_estimated_intents_by_default(tmp_path: Path) -> None:
     assert manifest["qi_geo_mode"] == "analyze"
     assert manifest["query_sources"] == {"qi_geo": 2}
     assert manifest["qi_geo"]["estimated_intents"] == [
-        "Alpha topic usage",
-        "Alpha topic safety",
+        "alpha topic usage",
+        "alpha topic safety",
+    ]
+    assert manifest["qi_geo"]["intents_count"] == 2
+    assert [intent["query"] for intent in manifest["qi_geo"]["intents"]] == [
+        "alpha topic usage",
+        "alpha topic safety",
     ]
     assert manifest["qi_geo"]["mode"] == "analyze"
     assert (outcome.run_dir / "qi_geo").is_dir()
     assert not (outcome.run_dir / "optimized_document.txt").exists()
 
     report = outcome.report_path.read_text(encoding="utf-8")
-    assert "Alpha topic usage" in report
+    assert "How alpha topic is used" in report
+    assert "alpha topic usage" in report
+    assert "| # | 推定検索意図 | 検索クエリ | 根拠 | アンカー | 信頼度 |" in report
     assert "QI-GEO 推定検索意図" in report
     assert "H1 の LLM 判定は不支持" in report
     assert "推定意図に対するもの" in report
@@ -797,7 +884,7 @@ def test_max_queries_limits_estimated_intent_queries(tmp_path: Path) -> None:
     )
 
     assert len(client.calls) == 1
-    assert client.calls[0][0] == "Alpha topic usage"
+    assert client.calls[0][0] == "alpha topic usage"
     manifest = json.loads(outcome.manifest_path.read_text(encoding="utf-8"))
     assert manifest["query_count"] == 1
     assert manifest["query_sources"] == {"qi_geo": 1}
@@ -806,6 +893,8 @@ def test_max_queries_limits_estimated_intent_queries(tmp_path: Path) -> None:
 def test_live_without_gaps_records_no_queries(tmp_path: Path) -> None:
     class _NoGapLLM(_ScriptedLLM):
         def _respond(self, prompt: str) -> str:
+            if "Infer the search intents" in prompt:
+                return json.dumps({"intents": []})
             if "Identify informational gaps" in prompt:
                 return json.dumps({"gaps": []})
             return super()._respond(prompt)
@@ -824,6 +913,33 @@ def test_live_without_gaps_records_no_queries(tmp_path: Path) -> None:
     manifest = json.loads(outcome.manifest_path.read_text(encoding="utf-8"))
     assert manifest["query_count"] == 0
     report = outcome.report_path.read_text(encoding="utf-8")
+    assert "(記録なし)" in report
+
+
+def test_live_without_intents_records_no_queries_even_with_gaps(tmp_path: Path) -> None:
+    class _NoIntentLLM(_ScriptedLLM):
+        def _respond(self, prompt: str) -> str:
+            if "Infer the search intents" in prompt:
+                return json.dumps({"intents": []})
+            return super()._respond(prompt)
+
+    client = _FakeWebSearchClient([])
+    config = _config(tmp_path, live=True)
+
+    outcome = run_page_report(
+        config,
+        fetcher=_fetcher(),
+        web_search_client=client,
+        llm=_NoIntentLLM(),
+    )
+
+    assert client.calls == []
+    manifest = json.loads(outcome.manifest_path.read_text(encoding="utf-8"))
+    assert manifest["query_count"] == 0
+    assert manifest["qi_geo"]["intents_count"] == 0
+    assert manifest["qi_geo"]["estimated_intents"] == []
+    report = outcome.report_path.read_text(encoding="utf-8")
+    assert "(検出なし)" in report
     assert "(記録なし)" in report
 
 
@@ -962,8 +1078,9 @@ def test_optimize_reports_gaps_and_edit_proposals(tmp_path: Path) -> None:
     assert "## 4. 推定された不足（情報ギャップ）" in report
     assert "## 5. 追記案（`--optimize` のみ）" in report
     assert "Alpha topic usage" in report
+    assert "How alpha topic is used" in report
     assert "How alpha topic is used." in report
-    assert "| # | 推定検索意図 | アンカー | 信頼度 |" in report
+    assert "| # | 推定検索意図 | 検索クエリ | 根拠 | アンカー | 信頼度 |" in report
     assert "| # | 不足（ギャップ概念） | 何が足りないと推定したか |" in report
     assert "| # | 対応する不足 | アンカー | 状態 | 理由 | 要人手レビュー | 追記案 |" in report
     assert "適用" in report
@@ -1168,6 +1285,75 @@ def test_cli_missing_queries_file_returns_one(
 
 
 # --- report rendering -------------------------------------------------------
+
+
+def test_report_legacy_qi_geo_without_intents_falls_back_to_gaps() -> None:
+    manifest = {
+        "run_id": "r-legacy",
+        "started_at": "2026-12-21T00:00:00+00:00",
+        "finished_at": "2026-12-21T00:00:01+00:00",
+        "url": PAGE_URL,
+        "normalized_url": PAGE_URL,
+        "target_host": "example.com",
+        "model": MODEL,
+        "flags": {"live": True, "optimize": False, "heading_baseline": False},
+        "qi_geo_mode": "analyze",
+        "query_count": 1,
+        "repetitions": 1,
+        "budget_usd": 0.5,
+        "page": {"title": "Alpha guide"},
+        "usage_total": {},
+        "cost_usd": None,
+        "web_search_cost_usd": None,
+        "wall_time_sec": 0.1,
+        "error": None,
+    }
+    qi_geo_record = {
+        "type": "qi_geo",
+        "step": 2,
+        "mode": "analyze",
+        "source_id": "page:legacy",
+        "diagnostics_path": "qi_geo/page_legacy.json",
+        "optimized_text_path": None,
+        "original_chars": 10,
+        "optimized_chars": 10,
+        "changed": False,
+        "gaps": [
+            {
+                "rank": 1,
+                "concept": "Legacy gap concept",
+                "explanation": "old explanation",
+                "rationale": "old rationale",
+                "confidence": 0.7,
+                "anchor_id": "b0001",
+                "support_entities": ["Alpha topic"],
+            }
+        ],
+        "edits": {},
+        "attempts": [],
+        "cost_usd": 0.0,
+    }
+    citation = {
+        "type": "citation",
+        "query": "Legacy gap concept",
+        "source": SOURCE_QI_GEO,
+        "repetition": 1,
+        "web_search_calls": 1,
+        "target_cited": False,
+        "site_cited": False,
+        "cited_share": None,
+        "cited_share_excluded_citations": 0,
+        "citations": [],
+        "first_citation_position": None,
+    }
+
+    report = build_report(manifest, [qi_geo_record, citation])
+
+    assert "| # | 推定検索意図 | アンカー | 信頼度 |" in report
+    assert "| 1 | Legacy gap concept | `b0001` | 0.70 |" in report
+    assert "旧形式の診断" in report
+    assert "段階 05.5 の `intents` 無し" in report
+    assert "QI-GEO 推定検索意図（旧形式の診断）" in report
 
 
 def test_report_renders_without_records() -> None:

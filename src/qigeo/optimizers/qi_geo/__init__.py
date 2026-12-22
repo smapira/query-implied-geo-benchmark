@@ -70,6 +70,12 @@ from qigeo.optimizers.qi_geo.guardrails import (
     run_claim_check,
     verify_locality,
 )
+from qigeo.optimizers.qi_geo.intents import (
+    SearchIntent,
+    SearchIntentResult,
+    build_intent_prompt,
+    infer_search_intents,
+)
 from qigeo.optimizers.qi_geo.mapping import (
     KgNodeMapping,
     KgRelationMapping,
@@ -110,6 +116,8 @@ __all__ = [
     "GuardrailCheck",
     "InformationGap",
     "InformationGapResult",
+    "SearchIntent",
+    "SearchIntentResult",
     "KgNodeMapping",
     "KgRelationMapping",
     "KgVocabulary",
@@ -135,6 +143,7 @@ __all__ = [
     "apply_mention_resolutions",
     "build_coverage_map",
     "build_edit_prompt",
+    "build_intent_prompt",
     "check_addition_changed",
     "check_grounding",
     "check_preserve_citations",
@@ -150,6 +159,7 @@ __all__ = [
     "expand_graph",
     "extract_blocks",
     "extract_relations",
+    "infer_search_intents",
     "load_config",
     "load_kg_vocabulary",
     "map_knowledge_graph",

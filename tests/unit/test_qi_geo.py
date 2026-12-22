@@ -124,8 +124,9 @@ def test_qi_geo_optimize_returns_original_document_unchanged() -> None:
     assert result is document
     assert result == document
     # FakeLLMClient returns non-JSON, so stage 02/03 yield no entities/relations
-    # (stages 04/05 skip without an LLM call) and stage 06 still runs on blocks.
-    assert len(llm.calls) == 3
+    # (stages 04/05 skip without an LLM call) and stages 05.5 and 06 still run
+    # on blocks.
+    assert len(llm.calls) == 4
     assert all(call["model"] == "test-model" for call in llm.calls)
 
 
@@ -242,7 +243,7 @@ def test_evaluation_query_is_absent_from_optimize_arguments_and_prompts(
     )
     assert SECRET_QUERY not in serialized_arguments
     assert SECRET_QUERY not in repr(captured_arguments)
-    assert len(llm.calls) == 3
+    assert len(llm.calls) == 4
     for call in llm.calls:
         assert SECRET_QUERY not in call["prompt"]
         assert document.text in call["prompt"]

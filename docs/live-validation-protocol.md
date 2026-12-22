@@ -973,6 +973,7 @@ GSC の生値・回答本文・第三者の本文はコミットしない（§5.
 | 03 Relation Extraction | 解決後ブロック | エンティティと関係（主語・述語・目的語）、根拠アンカー | 1／チャンク（3） | 同上 | JSON 不正・空ならそのチャンクをスキップし記録 |
 | 04 Knowledge Graph Mapping | エンティティ・関係一覧 | KG ノード ID／型への対応、未対応一覧 | 1（文書単位の集約） | 同上 | 未対応はローカルノードとして保持し続行 |
 | 05 Graph Expansion | 対応済みノード・関係 | 1 ホップの関連概念（最大 `max_expansion_terms`）と根拠 | 1（文書単位） | 同上 | 空でも続行（後段のギャップ検出は文書内情報のみで可） |
+| 05.5 Search Intent Inference | ブロックの見出し・抜粋とアンカー ID、エンティティ・関係、coverage map、拡張概念 | 検索意図（読者視点の文・文書の語を使った短い検索クエリ・根拠アンカー・信頼度・短い根拠、最大 `max_intents`） | 1（文書単位） | 同上 | 空・不正 JSON・失敗は空の `intents` を記録して続行（段階 06 以降は従来どおり）。既存の評価（H1/H2）は上位 `max_gaps` ギャップのまま |
 | 06 Information Gap Detection | ブロック・関係・拡張概念 | アンカー付きの情報ギャップ候補（説明、根拠、確信度） | 1（文書単位、必要なら分割） | 同上 | 失敗・空なら編集なしで元文書を返す |
 | 07 Gap Ranking | ギャップ候補 | 上位 `max_gaps`（既定 5）のランキング | 0（収束度・関係重要度の決定論的スコア） | 不要 | 同点はアンカー位置で安定ソート |
 | 08 Anchored Local Edit | 上位ギャップ + 該当アンカーのブロック | 置換後のブロックと変更差分 | 1／ギャップ（最大 `max_edits` = 5） | 同上 | 検証不合格・空出力のギャップは編集を捨てる。有効編集が 0 なら元 `Document` をそのまま返す |
@@ -1006,6 +1007,7 @@ QI-GEO 用の設定キー（`qi_geo:` セクション。#11 でランナーに�
 | `chunk_chars` | 8000 | 共参照・関係抽出の 1 チャンクの最大文字数 |
 | `chunk_overlap_chars` | 500 | チャンク間の重複文字数 |
 | `max_expansion_terms` | 20 | 1 ホップ拡張で保持する最大概念数 |
+| `max_intents` | 5 | 検索意図推論（段階 05.5）で保持する最大意図数 |
 | `max_gaps` | 5 | ランキング後に残すギャップ数 |
 | `max_edits` | 5 | 局所編集を行う最大ギャップ数 |
 | `max_tokens_per_call` | 1024 | 各 LLM 呼び出しの出力上限 |
@@ -1448,8 +1450,8 @@ QI-GEO 本体の実装（段階 01〜08）・ランナー統合・H1 パイロ�
 
 | 項目 | 内容 |
 |---|---|
-| 実装 | `src/qigeo/optimizers/qi_geo/` パッケージに段階 01〜08（`blocks.py` → `coref.py` → `relations.py` → `mapping.py` → `expansion.py` → `gaps.py` → `ranking.py` → `edits.py`）。`optimizer.py` が 01〜08 を束ね、`config.py` が `QiGeoConfig`、`guardrails.py` が検証器、`diagnostics.py` が診断ライタ、`chunks.py` / `_common.py` が共通処理。ランナー統合は `benchmarks/qi_geo_config.py`、`benchmarks/runner.py`、`benchmarks/live/pool_runner.py`、H1 評価は `benchmarks/live/qi_geo_h1.py` |
-| 設定 | `qi_geo:` の 10 キー（`chunk_chars: 8000`、`chunk_overlap_chars: 500`、`max_expansion_terms: 20`、`max_gaps: 5`、`max_edits: 5`、`max_tokens_per_call: 1024`、`kg_vocabulary_path: null`、`preserve_numbers: true`、`preserve_citations: true`、`require_claim_check: true`）＋ `diagnostics: true`。未知キーは拒否。設定例は `configs/live-cbx-qi-geo-h1.yaml`・`configs/live-cbx-qi-geo.yaml`・`configs/live-cbx-full-pool.yaml`（§9.3） |
+| 実装 | `src/qigeo/optimizers/qi_geo/` パッケージに段階 01〜08・05.5（`blocks.py` → `coref.py` → `relations.py` → `mapping.py` → `expansion.py` → `intents.py` → `gaps.py` → `ranking.py` → `edits.py`）。`optimizer.py` が 01〜08 を束ね、`config.py` が `QiGeoConfig`、`guardrails.py` が検証器、`diagnostics.py` が診断ライタ、`chunks.py` / `_common.py` が共通処理。ランナー統合は `benchmarks/qi_geo_config.py`、`benchmarks/runner.py`、`benchmarks/live/pool_runner.py`、H1 評価は `benchmarks/live/qi_geo_h1.py` |
+| 設定 | `qi_geo:` の 11 キー（`chunk_chars: 8000`、`chunk_overlap_chars: 500`、`max_expansion_terms: 20`、`max_intents: 5`、`max_gaps: 5`、`max_edits: 5`、`max_tokens_per_call: 1024`、`kg_vocabulary_path: null`、`preserve_numbers: true`、`preserve_citations: true`、`require_claim_check: true`）＋ `diagnostics: true`。未知キーは拒否。設定例は `configs/live-cbx-qi-geo-h1.yaml`・`configs/live-cbx-qi-geo.yaml`・`configs/live-cbx-full-pool.yaml`（§9.3） |
 | ガードレール | 数値の創作禁止（`preserve_numbers`）、引用・URL・出典ラベルの創作禁止（`preserve_citations`）、局所性（対象アンカー以外はバイト一致）、保護セクションはブロック本文・包む見出しの階層・提案追記文・ギャップ根拠を照合し自動採用せず `review_required`（保護時も主張保持判定を実行して記録、#38）、主張保持チェック（`require_claim_check`、追記型編集では「元の主張を変えず不足情報を足すだけか」のルーブリック）。不合格の編集は破棄理由コード付きで診断に記録し、有効編集が 0 なら元の `Document` を返す（§9.6・§11.1.2・§11.1.3） |
 | 編集方式 | 段階 08 はアンカーブロックの原文を先頭に保持したまま `addition` を追記する追記型局所編集（論文 §IV.E、#16）。`grounding` 必須 |
 | H1 パイロット 3 回 | #11 `20261221T002720Z-c975831f` 0.245183 USD（カバレッジ 8/17 = 47.1%、見出し 100%、妥当性 5/5、編集採用 0）、#15 `20261221T005119Z-bca518bd` 0.176025 USD（7/17 = 41.2%、見出し 100%、同数 58.8%、妥当性 5/5、編集採用 0）、#16 `20261221T011027Z-c7fb4a20` 0.160026 USD（2/17 = 11.8%、見出し 100%、同数 41.2%、妥当性 5/5、編集採用 1・+98 文字）。**3 回とも H1 は事前登録基準で不支持**（§11.2〜11.5） |
@@ -1477,6 +1479,7 @@ issue #16 で段階 03 の出力スキーマ簡潔化と段階 08 の追記型�
 | 03 Relation Extraction | `relations.py` | 1／チャンク | `E#` ID 参照の配列スキーマ（entities 最大 10・relations 最大 14、短い文字列）。最悪出力は `estimate_relation_output_chars` で 1024 トークン以内（§11.1.2） |
 | 04 KG Mapping | `mapping.py` | 1 | 語彙ファイルは任意。入力を E#/R# で参照するタプル配列スキーマ。未対応はローカルノード |
 | 05 Graph Expansion | `expansion.py` | 1 | 1 ホップ拡張。短い根拠付き配列スキーマ。metadata/navigation を決定論的に除外。重複は正規化（概念, 出所ノード）で判定し、別エンティティ由来の展開を残す（#38、§11.1.3） |
+| 05.5 Search Intent Inference | `intents.py` | 1（文書単位） | 文書のブロック見出し・抜粋とアンカー ID、エンティティ・関係、coverage map、拡張概念から、検索意図（意図・文書の語を使った短い検索クエリ・根拠アンカー・信頼度・短い根拠、最大 `max_intents`）を推定。タプル配列スキーマ。未知アンカーは除外し、重複は正規化クエリで 1 件・confidence は [0,1] に clamp・順序維持。失敗・空は空結果と記録で続行（2026-12-22 追加、§11.1.3） |
 | 06 Information Gap Detection | `gaps.py` | 1／チャンク | カバレッジ済み概念を決定論的に除外（複合概念も部分ごとに判定、#38、§11.1.3）。呼び出しごとに最大 `max_gaps` 件・短い説明を指示 |
 | 07 Gap Ranking | `ranking.py` | 0 | convergence・関係重要度・confidence の決定論的スコア。選択はアンカー単位で分散し、上限まで埋める（#38、§11.1.3） |
 | 08 Anchored Local Edit | `edits.py` | 最大 `max_edits` 回（+主張保持判定） | `{"anchor_id", "addition", "grounding"}` の追記型局所編集（論文 §IV.E。旧 `replacement_text` は後方互換）。原文を保持し他ブロックはバイト一致。呼び出し上限は `max(max_tokens_per_call, block_chars + 256)`。保護セクションは文脈（見出し階層・追記文・ギャップ根拠）まで照合し、保護時も主張保持判定を実行して記録する（#38、§11.1.3）。有効編集 0 なら元 `Document` を返す |
@@ -1513,9 +1516,9 @@ issue #16 で段階 03 の出力スキーマ簡潔化と段階 08 の追記型�
   して併記する。
 
 
-- 設定: `QiGeoConfig`（`config.py`）は §9.3 の 10 キーを検証し、未知キーを拒否
+- 設定: `QiGeoConfig`（`config.py`）は §9.3 の 11 キーを検証し、未知キーを拒否
   する。`benchmarks/qi_geo_config.py` がランナー共通の `qi_geo:` セクション
-  （上記 10 キー + `diagnostics`、既定 `true`）を検証し、`qi_geo` にだけ
+  （上記 11 キー + `diagnostics`、既定 `true`）を検証し、`qi_geo` にだけ
   `config=` と `diagnostics_dir=` を渡して optimizer を生成する。
 - 診断: 段階 01〜08 の全出力（ブロック、共参照、関係、KG 対応、拡張、
   ギャップ、ランキング、編集試行と差分・破棄理由・`review_required`、usage）
@@ -1630,6 +1633,31 @@ issue #16 で段階 03 の出力スキーマ簡潔化と段階 08 の追記型�
 - **未実施（親スレッドで実施）**: H1（`make h1`）と H2（`make h2-full`）の
   再測定と結果の追記。上記はコードと Fake LLM テスト（`pytest -q`）で固定した
   もので、実 API での再測定はまだ行っていない。
+
+##### 段階 05.5 の追加（2026-12-22、issue #40 関連・手法の追加）
+
+段階 05（1 ホップ拡張＋coverage map）のあと、段階 06（ギャップ検出）の前に、
+文書が答えるべき検索意図を独立に出力する段階 05.5（`intents.py`）を追加し
+た。入力は段階 05 までの文書由来の出力（ブロックの見出し・抜粋とアンカー
+ID、エンティティ・関係、coverage map、拡張概念）だけで、評価クエリ・利用者
+クエリは入力にもプロンプトにも含めない。1 文書 1 回の LLM 呼び出しで、
+`max_intents`（既定 5）件までの `intent`（読者視点の検索意図の文、文書と同じ
+言語）・`query`（文書の語を使った短い検索クエリ）・`anchor_id`・`confidence`・
+`rationale` を返す。事実・数値・出典の創作禁止、文書に無い意図の追加禁止を
+プロンプトに明記する。未知アンカーの候補は除外、重複は正規化クエリで 1 件、
+confidence は [0,1] に clamp、並びは LLM の返した順（決定的）。失敗・空・不正
+JSON は `StageCallRecord` に記録して空結果で続行する。
+
+- 既存の段階 06（`gaps.py`）・07（`ranking.py`）・08（`edits.py`）のプロンプト、
+  閾値、ガードレール、`max_gaps: 5`、`max_expansion_terms: 20` は変更していない。
+  段階 06 の入力にも `intents` を入れていない。
+- 評価（H1/H2）は従来どおり上位 5 ギャップで行い、`benchmarks/live/qi_geo_h1.py`
+  の候補集合と事前登録基準は変更していない。
+- 汎用ページ評価（`benchmarks/live/page_report.py`）の §2 は段階 05.5 の
+  `intents` を表示し、`--live` の既定クエリは各 intent の `query` を使う。
+  旧形式の診断（`intents` キー無し）は従来のギャップ概念にフォールバックする。
+- 実 API での段階 05.5 の検証・各評価の再測定は未実施（Fake/scripted LLM の
+  オフラインテストのみ）。
 
 ### 11.2 H1 パイロットの条件（§9.5.1）
 
@@ -3083,7 +3111,7 @@ rate 0.657→0.726）を、このリポジトリの評価基盤で GEO-Bench tes
 | データ | GEO-Bench test split、`limit: 30`、`seed: 42`、revision `d60a5051227ab4b7e8f63429a3d25a574a827f9f` | GEO-Bench（10K）＋ ExtendedGEOBench（5 言い換え） |
 | optimizer | 12 件（`identity` / `original_geo_*` 9 / `generic_llm` / `qi_geo`） | QI-GEO と比較手法・baseline |
 | 回答生成 | `gpt-5.4-mini`、temperature 0.7、`n: 3`、`max_tokens: 1024` | 論文にモデル・n の明示なし（GEO 原論文は gpt-3.5-turbo、n=5） |
-| QI-GEO | §9.3 の既定値（chunk 8000、overlap 500、max_expansion_terms 20、max_gaps 5、max_edits 5、max_tokens_per_call 1024、kg_vocabulary_path null、ガードレール既定有効、diagnostics true） | 関係抽出 REBEL 等、KG 1 ホップ、Qwen2.5 7B で局所書き換え（公式コード非公開） |
+| QI-GEO | §9.3 の既定値（chunk 8000、overlap 500、max_expansion_terms 20、max_intents 5、max_gaps 5、max_edits 5、max_tokens_per_call 1024、kg_vocabulary_path null、ガードレール既定有効、diagnostics true） | 関係抽出 REBEL 等、KG 1 ホップ、Qwen2.5 7B で局所書き換え（公式コード非公開） |
 | 客観指標 | `paper` モードの `word_count_impression` / `pawc`（対象 `target_index`）と `citation_rate` | WC / PI / PAWC（主指標 PAWC） |
 | 主観指標 | G-Eval 7 観点の生 1〜5 点平均（`parse` 方式、`gpt-5.4-mini` 判定、先頭 5 件、対象文書のみ） | 7 次元 5 点平均（LLM judge。正規化の記載あり） |
 | 派生指標 | Mean Gain / WTR / WCP / Downside Risk（IF-GEO 式）＋クエリ単位ブートストラップ 95% CI | Mean Gain / WTR / WCP / DR |
@@ -3255,6 +3283,10 @@ uv run python benchmarks/runner.py --config configs/geobench-qi-geo.yaml
 - 「クエリの意図が上位 5 件でカバーされるか」の判定は、判定者に「カバー」の
   定義（意図と同じ問いに答えられるか）を示す。判定プロンプト・人手シートは
   新しい設計で作り直し、旧い 17 本の基準（50%・+20pt）は新データに適用しない。
+- 2026-12-22 に段階 05.5（検索意図推論、§11.1.3）を追加し、`page_report.md` §2 は
+  新しい `intents`（意図・短い検索クエリ・根拠・アンカー・信頼度）を表示する。
+  H1 の評価候補は従来どおり上位 5 ギャップ（事前登録のまま）で、`intents` を評価
+  候補に切り替えるかは §13.4 の 9 で決める。
 
 **(c) 編集の評価**
 
@@ -3293,6 +3325,7 @@ uv run python benchmarks/runner.py --config configs/geobench-qi-geo.yaml
 | 6 | ユーザー体験の対象と人数（§13.5） | A: 外部の利用者 3 名から始める／B: 5〜10 名／C: まずオーナー 1 名のパイロットだけ |
 | 7 | フィードバックの受け渡しと実行環境（§13.5） | A: 利用者が自分の環境で実行し YAML を返す（API キーは利用者負担）／B: オーナー（または私）が代わりに実行して `page_report.md` を共有し、利用者は記入だけ／C: 両方 |
 | 8 | フィードバックを新しい設計にどう使うか（§13.5） | A: 意図インベントリ（§13.3(a)）の材料と、層ごとの判定の参考にする／B: 定性の参考として併記するだけ／C: 使わず公開レポートにだけ使う |
+| 9 | H1 の評価候補を新しい検索意図（段階 05.5 の `intents`）に切り替えるか | A: 切り替える（新しい事前登録として測り直す）／B: 従来どおり上位 5 ギャップで評価を続ける（いまの実装はこちら）／C: 両方を並記する |
 
 新規の API 呼び出しはまだ行っていない（この節の執筆まで費用 0 USD）。
 
