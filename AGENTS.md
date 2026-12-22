@@ -62,7 +62,7 @@ flowchart TD
 
 | 仮説 | 判定 | エビデンス |
 |---|---|---|
-| H1（クエリなしで意図推定） | **不支持**（LLM 判定 4 回） | カバレッジ 47.1% → 41.2% → 11.8%（主クエリ 3 回）、11.8%（言い換え 17 本）。見出しベースライン 100%、同数ベースライン 58.8% / 41.2% / 70.6%。妥当性 5/5。人手 2 名の判定は未実施（キットは `benchmarks/live/qi_geo_h1_human.py`） |
+| H1（クエリなしで意図推定） | **不支持**（LLM 判定 4 回＋人手 1 名） | カバレッジ 47.1% → 41.2% → 11.8%（主クエリ 3 回）、11.8%（言い換え 17 本）。見出しベースライン 100%、同数ベースライン 58.8% / 41.2% / 70.6%。妥当性 5/5。人手判定は評価者 1 名（オーナー）で実施し **7/17 = 41.2%**（run `20261221T174422Z-93cee898`、基準 50% 未満。2 名目・κ は行わない、protocol §11.11.7） |
 | H2（局所編集で引用率向上） | **不支持**（改善の証拠なし） | 固定プール本実験（9 評価クエリ・回答 324 本）: `pawc` は `qi_geo` 0.8000 vs `identity` 0.8304（mean_gain −0.0304、WTR 0.4444、95% CI [−0.0776, +0.0197]）。パイロット（2 クエリ・回答 6 本）では +0.0667 だったが再現せず。`citation_rate` は固定プールで全条件 1.0 の天井 |
 | H3（表現耐性） | 第一歩のみ | 言い換え 17 本での H1 カバレッジ 11.8%（主クエリの変動幅内） |
 | H4（日本語・実サービス） | 未実施 | 日本語 CBX ページでの実装・計測までは実施 |
@@ -89,11 +89,11 @@ flowchart TD
 - #1〜#7: ライブ検証（CBX ページ取り込み、`web_search` クライアント、ベースライン計測、固定プール比較、L2 設計、QI-GEO 接続設計、ドキュメント整備）
 - #8〜#16: QI-GEO 実装（段階 01〜08・ガードレール・診断・ランナー統合・H1 パイロット・追記型局所編集）と修正（#15 ブロック分割・出力上限、#16 編集設計）。トラッキング #14
 - #17〜#22: 次期検証（`web_search` 追加課金の pricing 反映、H3 言い換えクエリ、H2 本実験、保護セクション人手レビュー、人手 H1 判定キット、最終整備）。トラッキング #23
+- #24: H1 人手判定（評価者 1 名で実施・完了。covered = 1 が 7/17 = 41.2%、基準 50% 未満。2 名目・κ は行わない。protocol §11.11.7）
 - #30〜#35: 恒久対応フェーズ S1〜S5（ドキュメント整合チェック、`doctor.py` と runbook、承認済み編集を計測に反映する `review_file`、GEO-Bench 上での QI-GEO 再現実験、QA と最終整備）。トラッキング #35（S1〜S5 すべて完了）
 - #36: `page_report --live` で回答モデルが `web_search` を呼ばず引用を測れない問題（`--force-search` を追加。`tool_choice: {"type": "web_search"}` を指定。トップページ実測 `20261222T120847Z-57c82447` で 5/5 回答が検索、対象 URL 引用 0/5、0.105 USD）
 
 オープン:
-- #24 H1 人手判定（2 名ブラインド）の実施・回収（$0、`human-action`）
 - #25 保護セクション編集提案の 2 名レビューと候補文書作成（$0、`human-action`）
 - #26 L2 公開後計測（コンテンツゲート・予算承認待ち、約 $9.18、上限 15 USD、`human-action`）
 - #27 H2 固定プール本実験の独立 2 回目（約 $1.3、上限 5 USD、`human-action`）
@@ -105,7 +105,7 @@ flowchart TD
 
 ### 3.5 次に優先する未実施項目
 
-1. 人手・承認待ち（並行可）: #25 保護セクションの実レビュー → #24 H1 人手判定 → #29 実請求額の確認 → #27 H2 独立 2 回目 → #26 L2 公開後計測 → #28 H3/H4 本格検証（計画は #37・#38・#39）
+1. 人手・承認待ち（並行可）: #25 保護セクションの実レビュー → #29 実請求額の確認 → #27 H2 独立 2 回目 → #26 L2 公開後計測 → #28 H3/H4 本格検証（計画は #37・#38・#39）
 2. GEO-Bench 再現（完了済み、追試は issue 未作成）の延長: 件数・反復・主観サンプルを増やす追試（`limit: 30` → 100、複数回実行、独立 judge）。30 件・主観 5 件・1 回実行の結果は CI が 0 を含み結論不能のまま
 
 ## 4. 主要ドキュメント
@@ -203,5 +203,7 @@ uv run python benchmarks/live/page_report.py --url https://example.com/page --li
 | 保護セクション提案の実レビュー（#25 の一部、2026-12-22） | run `20261221T174422Z-93cee898`（CBX ガイド記事）の保護セクション提案 3 件をオーナー 1 名が判定し、3 件とも `reject`（記事の既出内容の言い換え 2 件、記事に無い主張 1 件）。`qi_geo_review.py apply` で候補文書 `cbx_candidate_20261221T174422Z-93cee898.txt`（20,235 文字、自動採用 1 件 +54 文字）を生成。弱点（`claim_check: not_run`・ギャップが既出内容に立つ）は #38 に記録。protocol §11.10.10 | 保護セクション提案の適用 0 件。判定理由は `experiments/` の `qi_geo_review.yaml`（非コミット）。$0 |
 
 | `page_report` のレポートを 3 層に分離（2026-12-22） | `page_report.md` を 6 節に再構成: §2 推定検索意図（概念・アンカー・信頼度）、§4 推定された不足（何が足りないか・根拠・支持エンティティ）、§5 追記案（`--optimize` のみ。提案であり判定は任意と明記）、§6 費用と限界。`page_report.py` の `_optimization_section` を `_gaps_section` と `_proposals_section` に分割。`docs/cli-guide.md` §8・`docs/owner-runbook.md` §④ を更新。既存 3 run の `page_report.md` を再生成 | `pytest -q` 972 passed、`check_docs_consistency` 16 documents・0 violations、`ruff` OK。追記案だけを出して判断を求めていた (#25 のやりとり) のを、意図 → 不足 → 追記案の順に見せる形に修正 |
+
+| H1 人手判定（#24、2026-12-22） | 盲検シート（17 本、固定 seed のシャッフル）と上位 5 ギャップの候補一覧（run `20261221T174422Z-93cee898`）を用意し、評価者 1 名（オーナー）が `covered` を記入。**2 名目は行わない判断**のため `score`（κ）は実行しない。protocol §11.11.7、§11.5、README §2 | covered = 1 が **7/17 = 41.2%**（#4 に 2 件、#5 に 5 件、#1〜#3 に 0 件）。事前登録の基準 50% 以上は下回る（1 名分の参考値）。費用 $0 |
 
 最終検証（2026-12-21、`page_report.py` 追加後、この worktree）: `uv run ruff check .` → All checks passed! / `uv run ruff format --check .` → 108 files already formatted / `uv run pytest -q` → **969 passed**（unit 952 + integration 17）/ `uv run python tools/verify_provenance.py` → OK / `uv run python tools/check_docs_consistency.py` → OK（16 documents、0 violations）/ `uv run python tools/doctor.py` → 結果 ✅ 22 / ❌ 0 / ⏭ 0。追跡ファイル・混入チェックは `documents/qi-geo-checklist.md` §5 を参照（追跡 169 ファイル、新規追跡ファイルは S フェーズの 6 件と `page_report.py` の 3 件、`.agents/skills/qigeo-goal/SKILL.md`、`Makefile`、`docs/cli-guide.md`、実験データ・回答・API キーはコミットしない）。
