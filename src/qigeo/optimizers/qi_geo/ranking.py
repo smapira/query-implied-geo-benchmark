@@ -36,6 +36,16 @@ score, then by anchor position (block start offset, then block index), and
 finally by discovery order for full determinism. The top ``max_gaps`` entries
 are marked ``selected=True``; the remaining candidates stay in ``ranked_gaps``
 with ``selected=False`` for diagnostics. Unknown anchors sort after known ones.
+
+Selection spreads across anchors (issue #38): stage 08 applies at most one
+edit per anchor, so a pile of high-scoring gaps on one block crowded out other
+anchors and produced ``anchor_already_edited`` discards. Selected entries are
+therefore chosen in two passes over the rank order: the first pass takes at
+most one candidate per anchor, and the second pass fills any remaining slots
+with the next-ranked candidates, so the selected count stays
+``min(max_gaps, candidates)`` and gaps on an already-edited anchor remain
+available as fallbacks when its first attempt is discarded. ``rank`` still
+reflects the score order; only ``selected`` changes.
 """
 
 from __future__ import annotations
@@ -222,6 +232,24 @@ def _score_gap(
     )
 
 
+def _select_spread_positions(anchor_ids: Sequence[str], max_gaps: int) -> set[int]:
+    """Return ranked positions to select, at most one per anchor first."""
+    selected: set[int] = set()
+    used_anchors: set[str] = set()
+    for position, anchor_id in enumerate(anchor_ids):
+        if len(selected) >= max_gaps:
+            break
+        if anchor_id in used_anchors:
+            continue
+        selected.add(position)
+        used_anchors.add(anchor_id)
+    for position in range(len(anchor_ids)):
+        if len(selected) >= max_gaps:
+            break
+        selected.add(position)
+    return selected
+
+
 def rank_gaps(
     gaps: Sequence[InformationGap],
     *,
@@ -285,6 +313,9 @@ def rank_gaps(
         )
 
     scored.sort(key=lambda item: item[:5])
+    selected_positions = _select_spread_positions(
+        [item[5].gap.anchor_id for item in scored], max_gaps
+    )
     ranked: list[RankedGap] = []
     for position, item in enumerate(scored):
         ranked_gap = item[5]
@@ -299,7 +330,7 @@ def rank_gaps(
                 relation_importance=ranked_gap.relation_importance,
                 anchor_start=ranked_gap.anchor_start,
                 anchor_index=ranked_gap.anchor_index,
-                selected=position < max_gaps,
+                selected=position in selected_positions,
             )
         )
     return GapRankingResult(

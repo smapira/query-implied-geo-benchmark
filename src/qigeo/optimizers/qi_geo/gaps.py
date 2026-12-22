@@ -21,7 +21,18 @@ per call and one short sentence each for explanation and rationale (issue
 Deterministic coverage filtering: any candidate whose normalized concept
 :func:`normalize_term` matches a key from
 :func:`~qigeo.optimizers.qi_geo.expansion.covered_term_keys` of the stage 05
-coverage map is excluded and recorded in ``excluded_covered_concepts``.
+coverage map is excluded and recorded in ``excluded_covered_concepts``. The
+check also applies to composite concepts (issue #38): the concept is split on
+separators such as ``の``, ``・``, ``／``, ``、``, and brackets into parts of
+two or more characters (each part trimmed; internal spaces are kept so labels
+like ``synthetic sample`` still match), and when every part is
+already covered the gap adds no new concept, so it is excluded as well. This
+drops e.g. ``CBXの毒性試験`` when ``CBX`` and ``毒性試験`` are both in the
+coverage map, while ``CBXの生合成経路`` stays because ``生合成経路`` is not
+covered. Two rejected alternatives are recorded in protocol §11.1.3: rejecting
+a gap because every supporting entity is covered drops genuine gaps (``CBXの…``
+mentions only covered entities), and a text-overlap check against the article
+text does not separate covered gaps from new ones on the recorded diagnostics.
 Duplicate concepts across calls are kept once (first discovery). Confidence
 values must be finite numbers and are clamped to ``[0.0, 1.0]``.
 
@@ -34,6 +45,7 @@ document unedited when no gaps are found.
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -70,6 +82,27 @@ GAP_SYSTEM_PROMPT = (
     "by the user. Every gap must cite an existing block anchor, include an explanation, "
     "rationale, and confidence, and must not restate concepts that are already covered."
 )
+
+_CONCEPT_PART_SEPARATORS_RE = re.compile(r"[の・／/、,，:：;；（）()「」『』【】\[\]]+")
+MIN_COMPOSITE_PART_CHARS = 2
+
+
+def composite_concept_parts(concept: str) -> tuple[str, ...]:
+    """Split *concept* into normalized parts used for the composite coverage check."""
+    normalized = normalize_term(concept)
+    return tuple(
+        part
+        for part in (piece.strip() for piece in _CONCEPT_PART_SEPARATORS_RE.split(normalized))
+        if len(part) >= MIN_COMPOSITE_PART_CHARS
+    )
+
+
+def is_covered_composite_concept(concept: str, covered_keys: frozenset[str]) -> bool:
+    """Return True when every part of a composite concept is already covered."""
+    parts = composite_concept_parts(concept)
+    if len(parts) < 2:
+        return False
+    return all(part in covered_keys for part in parts)
 
 
 @dataclass(frozen=True)
@@ -371,7 +404,7 @@ def detect_information_gaps(
 
         for concept, explanation, rationale, confidence, anchor_id in anchored:
             key = normalize_term(concept)
-            if key in covered_keys:
+            if key in covered_keys or is_covered_composite_concept(concept, covered_keys):
                 excluded_covered.append(concept)
                 continue
             if key in seen_concepts:
@@ -404,8 +437,11 @@ def detect_information_gaps(
 
 __all__ = [
     "GAP_SYSTEM_PROMPT",
+    "MIN_COMPOSITE_PART_CHARS",
     "InformationGap",
     "InformationGapResult",
     "build_gap_prompt",
+    "composite_concept_parts",
     "detect_information_gaps",
+    "is_covered_composite_concept",
 ]

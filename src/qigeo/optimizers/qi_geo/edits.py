@@ -35,11 +35,16 @@ Every proposal goes through the guardrails in
 :mod:`qigeo.optimizers.qi_geo.guardrails`: append proposals require a
 non-empty grounding list (``missing_grounding``), a non-empty addition
 (``no_change``), locality, ``preserve_numbers`` / ``preserve_citations`` on
-the addition text, protected sections (always flagged ``review_required`` and
-not auto-adopted), and the rubric-based ``require_claim_check`` LLM verdict
-(simple additions are allowed; contradictions or legal-status changes are
-rejected). Legacy replacements also keep the length check. Deterministic
-failures skip the claim check call. Discard reason codes are:
+the addition text, protected sections (matching the block, its enclosing
+headings, the proposed text, or the gap evidence; always flagged
+``review_required`` and not auto-adopted), and the rubric-based
+``require_claim_check`` LLM verdict (simple additions are allowed;
+contradictions or legal-status changes are rejected). Legacy replacements also
+keep the length check. When a deterministic guardrail other than
+``protected_section`` fails, the claim check call is skipped and recorded as
+``not_run``; protected-section attempts still run the claim check so its
+verdict (``passed`` / ``failed`` / ``error``) is recorded in diagnostics even
+though the edit is never auto-adopted (issue #38). Discard reason codes are:
 ``unknown_anchor``, ``anchor_already_edited``, ``llm_error``,
 ``empty_response``, ``invalid_json``, ``empty_payload``,
 ``invalid_payload``, ``anchor_mismatch``, ``out_of_scope_blocks``,
@@ -447,7 +452,14 @@ def _attempt(
 
 
 def _first_failed(checks: Sequence[GuardrailCheck]) -> GuardrailCheck | None:
-    return next((check for check in checks if check.status == "failed"), None)
+    """Return the first check that failed or errored."""
+    return next((check for check in checks if check.status in {"failed", "error"}), None)
+
+
+def _gap_evidence_text(ranked_gap: RankedGap) -> str:
+    """Return the gap evidence text used for the protected-section check."""
+    gap = ranked_gap.gap
+    return " ".join((gap.concept, gap.explanation, gap.rationale))
 
 
 def _reason_for_check(check: GuardrailCheck, proposed: str) -> str:
@@ -614,20 +626,31 @@ def perform_anchored_edits(
             checks.append(check_preserve_numbers(block.text, check_text))
         else:
             checks.append(GuardrailCheck("preserve_numbers", "disabled", "disabled by config"))
-        if protected_keywords:
+        # Issue #38: also match the proposed text and the gap evidence, not only the block.
+        proposal_protected_keywords = protected_section_keywords(
+            block,
+            original_blocks,
+            proposed_text=check_text,
+            gap_text=_gap_evidence_text(ranked_gap),
+        )
+        if proposal_protected_keywords:
             checks.append(
                 GuardrailCheck(
                     "protected_section",
                     "failed",
-                    "matched protected keyword(s): " + ", ".join(protected_keywords),
+                    "matched protected keyword(s): " + ", ".join(proposal_protected_keywords),
                 )
             )
         else:
             checks.append(GuardrailCheck("protected_section", "passed"))
 
-        failed_before_claim = _first_failed(checks)
+        blocking_failures = [
+            check
+            for check in checks
+            if check.status in {"failed", "error"} and check.name != "protected_section"
+        ]
         claim_check_reason: str | None = None
-        if failed_before_claim is not None:
+        if blocking_failures:
             checks.append(
                 GuardrailCheck(
                     "claim_check",
@@ -660,13 +683,13 @@ def perform_anchored_edits(
                 checks.append(
                     GuardrailCheck(
                         "claim_check",
-                        "failed",
+                        "error",
                         f"{claim_result.reason}: {claim_result.detail}",
                     )
                 )
 
         failed_check = _first_failed(checks)
-        review_required = bool(protected_keywords)
+        review_required = bool(proposal_protected_keywords)
         if review_required:
             review_anchors.append(anchor_id)
         if failed_check is not None:

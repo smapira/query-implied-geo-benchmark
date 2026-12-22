@@ -342,10 +342,14 @@ uv run python benchmarks/runner.py --config configs/smoke.yaml
   uv run python benchmarks/live/qi_geo_review.py apply --run-id <run_id> --dry-run
   ```
 
-  保護セクション（規制・法律・薬機法・指定薬物・安全性・医療・用量・用法・副作用）
-  の編集提案は自動採用されず `review_required` で診断に残る。`export` は
+  保護セクション（規制・法律・薬機法・指定薬物・安全性・安全・医療・用量・用法・
+  副作用。ブロック本文・包む見出しの階層・提案追記文・ギャップ根拠を照合）
+  の編集提案は自動採用されず `review_required` で診断に残る（保護時の試行でも
+  主張保持判定 `claim_check` を実行して記録する、#38・protocol §11.1.3）。
+  `export` は
   `experiments/<run_id>/qi_geo_review.yaml`（各項目に `anchor_id`・元ブロックの
-  抜粋・`addition`・`grounding`・ギャップの説明・破棄理由と `decision: pending` /
+  抜粋・`addition`・`grounding`・ギャップの説明・破棄理由・`claim_check` の判定と
+  `decision: pending` /
   `reviewer` / `note`）を書き、`apply` は `approve` の追記だけを連結して
   `experiments/<run_id>/cbx_candidate_<run_id>.txt` とサマリを出力する。
   `approve` 以外は適用せず、アンカー・ブロック本文の不整合、同じアンカーへの

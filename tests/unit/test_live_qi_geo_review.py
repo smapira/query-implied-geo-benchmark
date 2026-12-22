@@ -294,6 +294,36 @@ def test_export_selects_review_required_and_protected_attempts(tmp_path: Path) -
     assert "experiments/" in queue["data_handling"]
 
 
+def test_export_surfaces_claim_check_verdict_in_items(tmp_path: Path) -> None:
+    """#38: 保護セクション項目に主張保持判定の結果を表示し、指示文でも確認を促す。"""
+    data = _diagnostics()
+    for attempt in data["edits"]["attempts"]:
+        if attempt["anchor_id"] == "b0004":
+            attempt["checks"] = [
+                {
+                    "name": "protected_section",
+                    "status": "failed",
+                    "detail": "matched protected keyword(s): 安全性, 医療",
+                },
+                {
+                    "name": "claim_check",
+                    "status": "failed",
+                    "detail": "claims changed; added assessment",
+                },
+            ]
+    _write_run(tmp_path, data)
+
+    assert main(_export_args(tmp_path)) == 0
+    queue = yaml.safe_load(_queue_path(tmp_path).read_text(encoding="utf-8"))
+
+    item = queue["items"][0]
+    assert item["claim_check"] == {
+        "status": "failed",
+        "detail": "claims changed; added assessment",
+    }
+    assert any("claim_check" in line for line in queue["review_instructions"])
+
+
 def test_export_records_skipped_attempts_with_reasons(tmp_path: Path) -> None:
     _write_run(tmp_path)
     assert main(_export_args(tmp_path)) == 0

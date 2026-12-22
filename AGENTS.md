@@ -77,7 +77,7 @@ flowchart TD
 
 - 最適化は評価クエリを受け取らない構造（`Optimizer.optimize(document, context)`、`OptimizationContext` に `query` フィールドなし）。テストでプロンプト・引数への混入を検査。
 - QI-GEO: 段階 01 文書抽出（最大 800 文字の段落ブロック）→ 02 共参照解決（mention→entity 置換）→ 03 関係抽出 → 04 KG 対応付け → 05 1 ホップ拡張＋coverage map → 06 情報ギャップ検出 → 07 convergence ランキング → 08 追記型局所編集（`{anchor_id, addition, grounding}`）。
-- ガードレール（既定有効、緩めない）: 数値の創作禁止、引用・URL・出典の創作禁止、局所性（他ブロックはバイト一致）、保護セクション（規制・法律・薬機法・指定薬物・安全性・医療・用量・用法・副作用 → 自動採用せず人手レビュー）、主張保持チェック（LLM ルーブリック）。
+- ガードレール（既定有効、緩めない）: 数値の創作禁止、引用・URL・出典の創作禁止、局所性（他ブロックはバイト一致）、保護セクション（規制・法律・薬機法・指定薬物・安全性・安全・医療・用量・用法・副作用 → ブロック本文・包む見出しの階層・提案追記文・ギャップ根拠を照合し、自動採用せず人手レビュー）、主張保持チェック（LLM ルーブリック。保護セクションの試行でも実行して判定を診断に残す、#38）。
 - 保護セクションの提案は `benchmarks/live/qi_geo_review.py` で人手レビュー（`export` → `approve`/`reject` → `apply`）。
 - 2 関門モデル: 関門①（検索候補に拾われるか）と関門②（回答で引用されるか）。固定プール評価は関門②のみ、ライブ計測は関門①＋②。
 - 指標: paper モード（`word_count_impression` 式(2)、`pawc` 式(3)）と legacy 上流モードの 2 系統、`citation_rate`、派生指標（Mean Gain / Win-Tie Rate / Worst-Case Performance / Downside Risk、IF-GEO 式）。
@@ -207,5 +207,7 @@ uv run python benchmarks/live/page_report.py --url https://example.com/page --li
 | H1 人手判定（#24、2026-12-22） | 盲検シート（17 本、固定 seed のシャッフル）と上位 5 ギャップの候補一覧（run `20261221T174422Z-93cee898`）を用意し、評価者 1 名（オーナー）が `covered` を記入。**2 名目は行わない判断**のため `score`（κ）は実行しない。protocol §11.11.7、§11.5、README §2 | covered = 1 が **7/17 = 41.2%**（#4 に 2 件、#5 に 5 件、#1〜#3 に 0 件）。事前登録の基準 50% 以上は下回る（1 名分の参考値）。費用 $0 |
 
 | スコープの確認（2026-12-22、オーナー判断） | 扱う範囲を「検索意図の推定＋局所追記の提案」の両方（案 A、論文どおり）に確定（推定だけの案 B は採らない）。出力は 3 層（推定検索意図 → 推定された不足 → 追記案）を維持し、追記案は提案（判定は任意）。protocol §9.1、`page_report.md` §2・§4・§5 | コード・プロンプト・閾値の変更なし（ドキュメントのみ） |
+
+| QI-GEO の弱点修正（#38、2026-12-22、実装とテストのみ） | 段階 05: 展開の重複を（概念, 出所ノード）で判定し、別エンティティ由来の展開を残す（`expansion.py`）。段階 06: 複合概念を部分に分けて既出判定し、既出の部分だけで作られたギャップを除外（`gaps.py`）。段階 07: 選択をアンカー単位で分散し、残枠は次ランクで埋める（`ranking.py`）。段階 08: 保護セクション判定に `安全`・包む見出しの階層・提案追記文・ギャップ根拠を追加し、保護時の試行でも主張保持チェックを実行して `passed` / `failed` / `error` を記録（`guardrails.py`・`edits.py`）。レビューキューに `claim_check` を表示（`benchmarks/live/qi_geo_review.py`）。protocol §9.6・§11.1.3 | プロンプト・閾値・`max_gaps`・`max_expansion_terms` は不変。記録済み診断での確認（$0）: CBX ガイド記事 `20261221T174422Z-93cee898` は複合概念 2 件が段階 06 で除外、トップページ `20261221T181753Z-e6cb95c7` の「安全基準の具体内容」（b0001）と `20261221T175119Z-dfe1fa9e` の「各成分の違いの説明」（b0001）が保護に回る。**H1/H2 の再測定は未実施（親スレッドで実施）** |
 
 最終検証（2026-12-21、`page_report.py` 追加後、この worktree）: `uv run ruff check .` → All checks passed! / `uv run ruff format --check .` → 108 files already formatted / `uv run pytest -q` → **969 passed**（unit 952 + integration 17）/ `uv run python tools/verify_provenance.py` → OK / `uv run python tools/check_docs_consistency.py` → OK（16 documents、0 violations）/ `uv run python tools/doctor.py` → 結果 ✅ 22 / ❌ 0 / ⏭ 0。追跡ファイル・混入チェックは `documents/qi-geo-checklist.md` §5 を参照（追跡 169 ファイル、新規追跡ファイルは S フェーズの 6 件と `page_report.py` の 3 件、`.agents/skills/qigeo-goal/SKILL.md`、`Makefile`、`docs/cli-guide.md`、実験データ・回答・API キーはコミットしない）。

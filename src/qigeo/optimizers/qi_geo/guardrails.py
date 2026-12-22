@@ -29,14 +29,23 @@ diagnostics.
   (UTF-8); only the anchored block may change. Proposals that target another
   anchor or more than one block are rejected before validation with
   ``out_of_scope_blocks`` / ``multiple_blocks`` / ``anchor_mismatch``.
-* ``protected_section``: blocks whose own text or the nearest preceding
-  heading block contains any of the keywords ``規制``, ``法律``, ``薬機法``,
-  ``薬事法``, ``指定薬物``, ``安全性``, ``医療``, ``用量``, ``用法``, ``副作用``
-  (``PROTECTED_SECTION_KEYWORDS``) are not auto-adopted by default. The
-  attempt is discarded with reason ``protected_section`` and flagged
+* ``protected_section``: blocks whose own text, any enclosing heading block,
+  the proposed addition text, or the gap evidence (concept, explanation,
+  rationale) contains any of the keywords ``規制``, ``法律``, ``薬機法``,
+  ``薬事法``, ``指定薬物``, ``安全性``, ``安全``, ``医療``, ``用量``, ``用法``,
+  ``副作用`` (``PROTECTED_SECTION_KEYWORDS``) are not auto-adopted by default.
+  The attempt is discarded with reason ``protected_section`` and flagged
   ``review_required=True``; the proposed text is kept in diagnostics for human
   review and the original block is restored. The current config schema has no
-  toggle for this guardrail.
+  toggle for this guardrail. Heading context is the heading stack that encloses
+  the block (a subheading under a protected section inherits its keywords), and
+  a matched keyword that is part of a longer matched keyword is reported once
+  under the longer one (e.g. ``安全性`` rather than ``安全`` + ``安全性``).
+  Issue #38 tightened this check in the stricter direction only: ``安全`` was
+  added, enclosing headings replaced the nearest-preceding-heading-only rule,
+  and the proposed addition and gap evidence are matched so a safety topic
+  cannot slip through on neutral wording (the recorded top-page run applied a
+  「安全基準の具体内容」 addition on a block that only contained 「安全」).
 * ``claim_check``: when ``require_claim_check`` is true, a rubric-based LLM
   judgment checks whether the proposed block keeps every original claim and
   only adds grounded supplementary information (simple additions are
@@ -44,9 +53,12 @@ diagnostics.
   legal/regulatory status are not). A negative verdict discards with reason
   ``claim_changed``; a failed or invalid judgment (``llm_error``,
   ``empty_response``, ``invalid_json``, ``invalid_payload``) discards with
-  reason ``claim_check_failed`` and keeps the original block. When a
-  deterministic guardrail has already failed, the claim check is recorded as
-  ``not_run`` and no LLM call is made.
+  reason ``claim_check_failed`` and keeps the original block. Status is
+  ``passed``, ``failed``, or ``error``. When a deterministic guardrail other
+  than ``protected_section`` has already failed, the claim check is recorded as
+  ``not_run`` and no LLM call is made; protected-section attempts still run the
+  claim check (issue #38) and keep its verdict, while auto-adoption remains
+  impossible because ``protected_section`` already failed.
 """
 
 from __future__ import annotations
@@ -74,6 +86,7 @@ PROTECTED_SECTION_KEYWORDS: tuple[str, ...] = (
     "薬事法",
     "指定薬物",
     "安全性",
+    "安全",
     "医療",
     "用量",
     "用法",
@@ -254,27 +267,71 @@ def verify_locality(
 
 
 def matched_protected_keywords(text: str) -> tuple[str, ...]:
-    """Return protected keywords found in *text* in constant order."""
+    """Return protected keywords found in *text* in constant order.
+
+    A keyword that is part of a longer matched keyword (``安全`` inside
+    ``安全性``) is not reported twice; the longer keyword is kept.
+    """
     normalized = _normalize_width(text).casefold()
+    found = [keyword for keyword in PROTECTED_SECTION_KEYWORDS if keyword.casefold() in normalized]
     return tuple(
-        keyword for keyword in PROTECTED_SECTION_KEYWORDS if keyword.casefold() in normalized
+        keyword
+        for keyword in found
+        if not any(keyword != other and keyword in other for other in found)
     )
 
 
-def protected_section_keywords(block: Block, blocks: Sequence[Block]) -> tuple[str, ...]:
-    """Return protected keywords matched by *block* or its nearest preceding heading."""
+def _heading_level(text: str) -> int:
+    """Return the Markdown heading level of *text* (1-6, default 1)."""
+    stripped = text.lstrip()
+    hashes = len(stripped) - len(stripped.lstrip("#"))
+    return hashes if 1 <= hashes <= 6 else 1
+
+
+def _enclosing_heading_keywords(block: Block, blocks: Sequence[Block]) -> list[str]:
+    """Return protected keywords of every heading section that encloses *block*."""
+    block_index: int | None = None
+    for index, candidate in enumerate(blocks):
+        if candidate.anchor_id == block.anchor_id:
+            block_index = index
+            break
+    if block_index is None:
+        return []
+    stack: list[tuple[int, tuple[str, ...]]] = []
+    for previous in blocks[:block_index]:
+        if previous.kind is not BlockKind.HEADING:
+            continue
+        level = _heading_level(previous.text)
+        while stack and stack[-1][0] >= level:
+            stack.pop()
+        stack.append((level, matched_protected_keywords(previous.text)))
+    matched: list[str] = []
+    for _, keywords in stack:
+        matched.extend(keywords)
+    return matched
+
+
+def protected_section_keywords(
+    block: Block,
+    blocks: Sequence[Block],
+    *,
+    proposed_text: str | None = None,
+    gap_text: str | None = None,
+) -> tuple[str, ...]:
+    """Return protected keywords matched by a block and its edit context.
+
+    Sources, all combined in the stricter direction only (issue #38): the block
+    text itself, every enclosing heading (heading stack up to the block), the
+    *proposed_text* to be appended or substituted, and the gap evidence text
+    (*gap_text*, i.e. concept, explanation, and rationale) that motivates the
+    edit.
+    """
     matched: list[str] = list(matched_protected_keywords(block.text))
-    if block.kind is not BlockKind.HEADING:
-        block_index: int | None = None
-        for index, candidate in enumerate(blocks):
-            if candidate.anchor_id == block.anchor_id:
-                block_index = index
-                break
-        if block_index is not None:
-            for previous in reversed(blocks[:block_index]):
-                if previous.kind is BlockKind.HEADING:
-                    matched.extend(matched_protected_keywords(previous.text))
-                    break
+    matched.extend(_enclosing_heading_keywords(block, blocks))
+    if proposed_text:
+        matched.extend(matched_protected_keywords(proposed_text))
+    if gap_text:
+        matched.extend(matched_protected_keywords(gap_text))
     deduped: list[str] = []
     for keyword in matched:
         if keyword not in deduped:

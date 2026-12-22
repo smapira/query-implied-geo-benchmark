@@ -792,6 +792,28 @@ def test_stage05_filters_metadata_navigation_and_prioritizes_relation_types() ->
     assert result.call_records[0].ok is True
 
 
+def test_stage05_keeps_entity_specific_expansions_of_the_same_concept() -> None:
+    """05 重複統合（#38）: 同じ概念でも出所エンティティが違えば別の用語として残す。"""
+    payload = json.dumps(
+        {
+            "terms": [
+                ["カンナビノイド", "THCNM", "definitional", "成分の上位概念", "b0001"],
+                ["カンナビノイド", "CBX", "definitional", "成分の上位概念", "b0001"],
+                ["カンナビノイド", "CBX", "definitional", "重複", "b0001"],
+            ]
+        },
+        ensure_ascii=False,
+    )
+    llm = _ScriptedLLMClient([payload])
+
+    result = expand_graph(_sample_mapping(), llm=llm, config=QiGeoConfig(), context=_context())
+
+    assert [term.concept for term in result.terms] == ["カンナビノイド", "カンナビノイド"]
+    assert [term.source_node for term in result.terms] == ["THCNM", "CBX"]
+    # 同じ概念・同じ出所の重複だけを捨てる。
+    assert result.discarded_concepts == ("カンナビノイド",)
+
+
 @pytest.mark.parametrize(
     "raw, expected_error",
     [
@@ -959,6 +981,54 @@ def test_stage06_excludes_concepts_already_in_coverage_map() -> None:
     )
     assert "Alice" in llm.calls[0]["prompt"]
     assert "Concepts already covered" in llm.calls[0]["prompt"]
+
+
+def test_stage06_excludes_composite_concepts_made_only_of_covered_labels() -> None:
+    """06 複合概念の既出判定（#38）: 全部分が既出の複合概念は除外し、新しい部分があれば残す。"""
+    payload = json.dumps(
+        {
+            "gaps": [
+                {
+                    "concept": "Aliceのsynthetic sample",
+                    "explanation": "synthetic covered composite explanation",
+                    "rationale": "synthetic rationale",
+                    "confidence": 0.9,
+                    "anchor_id": "b0002",
+                },
+                {
+                    "concept": "Aliceの storage conditions",
+                    "explanation": "synthetic new composite explanation",
+                    "rationale": "synthetic rationale",
+                    "confidence": 0.8,
+                    "anchor_id": "b0002",
+                },
+                {
+                    "concept": "storage conditions",
+                    "explanation": "synthetic single concept explanation",
+                    "rationale": "synthetic rationale",
+                    "confidence": 0.7,
+                    "anchor_id": "b0002",
+                },
+            ]
+        },
+        ensure_ascii=False,
+    )
+    llm = _ScriptedLLMClient([payload])
+
+    result = detect_information_gaps(
+        _resolved_blocks(),
+        _relations_result(),
+        _sample_expansion(),
+        llm=llm,
+        config=QiGeoConfig(),
+        context=_context(),
+    )
+
+    assert [gap.concept for gap in result.gaps] == [
+        "Aliceの storage conditions",
+        "storage conditions",
+    ]
+    assert result.excluded_covered_concepts == ("Aliceのsynthetic sample",)
 
 
 @pytest.mark.parametrize(

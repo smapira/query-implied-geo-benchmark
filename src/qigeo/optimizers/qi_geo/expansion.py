@@ -28,8 +28,12 @@ Deterministic enforcement of §IV.C mirrors the prompt instructions:
   explanatory relations first;
 * returned terms whose ``relation_type`` is metadata/navigation are discarded,
   remaining terms are stably ordered with definitional/causal/explanatory
-  first, deduplicated by normalized concept, and capped at
-  ``max_expansion_terms``.
+  first, deduplicated by normalized ``(concept, source node)`` pair, and capped
+  at ``max_expansion_terms``. The pair key keeps expansions per entity: the
+  same concept reached from two different entities stays as two terms, while
+  the same concept from the same entity is dropped as a duplicate (issue #38; a
+  concept-only key collapsed THCNM/CBX/H4CBH/CRDB/CBG/CBD into one
+  「カンナビノイド」 term and discarded the entity-specific ones).
 
 The coverage map is built deterministically from stage 04 nodes and relations:
 covered terms include every entity/node name, every relation subject and
@@ -402,13 +406,15 @@ def expand_graph(
 
     kept_terms: list[ExpansionTerm] = []
     discarded: list[str] = []
-    seen_concepts: set[str] = set()
+    seen_terms: set[tuple[str, str]] = set()
     for concept, source_node, relation_type, rationale, anchor_id in parsed:
-        key = normalize_term(concept)
-        if relation_type in FILTERED_RELATION_TYPES or key in seen_concepts:
+        # Deduplicate per (concept, source node) so distinct entities keep their own
+        # expansions instead of collapsing into one shared parent concept (issue #38).
+        term_key = (normalize_term(concept), normalize_term(source_node or ""))
+        if relation_type in FILTERED_RELATION_TYPES or term_key in seen_terms:
             discarded.append(concept)
             continue
-        seen_concepts.add(key)
+        seen_terms.add(term_key)
         kept_terms.append(
             ExpansionTerm(
                 concept=concept,

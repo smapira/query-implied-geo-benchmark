@@ -44,7 +44,11 @@ from qigeo.optimizers.qi_geo import (
     rank_gaps,
     sanitize_source_id,
 )
-from qigeo.optimizers.qi_geo.guardrails import verify_locality
+from qigeo.optimizers.qi_geo.guardrails import (
+    matched_protected_keywords,
+    protected_section_keywords,
+    verify_locality,
+)
 
 SECRET_QUERY = "secret evaluation query qigeo-7e2b"
 
@@ -542,6 +546,50 @@ def test_stage07_top_k_marks_selected_and_handles_no_candidates() -> None:
     assert empty.max_gaps == 3
 
 
+def test_stage07_selection_spreads_across_anchors() -> None:
+    """07 選択（#38）: 同じブロックに複数集まらず、別アンカーの候補が選択される。"""
+    blocks = _manual_blocks(("# T", "P1", "P2"))
+    gaps = (
+        _gap("first", "b0002", 0.9),
+        _gap("second", "b0002", 0.8),
+        _gap("third", "b0003", 0.7),
+    )
+
+    ranking = rank_gaps(
+        gaps,
+        relations=_relations_result(),
+        expansion=_expansion_result(),
+        mapping=_mapping_result(),
+        blocks=blocks,
+        max_gaps=2,
+    )
+
+    assert [item.gap.concept for item in ranking.ranked_gaps] == ["first", "second", "third"]
+    assert [item.selected for item in ranking.ranked_gaps] == [True, False, True]
+    assert [item.gap.concept for item in ranking.selected_gaps] == ["first", "third"]
+    assert [item.gap.anchor_id for item in ranking.selected_gaps] == ["b0002", "b0003"]
+
+
+def test_stage07_selection_fills_remaining_slots_when_anchors_are_fewer_than_max_gaps() -> None:
+    """07 選択（#38）: 別アンカーの候補が足りなければ同アンカーの候補で枠を埋める。"""
+    blocks = _manual_blocks(("# T", "P1"))
+    gaps = (
+        _gap("first", "b0002", 0.9),
+        _gap("second", "b0002", 0.8),
+    )
+
+    ranking = rank_gaps(
+        gaps,
+        relations=_relations_result(),
+        expansion=_expansion_result(),
+        mapping=_mapping_result(),
+        blocks=blocks,
+        max_gaps=2,
+    )
+
+    assert [item.gap.concept for item in ranking.selected_gaps] == ["first", "second"]
+
+
 # ---------------------------------------------------------------------------
 # Stage 08 Anchored Local Edit
 # ---------------------------------------------------------------------------
@@ -946,7 +994,10 @@ def test_stage08_addition_claim_check_allows_addition_and_rejects_contradiction(
 
 
 def test_guardrail_protected_section_addition_marks_review_and_discards() -> None:
-    """08 保護セクション: 追記型でも保護キーワード該当は自動採用しない。"""
+    """08 保護セクション: 追記型でも保護キーワード該当は自動採用しない。
+
+    #38: 保護セクションの試行でも主張保持チェックを実行し、結果を診断に残す。
+    """
     blocks = _manual_blocks(
         (
             "# Synthetic Guide",
@@ -955,7 +1006,7 @@ def test_guardrail_protected_section_addition_marks_review_and_discards() -> Non
         )
     )
     addition = "That status is explained in detail."
-    llm = _ScriptedLLMClient([_addition_response("b0002", addition)])
+    llm = _ScriptedLLMClient([_addition_response("b0002", addition), _claim_response()])
 
     result = perform_anchored_edits(
         (_ranked_gap(),),
@@ -965,7 +1016,8 @@ def test_guardrail_protected_section_addition_marks_review_and_discards() -> Non
         context=_context(),
     )
 
-    assert len(llm.calls) == 1
+    assert len(llm.calls) == 2
+    assert "keeps the original claims unchanged" in llm.calls[1]["prompt"]
     assert result.has_edits is False
     assert result.edited_text is None
     assert result.review_required_anchor_ids == ("b0002",)
@@ -976,7 +1028,93 @@ def test_guardrail_protected_section_addition_marks_review_and_discards() -> Non
     assert attempt.mode == "addition"
     assert attempt.addition == addition
     assert attempt.proposed_text == blocks[1].text + " " + addition
+    assert [check.name for check in attempt.checks][-2:] == ["protected_section", "claim_check"]
+    assert attempt.checks[-1].status == "passed"
+    assert attempt.checks[-2].status == "failed"
     assert blocks[1].text == "Gamma explains the 規制 status of the sample."
+
+
+def test_guardrail_protected_section_still_records_claim_check_verdict() -> None:
+    """08 保護セクション（#38）: 主張保持が失敗・エラーでも保護破棄は維持される。"""
+    blocks = _manual_blocks(
+        (
+            "# Synthetic Guide",
+            "Gamma explains the 規制 status of the sample.",
+            "Beta notes the sample stays cool.",
+        )
+    )
+    addition = "The status is limited at present."
+    rejected_llm = _ScriptedLLMClient(
+        [
+            _addition_response("b0002", addition),
+            _claim_response(
+                preserved=False,
+                differences=["added assessment"],
+                rationale="asserts something the block does not state",
+            ),
+        ]
+    )
+    rejected = perform_anchored_edits(
+        (_ranked_gap(),),
+        blocks,
+        llm=rejected_llm,
+        config=QiGeoConfig(),
+        context=_context(),
+    )
+    assert len(rejected_llm.calls) == 2
+    assert rejected.has_edits is False
+    attempt = rejected.attempts[0]
+    assert attempt.reason == "protected_section"
+    assert attempt.review_required is True
+    status_by_name = {check.name: check.status for check in attempt.checks}
+    assert status_by_name["claim_check"] == "failed"
+    assert "asserts something the block does not state" in (attempt.checks[-1].detail or "")
+
+    error_llm = _ScriptedLLMClient([_addition_response("b0002", addition), "not json"])
+    errored = perform_anchored_edits(
+        (_ranked_gap(),),
+        blocks,
+        llm=error_llm,
+        config=QiGeoConfig(),
+        context=_context(),
+    )
+    assert len(error_llm.calls) == 2
+    assert errored.has_edits is False
+    error_attempt = errored.attempts[0]
+    assert error_attempt.reason == "protected_section"
+    assert error_attempt.review_required is True
+    status_by_name = {check.name: check.status for check in error_attempt.checks}
+    assert status_by_name["claim_check"] == "error"
+
+
+def test_guardrail_protected_section_matches_proposed_text_and_gap_evidence() -> None:
+    """08 保護セクション（#38）: ブロックが中立でも追記・ギャップが保護話題なら人手レビュー。"""
+    blocks = _manual_blocks(
+        (
+            "# Synthetic Guide",
+            "Beta notes the sample stays cool.",
+            "Gamma lists storage notes.",
+        )
+    )
+    addition = "Safety limits stay unchanged."
+    llm = _ScriptedLLMClient([_addition_response("b0002", addition), _claim_response()])
+
+    result = perform_anchored_edits(
+        (_ranked_gap(concept="安全基準の具体内容"),),
+        blocks,
+        llm=llm,
+        config=QiGeoConfig(),
+        context=_context(),
+    )
+
+    assert len(llm.calls) == 2
+    assert result.has_edits is False
+    assert result.review_required_anchor_ids == ("b0002",)
+    attempt = result.attempts[0]
+    assert attempt.reason == "protected_section"
+    assert attempt.review_required is True
+    assert "安全" in (attempt.detail or "")
+    assert blocks[1].text == "Beta notes the sample stays cool."
 
 
 def test_stage08_applies_edits_to_multiple_distinct_anchors() -> None:
@@ -1159,7 +1297,7 @@ def test_guardrail_protected_section_body_keyword_marks_review_and_discards() ->
         )
     )
     replacement = "Gamma explains the 規制 status of the sample in detail."
-    llm = _ScriptedLLMClient([_edit_response("b0002", replacement)])
+    llm = _ScriptedLLMClient([_edit_response("b0002", replacement), _claim_response()])
 
     result = perform_anchored_edits(
         (_ranked_gap(),),
@@ -1169,7 +1307,7 @@ def test_guardrail_protected_section_body_keyword_marks_review_and_discards() ->
         context=_context(),
     )
 
-    assert len(llm.calls) == 1
+    assert len(llm.calls) == 2
     assert result.has_edits is False
     assert result.edited_text is None
     assert result.review_required_anchor_ids == ("b0002",)
@@ -1179,7 +1317,8 @@ def test_guardrail_protected_section_body_keyword_marks_review_and_discards() ->
     assert attempt.review_required is True
     assert attempt.proposed_text == replacement
     assert attempt.applied_text is None
-    assert attempt.checks[-1].status == "not_run"
+    assert attempt.checks[-1].name == "claim_check"
+    assert attempt.checks[-1].status == "passed"
     assert blocks[1].text == "Gamma explains the 規制 status of the sample."
 
 
@@ -1187,7 +1326,7 @@ def test_guardrail_protected_section_heading_context_marks_review() -> None:
     """ガードレール保護セクション: 直前の見出しに保護キーワードがある段落も保護する。"""
     blocks = _manual_blocks(("# Synthetic Guide", "## 安全性", "Beta notes the sample stays cool."))
     replacement = "Beta notes the sample stays cool and is stored safely."
-    llm = _ScriptedLLMClient([_edit_response("b0003", replacement)])
+    llm = _ScriptedLLMClient([_edit_response("b0003", replacement), _claim_response()])
 
     result = perform_anchored_edits(
         (_ranked_gap(anchor_id="b0003"),),
@@ -1197,10 +1336,63 @@ def test_guardrail_protected_section_heading_context_marks_review() -> None:
         context=_context(),
     )
 
+    assert len(llm.calls) == 2
     assert result.has_edits is False
     assert result.review_required_anchor_ids == ("b0003",)
     assert result.attempts[0].reason == "protected_section"
     assert blocks[2].text == "Beta notes the sample stays cool."
+
+
+def test_guardrail_protected_section_enclosing_heading_stack_marks_review() -> None:
+    """ガードレール保護セクション（#38）: 保護見出しの下位見出しの段落も保護する。"""
+    blocks = _manual_blocks(
+        (
+            "# Synthetic Guide",
+            "## 安全性",
+            "### ブランド方針",
+            "Beta notes the sample stays cool.",
+        )
+    )
+    addition = "It stays cool there."
+    llm = _ScriptedLLMClient([_addition_response("b0004", addition), _claim_response()])
+
+    result = perform_anchored_edits(
+        (_ranked_gap(anchor_id="b0004"),),
+        blocks,
+        llm=llm,
+        config=QiGeoConfig(),
+        context=_context(),
+    )
+
+    assert result.has_edits is False
+    assert result.review_required_anchor_ids == ("b0004",)
+    assert result.attempts[0].reason == "protected_section"
+    assert "安全性" in (result.attempts[0].detail or "")
+    assert blocks[3].text == "Beta notes the sample stays cool."
+
+
+def test_guardrail_protected_keyword_matching_dedupes_and_reads_context() -> None:
+    """ガードレール保護セクション（#38）: キーワード重複を整理し、文脈を厳しく拾う。"""
+    assert matched_protected_keywords("安全性の確認") == ("安全性",)
+    assert matched_protected_keywords("安全基準の具体内容") == ("安全",)
+    assert matched_protected_keywords("Gamma keeps the sample dry.") == ()
+
+    blocks = _manual_blocks(
+        (
+            "# Synthetic Guide",
+            "## 安全性",
+            "### ブランド方針",
+            "Beta notes the sample stays cool.",
+            "## 保管方法",
+            "Gamma lists storage notes.",
+        )
+    )
+    assert protected_section_keywords(blocks[3], blocks) == ("安全性",)
+    assert protected_section_keywords(blocks[5], blocks) == ()
+    assert protected_section_keywords(blocks[5], blocks, proposed_text="安全基準を保つ。") == (
+        "安全",
+    )
+    assert protected_section_keywords(blocks[5], blocks, gap_text="安全性評価の範囲") == ("安全性",)
 
 
 def test_guardrail_claim_change_rejects_edit_and_keeps_original() -> None:
@@ -1268,6 +1460,8 @@ def test_guardrail_claim_check_failure_or_invalid_keeps_original(
     attempt = result.attempts[0]
     assert attempt.status == "discarded"
     assert attempt.reason == "claim_check_failed"
+    assert attempt.checks[-1].name == "claim_check"
+    assert attempt.checks[-1].status == "error"
     assert expected_detail in (attempt.checks[-1].detail or "")
     assert blocks[1].text == DEFAULT_TEXTS[1]
 

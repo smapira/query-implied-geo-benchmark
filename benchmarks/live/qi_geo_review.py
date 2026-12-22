@@ -1,9 +1,10 @@
 """Human review queue for protected-section QI-GEO edit proposals (issue #20).
 
 QI-GEO stage 08 (``src/qigeo/optimizers/qi_geo/edits.py``) never auto-adopts an
-edit proposal whose anchor block, or nearest preceding heading, matches
-``PROTECTED_SECTION_KEYWORDS`` (規制・法律・薬機法・指定薬物・安全性・医療・
-用量・用法・副作用; ``guardrails.py``, protocol §9.6). The proposal is kept in
+edit proposal whose anchor block, enclosing headings, proposed addition text,
+or gap evidence matches ``PROTECTED_SECTION_KEYWORDS`` (規制・法律・薬機法・
+指定薬物・安全性・安全・医療・用量・用法・副作用; ``guardrails.py``, protocol
+§9.6). The proposal is kept in
 the run diagnostics (``experiments/<run_id>/qi_geo/<source>.json``) with
 ``review_required=True`` and discard reason ``protected_section``. This script
 turns those proposals into a human review queue and applies the approved
@@ -16,8 +17,10 @@ additions back onto the document blocks. It calls no LLM and needs no API key.
     ``experiments/<run_id>/qi_geo_review.yaml``). Each item records ``id``,
     ``source_id``, ``anchor_id``, the anchor block excerpt (head…tail, truncated
     at :data:`EXCERPT_MAX_CHARS`), the proposed ``addition``, its ``grounding``,
-    the gap explanation/rationale, the attempt status and discard reason, and
-    the empty review fields ``decision: pending`` / ``reviewer:`` / ``note:``.
+    the gap explanation/rationale, the attempt status and discard reason, the
+    ``claim_check`` verdict (``passed`` / ``failed`` / ``error`` / ``not_run``,
+    issue #38), and the empty review fields ``decision: pending`` /
+    ``reviewer:`` / ``note:``.
 
 ``apply``
     Read the edited review queue and concatenate only the ``addition`` of items
@@ -162,9 +165,12 @@ REVIEW_INSTRUCTIONS: tuple[str, ...] = (
     "局所性）を再検査し、違反は適用しない。",
     "同じアンカーへの提案が複数ある場合は先頭の 1 件だけを items に残し、他は alternatives に"
     "記録する（alternatives は適用対象外）。",
-    "protected_keywords は保護セクション（規制・法律・薬機法・指定薬物・安全性・医療・用量・"
+    "protected_keywords は保護セクション（規制・法律・薬機法・指定薬物・安全性・安全・医療・用量・"
     "用法・副作用）の一致語。公開の可否は最終的に別リポジトリのコンテンツゲートで判断する"
     "（protocol §5.1・§9.6）。",
+    "claim_check は「元の主張を変えず、根拠に基づく不足情報を足すだけか」の判定結果"
+    "（passed / failed / error / not_run）。failed や error の提案は記事に無い主張・評価（例: "
+    "「限定的である」）や根拠の無い列挙を含む可能性があるので reject を検討する。",
     "anchor_id / block_sha256 / block_excerpt は診断と照合されるので変更しない。",
     "reviewer と note に判定者と判定理由を記録する（2 名のレビュアー、protocol §11.10）。",
 )
@@ -496,6 +502,14 @@ def _checks_summary(attempt: Mapping[str, Any]) -> list[dict[str, Any]]:
     return checks
 
 
+def _claim_check_summary(attempt: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Return the claim-preservation verdict of *attempt* when it was recorded."""
+    for check in _checks_summary(attempt):
+        if check["name"] == "claim_check":
+            return {"status": check["status"], "detail": check["detail"]}
+    return None
+
+
 def collect_review_items(
     documents: Sequence[DiagnosticsDocument],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -583,6 +597,7 @@ def collect_review_items(
                 "gap": _gap_summary(
                     evidence.get((anchor_id, concept)), concept=concept, rank=attempt.get("rank")
                 ),
+                "claim_check": _claim_check_summary(attempt),
                 "checks": _checks_summary(attempt),
                 "decision": DECISION_PENDING,
                 "reviewer": None,
