@@ -349,6 +349,28 @@ def test_request_arguments_and_sdk_configuration(
     assert answer.answer_text == "ok"
 
 
+def test_force_search_sets_tool_choice() -> None:
+    """force_search=True のときだけ tool_choice で web_search を指定する（issue #36）。"""
+    sdk = _FakeSDKClient([_response([_message_item("ok")])])
+    client = OpenAIWebSearchClient(
+        api_key="test-key",
+        sleep=lambda _: None,
+        client=sdk,
+        force_search=True,
+    )
+
+    client.answer("送料はいくら", model="gpt-5.4-mini")
+
+    assert sdk.responses.calls == [
+        {
+            "model": "gpt-5.4-mini",
+            "input": "送料はいくら",
+            "tools": [{"type": "web_search"}],
+            "tool_choice": {"type": "web_search"},
+        }
+    ]
+
+
 # --- retry policy ----------------------------------------------------------
 
 

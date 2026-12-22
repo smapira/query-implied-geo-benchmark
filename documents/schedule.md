@@ -88,7 +88,7 @@
 - R4 の出力（レビューキュー・候補文書）と R5 の盲検シートは本文・提案を含むため `experiments/` 配下のみに保存し、コミットしない。
 - R3 で QI-GEO のプロンプト・閾値・ガードレールは H1 の結果に合わせて調整しない（事前登録した設計のまま測る）。
 
-## 2.3 オーナー検証恒久対応フェーズ（直列順、issue #31・#32・#33・#30・#34）
+## 2.3 オーナー検証恒久対応フェーズ（直列順、issue #31・#32・#33・#30・#34）と継続（#37・#38・#39）
 
 | # | 状態 | タスク（issue） | 主な成果物 |
 |---|---|---|---|
@@ -98,7 +98,12 @@
 | S4 | 完了 | GEO-Bench 上での QI-GEO 再現実験（#33） | `configs/geobench-qi-geo.yaml`, `benchmarks/runner.py` の G-Eval 有効化・`subjective.max_items`・`budget_usd`、`benchmarks/metrics/subjective.py` の parse 修正、`docs/reproduction-protocol.md` §8、protocol §12（pilot 0.865 + 本実行 4.163 = 5.028 USD、30 件・n=3。`qi_geo` PAWC +23.3%・主観 +1.27% で **部分的一致・結論不能**） |
 | S5 | 完了 | QA と最終整備（#34） | 6 コマンドの完走（910 passed / 105 files / 0 violations / `doctor` 22 項目）、`docs/owner-runbook.md` に GEO-Bench 再現（`--dry-run` / `--limit`、`budget_usd`）を反映、`AGENTS.md` §3.4・§3.5・§5・§7、`documents/qi-geo-checklist.md` に S フェーズの節と費用合計 7.58959575 USD、`README.md` §2・§12.5・§13、混入チェック 163 ファイル・混入 0 件 |
 
+| S6 | 未着手 | 計測の穴を塞ぐ（#37） | 承認済み編集を `review_file` で反映した H2 再計測、`--force-search` の運用、引用指標の測り方の整理、protocol §11 追記 |
+| S7 | 未着手 | QI-GEO の弱点を直す（#38） | 段階 05 拡張の重複統合、段階 06 ギャップの偏り、段階 08 保護判定の厳格化、H1/H2 再測定 |
+| S8 | 未着手 | 検証サイトでの実地検証（L2）への接続（#39） | 候補文書の受け渡し、コンテンツゲート、公開日時・sha256 の記録、L2 計測開始（計測本体は #26） |
+
 - 全体ゴールは #35（S1〜S5 すべて完了）。人手待ち（`human-action`）: #24 H1 人手判定、#25 保護セクション実レビュー、#26 L2 公開後計測、#27 H2 独立 2 回目、#28 H3/H4 本格検証、#29 実請求額確認。
+- S6〜S8 は 2026-12-22 に追加した継続タスク（未着手）。S6 → S7 → S8 の順で、人手待ち（#24・#25）と並行する。
 - 実 API を使うのは S4（上限 15 USD、実際の記録費用は pilot + 本実行 = 5.02758975 USD）のみ。S1〜S3・S5 は Fake ・オフライン（費用 0 USD）。
 - 優先順位と issue 番号の対応は `AGENTS.md` §3.4・§3.5 と一致させ、`tools/check_docs_consistency.py`（S1）で検査する。
 

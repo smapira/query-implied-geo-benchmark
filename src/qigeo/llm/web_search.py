@@ -97,6 +97,7 @@ class OpenAIWebSearchClient:
         backoff_base: float = DEFAULT_BACKOFF_BASE,
         sleep: Callable[[float], None] = time.sleep,
         client: Any | None = None,
+        force_search: bool = False,
     ) -> None:
         resolved_api_key = api_key if api_key is not None else os.environ.get(API_KEY_ENV)
         if not resolved_api_key or not resolved_api_key.strip():
@@ -109,6 +110,7 @@ class OpenAIWebSearchClient:
         self._max_attempts = max_attempts
         self._backoff_base = backoff_base
         self._sleep = sleep
+        self._force_search = bool(force_search)
 
         if client is None:
             client = OpenAI(
@@ -125,6 +127,11 @@ class OpenAIWebSearchClient:
             "input": query,
             "tools": [{"type": "web_search"}],
         }
+        if self._force_search:
+            # The model may answer from its own knowledge without searching
+            # (issue #36); tool_choice targets the web_search tool so it is
+            # called before the answer is written.
+            request_kwargs["tool_choice"] = {"type": "web_search"}
 
         last_error: Exception | None = None
         attempt = 0

@@ -459,11 +459,13 @@ uv run python benchmarks/runner.py --config configs/smoke.yaml
   # 実クエリ（GSC など）を渡して比較する。見出しベースラインは --heading-baseline で明示したときだけ
   uv run python benchmarks/live/page_report.py --url https://example.com/page --live \
     --queries path/to/queries.yaml --query "実際の検索語" --heading-baseline
+  # 回答モデルに検索させるのを強制する（検索せず判定不能になるのを防ぐ。issue #36）
+  uv run python benchmarks/live/page_report.py --url https://example.com/page --live --force-search
   # 設定と計画だけ表示（ネットワーク・API を呼ばない）
   uv run python benchmarks/live/page_report.py --url https://example.com/page --live --dry-run
   ```
 
-  `--live` で `web_search` を呼ぶかどうかは回答モデルが決めるため、呼ばなかった回答（`web_search_calls` が 0）は引用の有無を判定できない。レポートは「web_search を実行した回答」を表示し、対象 URL・同一サイトの引用率は web_search を実行した回答を分母にする（0 件なら「—」と注記）。`--live` のクエリは、渡さなければ QI-GEO の段階 01〜07 で得た上位ギャップ概念（推定検索意図）をそのままクエリ文字列にする（新しい LLM プロンプトは追加していない）。`--query` / `--queries` を渡した場合はそれが計測対象になり、QI-GEO は走らない（`--optimize` を付けたときだけ走る）。見出し（`h2`〜`h6`）と JSON-LD FAQ からのクエリは `--heading-baseline` を明示したときだけ参考ベースラインとして加わり、レポートでは「見出し由来（参考値）」と表示する（H1 の実測では見出し由来は高く出やすい、protocol §11.8）。推定検索意図が実際のユーザー検索語と一致するかは未検証（H1 の LLM 判定は不支持、人手 2 名の判定は issue #24 未実施）で、`--live` の引用状況は「推定意図に対するもの」になる。
+  `--live` で `web_search` を呼ぶかどうかは回答モデルが決めるため、呼ばなかった回答（`web_search_calls` が 0）は引用の有無を判定できない（`--force-search` を付けると Responses API の `tool_choice` で web_search ツールを指定し、モデルの判断に任せず検索させる。既定では付けない。トップページでの実測 `20261222T120847Z-57c82447`: 5/5 回答が検索し、対象 URL 引用 0/5、0.105 USD）。レポートは「web_search を実行した回答」を表示し、対象 URL・同一サイトの引用率は web_search を実行した回答を分母にする（0 件なら「—」と注記）。`--live` のクエリは、渡さなければ QI-GEO の段階 01〜07 で得た上位ギャップ概念（推定検索意図）をそのままクエリ文字列にする（新しい LLM プロンプトは追加していない）。`--query` / `--queries` を渡した場合はそれが計測対象になり、QI-GEO は走らない（`--optimize` を付けたときだけ走る）。見出し（`h2`〜`h6`）と JSON-LD FAQ からのクエリは `--heading-baseline` を明示したときだけ参考ベースラインとして加わり、レポートでは「見出し由来（参考値）」と表示する（H1 の実測では見出し由来は高く出やすい、protocol §11.8）。推定検索意図が実際のユーザー検索語と一致するかは未検証（H1 の LLM 判定は不支持、人手 2 名の判定は issue #24 未実施）で、`--live` の引用状況は「推定意図に対するもの」になる。
 
   費用目安（`configs/pricing.yaml` の単価ベースの記録額）: QI-GEO 1 回（`--optimize` または「`--live` でクエリ未指定」）で約 0.1〜0.2 USD、`--live` は 1 クエリあたり約 0.02 USD（CBX ベースライン実測 17 クエリで 0.346 USD 換算、`web_search` $10 / 1k calls 込み）。上限は `--budget-usd`（既定 0.5 USD）で、累積の記録費用が超えた時点で中止し `page_manifest.json` に `error` と部分結果を残す。出力は `experiments/<run_id>/` の `page_manifest.json` / `page_results.jsonl` / `page_report.md`（`--optimize` 時は `optimized_document.txt`、QI-GEO 実行時は `qi_geo/` の診断）。ページ本文・回答・診断は `experiments/` にのみ保存し、コミットしない。
 

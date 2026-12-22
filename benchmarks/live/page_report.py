@@ -218,6 +218,7 @@ class PageReportConfig:
     live: bool = False
     optimize: bool = False
     heading_baseline: bool = False
+    force_search: bool = False
     model: str = DEFAULT_MODEL
     repetitions: int = DEFAULT_REPETITIONS
     max_queries: int = DEFAULT_MAX_QUERIES
@@ -246,6 +247,8 @@ class PageReportConfig:
             raise ConfigError("--query/--queries require --live")
         if self.heading_baseline and not self.live:
             raise ConfigError("--heading-baseline requires --live")
+        if self.force_search and not self.live:
+            raise ConfigError("--force-search requires --live")
 
     @property
     def has_provided_queries(self) -> bool:
@@ -270,6 +273,7 @@ class PageReportConfig:
             "live": self.live,
             "optimize": self.optimize,
             "heading_baseline": self.heading_baseline,
+            "force_search": self.force_search,
             "qi_geo_mode": self.qi_geo_mode,
             "model": self.model,
             "repetitions": self.repetitions,
@@ -716,7 +720,8 @@ def build_report(manifest: Mapping[str, Any], records: Sequence[Mapping[str, Any
         f"| モデル | `{manifest.get('model')}` |",
         f"| 実行フラグ | live={str(bool(flags.get('live'))).lower()} / "
         f"optimize={str(bool(flags.get('optimize'))).lower()} / "
-        f"heading_baseline={str(bool(flags.get('heading_baseline'))).lower()} |",
+        f"heading_baseline={str(bool(flags.get('heading_baseline'))).lower()} / "
+        f"force_search={str(bool(flags.get('force_search'))).lower()} |",
         f"| QI-GEO 実行 | {manifest.get('qi_geo_mode')} |",
         f"| run_id | `{manifest.get('run_id')}` |",
         f"| 開始 / 終了 (UTC) | {manifest.get('started_at')} / {manifest.get('finished_at')} |",
@@ -961,6 +966,11 @@ def _citation_section(
             "引用の有無を判定できないため、引用率の分母（web_search を実行した回答）から"
             "除いた。ツールを呼ぶかどうかはモデルが決める。"
         )
+    if (manifest.get("flags") or {}).get("force_search"):
+        lines.append(
+            "- `--force-search` を指定した（`tool_choice` で web_search ツールを指定し、"
+            "モデルの判断に任せず検索させる）。"
+        )
     if any(source == SOURCE_QI_GEO for source in query_sources):
         lines.append(f"- {QI_GEO_QUERY_NOTE}")
     if any(source == SOURCE_HEADING for source in query_sources):
@@ -1150,6 +1160,7 @@ def run_page_report(
                 "live": resolved.live,
                 "optimize": resolved.optimize,
                 "heading_baseline": resolved.heading_baseline,
+                "force_search": resolved.force_search,
             },
             "qi_geo_mode": resolved.qi_geo_mode,
             "queries_path": resolved.queries_path,
@@ -1219,6 +1230,7 @@ def run_page_report(
                         timeout_sec=resolved.timeout_sec,
                         max_attempts=resolved.max_attempts,
                         client_class=OpenAIWebSearchClient,
+                        force_search=resolved.force_search,
                     )
                 )
                 for query in live_queries:
@@ -1325,6 +1337,15 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--force-search",
+        action="store_true",
+        help=(
+            "ask web_search to look the queries up instead of leaving it to the model "
+            "(sets tool_choice; without it the model may answer without searching, so "
+            "citations cannot be measured). Requires --live"
+        ),
+    )
+    parser.add_argument(
         "--model",
         default=DEFAULT_MODEL,
         help=f"model for QI-GEO and web_search (default: {DEFAULT_MODEL})",
@@ -1375,6 +1396,7 @@ def config_from_args(args: argparse.Namespace) -> PageReportConfig:
         live=bool(args.live),
         optimize=bool(args.optimize),
         heading_baseline=bool(args.heading_baseline),
+        force_search=bool(args.force_search),
         model=args.model,
         repetitions=args.repetitions,
         max_queries=args.max_queries,
@@ -1399,6 +1421,7 @@ def _dry_run(config: PageReportConfig) -> int:
         f"dry_run=true url={target_url} host={host_of(target_url)} model={config.model} "
         f"repetitions={config.repetitions} live={_flag(config.live)} "
         f"optimize={_flag(config.optimize)} heading_baseline={_flag(config.heading_baseline)} "
+        f"force_search={_flag(config.force_search)} "
         f"qi_geo_mode={config.qi_geo_mode} query_source={query_source} "
         f"provided_queries={len(provided)} max_queries={config.max_queries} "
         f"budget_usd={config.budget_usd:g} experiments_dir={config.experiments_dir}"

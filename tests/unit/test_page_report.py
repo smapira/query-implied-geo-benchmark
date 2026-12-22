@@ -301,6 +301,8 @@ def test_cli_rejects_queries_without_live() -> None:
         PageReportConfig(url=PAGE_URL, queries=("alpha",))
     with pytest.raises(ConfigError, match="--live"):
         PageReportConfig(url=PAGE_URL, heading_baseline=True)
+    with pytest.raises(ConfigError, match="--live"):
+        PageReportConfig(url=PAGE_URL, force_search=True)
 
 
 # --- query loading ----------------------------------------------------------
@@ -555,6 +557,7 @@ def test_dry_run_plans_without_network_api_or_files(
     assert "live=true" in output
     assert "optimize=false" in output
     assert "heading_baseline=false" in output
+    assert "force_search=false" in output
     assert "qi_geo_mode=analyze" in output
     assert "query_source=qi_geo" in output
     assert "provided_queries=0" in output
@@ -589,7 +592,14 @@ def test_dry_run_reports_provided_queries(
     assert "query_source=provided" in output
     assert "provided_queries=3" in output
     assert "heading_baseline=true" in output
+    assert "force_search=false" in output
     assert not (tmp_path / "experiments").exists()
+
+
+def test_dry_run_reports_force_search(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["--url", PAGE_URL, "--live", "--force-search", "--dry-run"]) == 0
+    output = capsys.readouterr().out
+    assert "force_search=true" in output
 
 
 def test_dry_run_reports_no_query_source_without_live(
@@ -631,7 +641,12 @@ def test_page_only_run_records_page_facts_and_skips_api(
     assert manifest["normalized_url"] == PAGE_URL
     assert manifest["target_host"] == "example.com"
     assert manifest["qi_geo_mode"] == "none"
-    assert manifest["flags"] == {"live": False, "optimize": False, "heading_baseline": False}
+    assert manifest["flags"] == {
+        "live": False,
+        "optimize": False,
+        "heading_baseline": False,
+        "force_search": False,
+    }
     assert manifest["page"]["title"] == "Alpha guide"
     assert manifest["cost_usd"] == 0.0
     assert "error" not in manifest
@@ -1065,6 +1080,46 @@ def test_cli_run_writes_outputs(
     assert (run_dir / "page_manifest.json").is_file()
     assert (run_dir / "page_results.jsonl").is_file()
     assert (run_dir / "page_report.md").is_file()
+
+
+def test_cli_force_search_passes_tool_choice_flag(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    experiments_dir = tmp_path / "experiments"
+    fake_client = _FakeWebSearchClient([_answer()])
+    captured: dict[str, Any] = {}
+
+    def fake_openai_client(**kwargs: Any) -> _FakeWebSearchClient:
+        captured.update(kwargs)
+        return fake_client
+
+    monkeypatch.setattr(page_report_module, "OpenAIWebSearchClient", fake_openai_client)
+    monkeypatch.setattr(page_report_module, "fetch_article", lambda url: _article(url=url))
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+    returncode = main(
+        [
+            "--url",
+            PAGE_URL,
+            "--live",
+            "--force-search",
+            "--query",
+            "alpha usage",
+            "--experiments-dir",
+            str(experiments_dir),
+        ]
+    )
+
+    capsys.readouterr()
+    assert returncode == 0
+    assert captured == {"timeout": 180.0, "max_attempts": 3, "force_search": True}
+    run_dir = next(experiments_dir.iterdir())
+    manifest = json.loads((run_dir / "page_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["flags"]["force_search"] is True
+    report = (run_dir / "page_report.md").read_text(encoding="utf-8")
+    assert "--force-search" in report
 
 
 def test_cli_fetch_error_returns_one(

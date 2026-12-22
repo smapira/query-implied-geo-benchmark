@@ -44,6 +44,7 @@ def create_web_search_client(
     timeout_sec: float,
     max_attempts: int,
     client_class: Callable[..., WebSearchClient] = OpenAIWebSearchClient,
+    force_search: bool = False,
 ) -> WebSearchClient:
     """Build the hosted ``web_search`` client used by the live runners.
 
@@ -51,7 +52,12 @@ def create_web_search_client(
     class in the calling module (``runner.OpenAIWebSearchClient``) and assert
     the timeout / retry settings without touching the network.
     """
-    return client_class(timeout=timeout_sec, max_attempts=max_attempts)
+    kwargs: dict[str, Any] = {"timeout": timeout_sec, "max_attempts": max_attempts}
+    if force_search:
+        # Passed only when requested so callers that build the client with
+        # the original two arguments keep working unchanged.
+        kwargs["force_search"] = True
+    return client_class(**kwargs)
 
 
 def reject_unknown(mapping: Mapping[str, Any], allowed: frozenset[str], context: str) -> None:

@@ -68,10 +68,11 @@
 
 ## 8. `benchmarks/live/page_report.py`（任意 URL の汎用ページ評価）
 
-- **入力**: `--url <URL>`（必須。http/https）。`--live`（生成AI検索で引用状況を測る）、`--optimize`（QI-GEO 段階 01〜08 で情報ギャップと追記案を出す）、`--query <text>`（複数可）・`--queries <path>`（YAML の `queries` リスト／`{query, note}` リスト／1 行 1 クエリのテキスト。既存の `configs/live-cbx-queries.yaml` 形式も `target_url` 等を無視して読める）、`--heading-baseline`（見出し・FAQ 由来のクエリを参考値として追加）、`--model`（既定 `gpt-5.4-mini`）、`--repetitions`（既定 1）、`--max-queries`（既定 10）、`--budget-usd`（既定 0.5）、`--experiments-dir`（既定 `experiments`）、`--dry-run`。
+- **入力**: `--url <URL>`（必須。http/https）。`--live`（生成AI検索で引用状況を測る）、`--optimize`（QI-GEO 段階 01〜08 で情報ギャップと追記案を出す）、`--query <text>`（複数可）・`--queries <path>`（YAML の `queries` リスト／`{query, note}` リスト／1 行 1 クエリのテキスト。既存の `configs/live-cbx-queries.yaml` 形式も `target_url` 等を無視して読める）、`--heading-baseline`（見出し・FAQ 由来のクエリを参考値として追加）、`--model`（既定 `gpt-5.4-mini`）、`--repetitions`（既定 1）、`--max-queries`（既定 10）、`--force-search`（`web_search` の実行をモデルに任せず指定する。`--live` が必要）、`--budget-usd`（既定 0.5）、`--experiments-dir`（既定 `experiments`）、`--dry-run`。
 - **クエリの出所**: `--query` / `--queries` があればそれを使用（QI-GEO は `--optimize` のときだけ実行）。無ければ `--live` の既定として **QI-GEO が推定した検索意図**（段階 01〜07 の上位ギャップ概念をそのままクエリ文字列にしたもの）を使う。`--heading-baseline` は明示時のみ「見出し由来（参考値）」として追加。
 - **出力**: `page_manifest.json`（`run_id`・`url`・`normalized_url`・`target_host`・`model`・`flags`・`qi_geo_mode`・`queries`・`page`・`qi_geo`・`usage_total`・`web_search_calls`・`cost_usd`・`error` など）、`page_results.jsonl`（`page`・`qi_geo`・`citation` レコード）、`page_report.md`（①ページ基本情報 ②QI-GEO が推定した検索意図 ③引用状況 ④情報ギャップと改善提案 ⑤費用と限界）。`--optimize` 時は `optimized_document.txt`、QI-GEO 実行時は `qi_geo/<sanitized>.json` も書く。
-- **引用状況の読み方**: 回答モデルが `web_search` を呼ばなかった回答（`web_search_calls: 0`）は引用の有無を判定できないため、引用率の分母から除外して「—（判定不能）」と表示し、注記を付ける（issue #36）。レポートの「web_search を実行した回答」が検索が実行された件数。
+- **`--force-search`**（`--live` と併用）: 回答モデルの判断に任せず、`web_search` ツールを指定して検索させる（Responses API の `tool_choice: {"type": "web_search"}`）。既定では付けない（既存の計測値・CBX ベースラインを変えないため）。`make` からは `make page-live URL=... EXTRA="--force-search"`。
+- **引用状況の読み方**: 回答モデルが `web_search` を呼ばなかった回答（`web_search_calls: 0`）は引用の有無を判定できないため、引用率の分母から除外して「—（判定不能）」と表示し、注記を付ける（issue #36）。レポートの「web_search を実行した回答」が検索が実行された件数。`--force-search` を付けたときは、その旨をレポートに注記する。
 - **ページ取得のみ（`--live` も `--optimize` も付けない）**: ページを取得して基本情報と見出しを出すだけ。API は呼ばない（費用 0）。
 
 ## 9. `tools/verify_provenance.py` / `tools/check_docs_consistency.py`

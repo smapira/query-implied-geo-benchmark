@@ -88,18 +88,22 @@ flowchart TD
 - #8〜#16: QI-GEO 実装（段階 01〜08・ガードレール・診断・ランナー統合・H1 パイロット・追記型局所編集）と修正（#15 ブロック分割・出力上限、#16 編集設計）。トラッキング #14
 - #17〜#22: 次期検証（`web_search` 追加課金の pricing 反映、H3 言い換えクエリ、H2 本実験、保護セクション人手レビュー、人手 H1 判定キット、最終整備）。トラッキング #23
 - #30〜#35: 恒久対応フェーズ S1〜S5（ドキュメント整合チェック、`doctor.py` と runbook、承認済み編集を計測に反映する `review_file`、GEO-Bench 上での QI-GEO 再現実験、QA と最終整備）。トラッキング #35（S1〜S5 すべて完了）
+- #36: `page_report --live` で回答モデルが `web_search` を呼ばず引用を測れない問題（`--force-search` を追加。`tool_choice: {"type": "web_search"}` を指定。トップページ実測 `20261222T120847Z-57c82447` で 5/5 回答が検索、対象 URL 引用 0/5、0.105 USD）
 
-オープン（`human-action` ラベル、人手・承認待ち）のみ:
-- #24 H1 人手判定（2 名ブラインド）の実施・回収（$0）
-- #25 保護セクション編集提案の 2 名レビューと候補文書作成（$0）
-- #26 L2 公開後計測（コンテンツゲート・予算承認待ち、約 $9.18、上限 15 USD）
-- #27 H2 固定プール本実験の独立 2 回目（約 $1.3、上限 5 USD）
-- #28 H3/H4 本格検証の設計と実施
-- #29 `web_search` 実請求額の確認と pricing 前提の確定（$0）
+オープン:
+- #24 H1 人手判定（2 名ブラインド）の実施・回収（$0、`human-action`）
+- #25 保護セクション編集提案の 2 名レビューと候補文書作成（$0、`human-action`）
+- #26 L2 公開後計測（コンテンツゲート・予算承認待ち、約 $9.18、上限 15 USD、`human-action`）
+- #27 H2 固定プール本実験の独立 2 回目（約 $1.3、上限 5 USD、`human-action`）
+- #28 H3/H4 本格検証の設計と実施（`human-action`）
+- #29 `web_search` 実請求額の確認と pricing 前提の確定（$0、`human-action`）
+- #37 計測の穴を塞ぐ（H2 の編集量・引用指標・H1 人手判定）
+- #38 QI-GEO の弱点を直す（段階 05 拡張・段階 06 ギャップ・段階 08 保護判定）
+- #39 検証サイトでの実地検証（L2）への接続（候補文書の受け渡しと公開の段取り）
 
 ### 3.5 次に優先する未実施項目
 
-1. 人手・承認待ち（並行可）: #25 保護セクションの実レビュー → #24 H1 人手判定 → #29 実請求額の確認 → #27 H2 独立 2 回目 → #26 L2 公開後計測 → #28 H3/H4 本格検証
+1. 人手・承認待ち（並行可）: #25 保護セクションの実レビュー → #24 H1 人手判定 → #29 実請求額の確認 → #27 H2 独立 2 回目 → #26 L2 公開後計測 → #28 H3/H4 本格検証（計画は #37・#38・#39）
 2. GEO-Bench 再現（完了済み、追試は issue 未作成）の延長: 件数・反復・主観サンプルを増やす追試（`limit: 30` → 100、複数回実行、独立 judge）。30 件・主観 5 件・1 回実行の結果は CI が 0 を含み結論不能のまま
 
 ## 4. 主要ドキュメント
@@ -191,5 +195,7 @@ uv run python benchmarks/live/page_report.py --url https://example.com/page --li
 | 任意 URL の汎用ページ評価 CLI（`benchmarks/live/page_report.py`） | 設定 YAML 不要の CLI。ページ基本情報（`fetch_article`）→ QI-GEO（`--optimize` は段階 01〜08、`--live` でクエリ未指定なら段階 01〜07 で推定検索意図を導出）→ `--live` は `web_search` で引用を集計。クエリは「QI-GEO 推定検索意図（既定）/ 利用者指定（`--query`・`--queries`）/ 見出し由来（`--heading-baseline` を明示したときだけ、参考値）」。共通化: `benchmarks/live/citations.py`（引用レコードと集計の単一定義）、`_common.py` に `create_web_search_client`・`BudgetGuardLLMClient`（予算超過後はプロバイダを呼ばない）・`web_search_cost_for_tracker`。`docs/owner-runbook.md` §②・§④、`README.md` §12.5・§13、`AGENTS.md` §4・§5、`tests/unit/test_page_report.py` 46 件、ルートの `Makefile`（`make help` / `verify` / `doctor(-online)` / `page(-dry|-live|-full) URL=...` / `h1` / `h2(-full)` / `geobench(-dry|-pilot)` / `review-export` / `review-apply` / `h1-human-export`） | 実 URL の無料経路（ページ取得のみ・費用 0）は `20261221T172450Z-73db8687`（記事ページ）と `20261221T173748Z-1146cb3b`（サイトのトップページ）で確認。トップページで `0 chars < 1000` になったのを受け、`fetch_article` の本文選択を「最小文字数に届く候補（`<article>`→`<main>`→`<body>`）を選び、届かなければ最長」に修正（空の `<main>` を飛ばす）し、短すぎるエラーに想定原因を追加。実 API 実行（記事ページ、`--live --optimize`）: `20261221T174422Z-93cee898`、費用 0.1323915 USD、69.5 秒。QI-GEO 推定検索意図 5 件（`CBXの毒性試験`・`CBXの臨床試験` など）で生成AI検索の引用は 0/5（同一サイト 0/5、引用元は PubMed・ClinicalTrials.gov）、編集は試行 5・採用 1（生合成経路）・破棄 4（`protected_section`）。トップページ `https://www.thch-vape.shop` でも実行（`20261221T175119Z-dfe1fa9e`、0.047211 USD、38.2 秒、推定検索意図 5 件は配送・返品・支払い・成分・安全性）。この実行で `web_search` を呼ばなかった回答が 5 件とも 0 回だったため、レポートを修正し「web_search を実行した回答」を表示、引用率の分母を web_search を実行した回答に限定、未実行があれば注記するようにした（`web_search_calls` が 0 の回答は引用の有無を判定できない）。オフラインで `pytest -q` **969 passed**（108 files）、`ruff check .` / `check_docs_consistency.py` 0 violations。推定検索意図はギャップ概念をそのままクエリにする（新しいプロンプトなし）。妥当性は未検証（H1 不支持・人手判定 #24 未実施）とレポートに明記 |
 | QI-GEO 論文の帰属表示（2026-12-22） | 原論文（arXiv:2609.27845v1、CC BY 4.0）の一次資料を確認し、`README.md` §9 に書誌・ライセンス・独立実装・著者/SJSU 非関与・ETD 1755 未参照を追記、§10 にライセンス注記、`THIRD_PARTY_NOTICES.md` に QI-GEO 論文セクション、`AGENTS.md` §2・§6 のライセンス記述を更新（コード・プロンプト・ガードレール・閾値は不変） | 6 コマンド成功（`pytest -q` 967 passed、`check_docs_consistency` 15 documents・0 violations、`doctor` ✅ 22 / ❌ 0 / ⏭ 0） |
 | CLI ガイドと doctor 改名（2026-12-22） | `docs/cli-guide.md`（全コマンドの入力・出力・保存先・費用・終了コード）、旧 owner_check → `tools/doctor.py`（`make doctor` / `make doctor-online`）、`Makefile`（`make help` 等） | `check_docs_consistency.py` 16 documents・0 violations、`pytest -q` 969 passed、`doctor` ✅ 22（オフライン） |
+
+| `web_search` 未実行の修正（#36、2026-12-22） | `OpenAIWebSearchClient(force_search=True)` で Responses API の `tool_choice: {"type": "web_search"}` を指定し、`page_report.py --live --force-search` で検索を強制できるようにした（既定は従来どおりモデルの判断。CBX ベースラインの記録値は変えない）。`flags.force_search` を manifest に記録し、レポート §3 に注記。`docs/cli-guide.md` §8・`docs/owner-runbook.md` §②・`README.md` §12.5。テスト 3 件追加（`force_search` の `tool_choice`、`--force-search` の `--live` 必須・dry-run・クライアント引数・manifest・レポート）。page_report の `flags` に `force_search` が加わったための既存テスト更新 1 件 | トップページで実 API 確認 `20261222T120847Z-57c82447`: 5/5 回答が web_search を実行（5 呼び出し、`source=response`）、対象 URL・同一サイト引用 0/5、引用シェア 0.0000、41.98 秒、記録 0.10524575 USD（うち web_search 0.05、上限 0.5）。`pytest -q` 972 passed、`check_docs_consistency` 16 documents・0 violations、`doctor` 22 項目 ✅（オフライン）。AGENTS §3.4 に継続タスク #37〜#39 と `documents/schedule.md` §2.3 の S6〜S8 を追加 |
 
 最終検証（2026-12-21、`page_report.py` 追加後、この worktree）: `uv run ruff check .` → All checks passed! / `uv run ruff format --check .` → 108 files already formatted / `uv run pytest -q` → **969 passed**（unit 952 + integration 17）/ `uv run python tools/verify_provenance.py` → OK / `uv run python tools/check_docs_consistency.py` → OK（16 documents、0 violations）/ `uv run python tools/doctor.py` → 結果 ✅ 22 / ❌ 0 / ⏭ 0。追跡ファイル・混入チェックは `documents/qi-geo-checklist.md` §5 を参照（追跡 169 ファイル、新規追跡ファイルは S フェーズの 6 件と `page_report.py` の 3 件、`.agents/skills/qigeo-goal/SKILL.md`、`Makefile`、`docs/cli-guide.md`、実験データ・回答・API キーはコミットしない）。

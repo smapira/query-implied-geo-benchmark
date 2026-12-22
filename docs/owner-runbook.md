@@ -98,6 +98,10 @@ uv run python benchmarks/live/page_report.py --url https://example.com/page --li
 
 # 設定と計画だけ表示（ネットワーク・API を呼ばない）
 uv run python benchmarks/live/page_report.py --url https://example.com/page --live --dry-run
+
+# 回答モデルに検索させるのを強制する（検索せず判定不能になるのを防ぐ。issue #36）
+uv run python benchmarks/live/page_report.py --url https://example.com/page --live --force-search
+# make から: make page-live URL=https://example.com/page EXTRA="--force-search"
 ```
 
 - 費用目安（`configs/pricing.yaml` の単価ベースの記録額、2026-12-21 時点の推定）: QI-GEO 1 回（`--optimize`、または `--live` でクエリ未指定）で約 0.1〜0.2 USD/ページ（ページ長による）、`--live` は 1 クエリあたり約 0.02 USD（CBX ベースライン実測 17 クエリで 0.346 USD 換算、`web_search` $10 / 1k calls 込み）。上限は `--budget-usd`（既定 0.5 USD）で、累積の記録費用が超えた時点で中止し、`page_manifest.json` に `error` と部分結果を残す。
