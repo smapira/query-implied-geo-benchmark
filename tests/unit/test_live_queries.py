@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import socket
+from collections import Counter
 from dataclasses import FrozenInstanceError
 from pathlib import Path
 from typing import Any
@@ -29,11 +30,15 @@ from benchmarks.live.queries import (
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CBX_QUERIES_PATH = REPO_ROOT / "configs" / "live-cbx-queries.yaml"
 CBX_PARAPHRASES_PATH = REPO_ROOT / "configs" / "live-cbx-paraphrases.yaml"
+CBX_PARAPHRASES_EXPANDED_PATH = REPO_ROOT / "configs" / "live-cbx-paraphrases-expanded.yaml"
 TARGET_URL = "https://www.thch-vape.shop/guide/substance/cbx"
 TARGET_SITE = "https://www.thch-vape.shop"
 
 # Metric keys that must never reach the repository (issue #7 constraints).
 GSC_METRIC_KEYS = ("impressions", "clicks", "ctr", "position")
+
+# Expanded paraphrase note: names the main query it rewrites, then the change.
+PARAPHRASE_NOTE_PATTERN = re.compile(r"^主クエリ「(?P<main>[^」]+)」の言い換え: (?P<change>.+)$")
 
 
 @pytest.fixture(autouse=True)
@@ -129,6 +134,48 @@ def test_cbx_paraphrase_set_has_no_gsc_metrics_and_rewrites_main_queries() -> No
         assert not set(entry) & set(GSC_METRIC_KEYS)
         assert not re.search(r"[0-9]", entry["note"]), entry["note"]
         assert entry["query"].casefold() not in main_queries
+
+
+# --- expanded paraphrase query set (issue #28, H3) ------------------------
+
+
+def test_cbx_expanded_paraphrase_set_loads_with_schema_and_unique_queries() -> None:
+    """configs/live-cbx-paraphrases-expanded.yaml は schema・source・重複を満たす。"""
+    query_set = load_query_set(CBX_PARAPHRASES_EXPANDED_PATH)
+    raw = yaml.safe_load(CBX_PARAPHRASES_EXPANDED_PATH.read_text(encoding="utf-8"))
+    main_queries = {spec.query.casefold() for spec in load_queries(CBX_QUERIES_PATH)}
+    first_step_queries = {spec.query.casefold() for spec in load_queries(CBX_PARAPHRASES_PATH)}
+
+    assert set(raw) == {"target_url", "target_site", "queries"}
+    assert query_set.target_url == TARGET_URL
+    assert query_set.target_site == TARGET_SITE
+    assert {spec.source for spec in query_set.queries} == {SOURCE_PARAPHRASE}
+    assert len({spec.query.casefold() for spec in query_set.queries}) == len(query_set.queries)
+    assert all("cbx" in spec.query.casefold() for spec in query_set.queries)
+    for entry in raw["queries"]:
+        assert set(entry) == {"query", "source", "note"}
+        assert entry["source"] == SOURCE_PARAPHRASE
+        assert not set(entry) & set(GSC_METRIC_KEYS)
+        assert not re.search(r"[0-9]", entry["note"]), entry["note"]
+        assert entry["query"].casefold() not in main_queries
+        assert entry["query"].casefold() not in first_step_queries
+
+
+def test_cbx_expanded_paraphrase_set_has_three_to_five_per_main_intent() -> None:
+    """主クエリ 17 意図のそれぞれに 3〜5 本の言い換えがあり、note が元を指す。"""
+    main_queries = [spec.query for spec in load_queries(CBX_QUERIES_PATH)]
+    specs = load_query_set(CBX_PARAPHRASES_EXPANDED_PATH).queries
+
+    counts: Counter[str] = Counter()
+    for spec in specs:
+        match = PARAPHRASE_NOTE_PATTERN.match(spec.note)
+        assert match, spec.note
+        assert match["change"].strip()
+        counts[match["main"]] += 1
+
+    assert set(counts) == set(main_queries)
+    assert all(3 <= count <= 5 for count in counts.values()), counts
+    assert 3 * len(main_queries) <= len(specs) <= 5 * len(main_queries)
 
 
 def test_load_queries_accepts_paraphrase_source(tmp_path: Path) -> None:

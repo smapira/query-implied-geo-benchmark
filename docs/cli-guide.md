@@ -46,12 +46,12 @@
 
 ## 4. `benchmarks/live/pool_runner.py`（固定候補プールの比較・H2）
 
-- **入力**: `--config <yaml>`（パイロット `configs/live-cbx-qi-geo.yaml`、本実験 `configs/live-cbx-full-pool.yaml`）、`--dry-run`。設定: `model`・`temperature`・`n`・`max_tokens`・`queries_path`・`queries`（サブセット指定）・`optimizers`・`qi_geo`・`pool`・`llm`・`web_search`・`cache`・`pricing_path`・`experiments_dir`・`budget_usd`・任意の `review_file`（承認済みの保護セクション編集を適用してから計測）。
+- **入力**: `--config <yaml>`（パイロット `configs/live-cbx-qi-geo.yaml`、本実験 `configs/live-cbx-full-pool.yaml`、H3 の言い換え版 `configs/live-cbx-paraphrases-expanded-h2.yaml`）、`--dry-run`。設定: `model`・`temperature`・`n`・`max_tokens`・`queries_path`・`queries`（サブセット指定）・`optimizers`・`qi_geo`・`pool`・`llm`・`web_search`・`cache`・`pricing_path`・`experiments_dir`・`budget_usd`・任意の `review_file`（承認済みの保護セクション編集を適用してから計測）。
 - **出力**: `manifest.json`（プール・条件・`review`・`cost_usd`・`error`）、`results.jsonl`（`target_article`・`pool`・`result`・`derived_metrics`・`optimized_document`・`summary`）、`report.md`（optimizer 別の `pawc` / `word_count_impression` / `citation_rate`、派生指標、クエリ別結果）、`optimized_documents/<optimizer>.txt`、`qi_geo/<sanitized>.json`。
 
 ## 5. `benchmarks/live/qi_geo_h1.py`（H1 の評価）
 
-- **入力**: `--config <yaml>`（既定 `configs/live-cbx-qi-geo-h1.yaml`）、`--queries <yaml>`（既定は 17 本の主クエリ。H3 の言い換えは `configs/live-cbx-paraphrases.yaml`）、`--dry-run`。設定に任意で `review_file`。
+- **入力**: `--config <yaml>`（既定 `configs/live-cbx-qi-geo-h1.yaml`。H3 の拡張言い換え 68 本は `configs/live-cbx-qi-geo-h1-expanded.yaml`）、`--queries <yaml>`（既定は 17 本の主クエリ。H3 の言い換えは `configs/live-cbx-paraphrases.yaml`、拡張セットは `configs/live-cbx-paraphrases-expanded.yaml`）、`--dry-run`。設定に任意で `review_file`。
 - **出力**: `manifest.json`、`results.jsonl`（`target_article`・`optimizer`・`coverage`・`validity`・`summary` レコード）、`report.md`（QI-GEO 推定集合・見出し全件・見出し同数・妥当性のカバレッジと事前登録基準の当てはめ）、`optimized_document.txt`、`qi_geo/`。
 
 ## 6. `benchmarks/live/qi_geo_review.py`（保護セクション編集のレビュー）

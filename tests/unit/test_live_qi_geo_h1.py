@@ -47,6 +47,7 @@ from qigeo.optimizers.qi_geo.edits import append_addition
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 H1_CONFIG_PATH = REPO_ROOT / "configs" / "live-cbx-qi-geo-h1.yaml"
+H1_EXPANDED_CONFIG_PATH = REPO_ROOT / "configs" / "live-cbx-qi-geo-h1-expanded.yaml"
 PARAPHRASES_PATH = REPO_ROOT / "configs" / "live-cbx-paraphrases.yaml"
 TARGET_URL = "https://www.thch-vape.shop/guide/substance/cbx"
 TARGET_SITE = "https://www.thch-vape.shop"
@@ -372,6 +373,26 @@ def test_committed_config_loads_and_has_no_target_keys() -> None:
     assert config.budget_usd == pytest.approx(1.0)
     assert config.cache.enabled is True
     assert config.review_file is None
+    json.dumps(config.to_dict())
+
+
+def test_committed_expanded_config_differs_only_in_query_set_and_budget() -> None:
+    """configs/live-cbx-qi-geo-h1-expanded.yaml は H3 の 68 本用の設定。"""
+    raw = yaml.safe_load(H1_EXPANDED_CONFIG_PATH.read_text(encoding="utf-8"))
+    assert "target_url" not in raw
+    assert "target_site" not in raw
+
+    config = load_config(H1_EXPANDED_CONFIG_PATH)
+    main_config = load_config(H1_CONFIG_PATH)
+
+    assert isinstance(config, H1Config)
+    # 主クエリの H1 設定とは、クエリセットと予算上限だけが違う。
+    assert config.queries_path == "configs/live-cbx-paraphrases-expanded.yaml"
+    assert config.to_dict() | {"queries_path": main_config.queries_path} == (
+        main_config.to_dict() | {"budget_usd": config.budget_usd}
+    )
+    # 68 本の保守的な実行前見積（1.785802 USD）が上限を下回る。
+    assert config.budget_usd == pytest.approx(2.0)
     json.dumps(config.to_dict())
 
 

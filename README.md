@@ -306,6 +306,19 @@ uv run python benchmarks/runner.py --config configs/smoke.yaml
 
   2026-12-21 時点の結果（#18 `20261221T033326Z-294e2c99`、費用 0.158048 USD、上限 1 USD）: `source: paraphrase` の 17 本（主クエリ 17 意図に 1 意図 1 本、QI-GEO の出力を見ずに主クエリと記事から作成）で、QI-GEO カバレッジ 2/17（11.8%）、見出しベースライン 17/17（100%）、同数ベースライン 12/17（70.6%）、妥当性 5/5。**H1 不支持**（1 回のみの実行で実行間変動が大きい。詳細は `docs/live-validation-protocol.md` §11.8）。`--queries` で既定のクエリセット（`configs/live-cbx-queries.yaml`）から切り替えられる。
 
+- QI-GEO H3 本格検証（拡張言い換え 68 本での H1 評価と 34 本 × 6 optimizer の固定プール。issue #28、設計と事前登録は `docs/live-validation-protocol.md` §9.5.4）:
+
+  ```sh
+  set -a; . ./.env; set +a
+  uv run python benchmarks/live/qi_geo_h1.py --config configs/live-cbx-qi-geo-h1-expanded.yaml
+  uv run python benchmarks/live/pool_runner.py --config configs/live-cbx-paraphrases-expanded-h2.yaml
+  # 設定検証のみ:
+  uv run python benchmarks/live/qi_geo_h1.py --config configs/live-cbx-qi-geo-h1-expanded.yaml --dry-run
+  uv run python benchmarks/live/pool_runner.py --config configs/live-cbx-paraphrases-expanded-h2.yaml --dry-run
+  ```
+
+  2026-12-22 時点では**設計・データ・設定のみで未実行**（費用目安 約 2.7〜3.3 USD、上限 H1 2.0 + 固定プール 6.0）。拡張セットは `configs/live-cbx-paraphrases-expanded.yaml`（17 意図 × 4 本、すべて `source: paraphrase`。主クエリと記事だけから QI-GEO の出力を見ずに作成）。
+
 - QI-GEO H2（固定プール・パイロット、5 クエリ × 3 optimizer × n=3）:
 
   ```sh

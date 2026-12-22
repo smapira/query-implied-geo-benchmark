@@ -104,7 +104,7 @@ flowchart TD
 
 ### 3.5 次に優先する未実施項目
 
-1. 人手・承認待ち（並行可）: #28 H3/H4 本格検証（2026-12-22 に「いま実施する」とオーナー判断。L2 はクローズし再構築待ち）
+1. 人手・承認待ち（並行可）: #28 H3/H4 本格検証（2026-12-22 に「いま実施する」とオーナー判断。設計・データ・事前登録は protocol §9.5.4 に完了し、計測は未実施。L2 はクローズし再構築待ち）
 2. GEO-Bench 再現（完了済み、追試は issue 未作成）の延長: 件数・反復・主観サンプルを増やす追試（`limit: 30` → 100、複数回実行、独立 judge）。30 件・主観 5 件・1 回実行の結果は CI が 0 を含み結論不能のまま
 
 ## 4. 主要ドキュメント
@@ -112,7 +112,7 @@ flowchart TD
 - `README.md` — セットアップ・実行方法・構成・原論文との差異
 - `documents/plan.md` — Phase 0〜6 の計画書（ミッション・DoD）
 - `documents/schedule.md` — 直列タスク計画（E1〜E21、QI-GEO Q1〜Q6・Q4.5・Q4.6、次期検証 R1〜R6、恒久対応 S1〜S5）
-- `docs/live-validation-protocol.md` — ライブ検証プロトコル 第 7 版（§1〜§10 設計と結果、§11 実装・検証記録、§11.10 保護セクションのレビュー、§11.11 人手 H1 判定、§12 GEO-Bench QI-GEO 再現）
+- `docs/live-validation-protocol.md` — ライブ検証プロトコル 第 7 版（§1〜§10 設計と結果、§9.5.4 H3/H4 の事前登録、§11 実装・検証記録、§11.10 保護セクションのレビュー、§11.11 人手 H1 判定、§12 GEO-Bench QI-GEO 再現）
 - `docs/owner-runbook.md` — オーナー向けの 1 枚手引き（オフライン確認、費用の安い順の実測メニュー、任意 URL の汎用ページ評価 `benchmarks/live/page_report.py`、人手レビュー/H1 人手判定、結果の読み方、トラブル対処）
 - `docs/cli-guide.md` — CLI ガイド（各コマンドの入力・出力・保存先・費用・終了コードの一覧）
 - `documents/qi-geo-checklist.md` — QI-GEO 実装（#8〜#16）・次期検証（#17〜#22）・恒久対応（#30〜#35）の完了確認・費用・混入チェック
@@ -150,6 +150,8 @@ set -a; . ./.env; set +a
 uv run python benchmarks/live/runner.py --config configs/live-cbx.yaml              # ライブ引用計測（ベースライン）
 uv run python benchmarks/live/pool_runner.py --config configs/live-cbx-full-pool.yaml   # 固定プール H2 本実験（上限 5 USD）
 uv run python benchmarks/live/qi_geo_h1.py --config configs/live-cbx-qi-geo-h1.yaml     # H1 パイロット
+uv run python benchmarks/live/qi_geo_h1.py --config configs/live-cbx-qi-geo-h1-expanded.yaml          # H3 本格検証: 拡張言い換え 68 本での H1 評価（上限 2 USD、設計は protocol §9.5.4。未実行）
+uv run python benchmarks/live/pool_runner.py --config configs/live-cbx-paraphrases-expanded-h2.yaml   # H3 本格検証: 34 本 × 6 optimizer の固定プール（上限 6 USD。未実行）
 uv run python benchmarks/live/qi_geo_review.py export --run-id <run_id>             # 保護セクションのレビューキュー
 uv run python benchmarks/live/qi_geo_h1_human.py export --run-id <run_id> --reviewer 1 # 人手 H1 判定シート
 uv run python benchmarks/runner.py --config configs/geobench-qi-geo.yaml --dry-run   # GEO-Bench QI-GEO 再現の設定検証
@@ -172,7 +174,7 @@ uv run python benchmarks/live/page_report.py --url https://example.com/page --li
 - **評価用クエリを最適化に渡さない**（データリーク防止）。テストで固定している。
 - **事前登録の判定基準・閾値・クエリセットを結果に合わせて変更しない**（H1: カバレッジ ≥50% かつ見出し比 +20pt、妥当性 ≥70%）。
 - **QI-GEO のプロンプト・閾値・ガードレールを検証結果に合わせて緩めない**。保護セクションの自動採用は行わず人手レビュー（protocol §9.6・§11.10）。
-- **実 API の予算上限**: 実行前に見積りを確認し、上限を超える見込みなら実行しない（H1 1 USD、H2 本実験 5 USD、L2 15 USD など）。`configs/pricing.yaml` の単価は要確認（`web_search` は $10/1k calls を前提値として採用）。
+- **実 API の予算上限**: 実行前に見積りを確認し、上限を超える見込みなら実行しない（H1 1 USD、H2 本実験 5 USD、H3 の H1 評価 2 USD、H3 の固定プール 6 USD、L2 15 USD など）。`configs/pricing.yaml` の単価は要確認（`web_search` は $10/1k calls を前提値として採用）。
 - **ライセンス**: リポジトリ本体は GPL-3.0-or-later（`LICENSE`）。`third_party/geo_optim/` は上流どおり Apache-2.0（`third_party/geo_optim/LICENSE`、CRLF 維持、SHA-256 `1eb85fc9…`）。`third_party/` の改行を壊さない。QI-GEO 論文（arXiv:2609.27845v1）は CC BY 4.0。本リポジトリの QI-GEO 実装は著者・SJSU 非関与の独立実装（出典・ライセンスは `README.md` §9・`THIRD_PARTY_NOTICES.md`）。
 - **テストはネットワーク不要**（Fake LLM・合成データ・socket 遮断）。実記事本文・第三者本文をテストに使わない。
 - **ドキュメントを更新したら `uv run python tools/check_docs_consistency.py` を実行する**（違反 0 件をコミットの条件にする）。`AGENTS.md`・`README.md`・`documents/*.md`・`docs/**/*.md` の相対リンク、バッククォートのリポジトリパス、`docs/live-validation-protocol.md` の節参照、`AGENTS.md` §3.4・§3.5 と `documents/schedule.md` §2.2・§2.3 の issue 一覧（S 表の完了/未完了の行ごと）を検査する。
@@ -214,5 +216,7 @@ uv run python benchmarks/live/page_report.py --url https://example.com/page --li
 | 計測の整理（#37、2026-12-22） | 固定プールは `citation_rate` 1.0 の天井なので H2 は `pawc` と派生指標で見る／引用は `page_report --live --force-search` と L2 で測る（`web_search_calls > 0` の回答だけを分母に）／`review_file` の承認済み編集再計測は #25 で承認 0 件のため実施しない／H1 人手判定は 1 名の参考値（41.2%）／L2（#26・#39）はクローズし再構築、#27 は実施しない。protocol §11.12.3、`documents/schedule.md` S6 完了・S8 クローズ | コード変更なし（ドキュメントのみ）。`check_docs_consistency` 0 violations、`pytest -q` 981 passed |
 
 | 保護セクションのレビューを 1 名でクローズ（#25、2026-12-22） | 残っていた 2 名目のレビューは行わない判断（3 件とも reject で適用する提案が無いため）。protocol §11.10.10 の記録を「1 名の判定で完了」とし、#25 をクローズ | コード・文書の実質変更なし（§11.10.10 の残タスク欄のみ更新）。費用 $0 |
+
+| H3/H4 本格検証の設計とデータ（#28、2026-12-22、設計とデータのみ・計測は未実施） | H3 用の拡張言い換えセット `configs/live-cbx-paraphrases-expanded.yaml`（17 意図 × 4 本 = 68 本、`source: paraphrase`。主クエリと CBX 記事の見出し・本文だけから QI-GEO 出力を見ずに作成、既存 17 本セットとは重複なし）、実行用設定 `configs/live-cbx-qi-geo-h1-expanded.yaml`（68 本、上限 2.0 USD）と `configs/live-cbx-paraphrases-expanded-h2.yaml`（各意図 1・3 番目の 34 本 × 6 optimizer × n=3、上限 6.0 USD）、事前登録 protocol §9.5.4（H3a/H3b の判定基準・測定計画・費用、H4 の追加ページ CBD と実 GSE の実施可能な範囲）。`tests/unit/test_live_queries.py` に 2 件、`tests/unit/test_live_pool.py` と `tests/unit/test_live_qi_geo_h1.py` に設定のテスト各 1 件を追加 | 根拠は§9.5.1・§9.5.2 の既存基準の再利用で、閾値・プロンプト・ガードレールは不変。CBD ページは `fetch_article` で取得可能（28,637 文字、SHA-256 `a889e0f5…`、見出し 57 件）を確認。実サービス横断は他サービスの API キー・契約が無く未実施。費用 $0（API なし） |
 
 最終検証（2026-12-21、`page_report.py` 追加後、この worktree）: `uv run ruff check .` → All checks passed! / `uv run ruff format --check .` → 108 files already formatted / `uv run pytest -q` → **969 passed**（unit 952 + integration 17）/ `uv run python tools/verify_provenance.py` → OK / `uv run python tools/check_docs_consistency.py` → OK（16 documents、0 violations）/ `uv run python tools/doctor.py` → 結果 ✅ 22 / ❌ 0 / ⏭ 0。追跡ファイル・混入チェックは `documents/qi-geo-checklist.md` §5 を参照（追跡 169 ファイル、新規追跡ファイルは S フェーズの 6 件と `page_report.py` の 3 件、`.agents/skills/qigeo-goal/SKILL.md`、`Makefile`、`docs/cli-guide.md`、実験データ・回答・API キーはコミットしない）。

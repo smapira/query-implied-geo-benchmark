@@ -51,7 +51,7 @@ from benchmarks.live.pool_runner import (
     select_queries,
 )
 from benchmarks.live.qi_geo_review import ReviewError, excerpt_text
-from benchmarks.live.queries import load_query_set
+from benchmarks.live.queries import load_queries, load_query_set
 from qigeo.llm import (
     LLMRequestError,
     LLMResponse,
@@ -70,6 +70,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 POOL_CONFIG_PATH = REPO_ROOT / "configs" / "live-cbx-pool.yaml"
 QI_GEO_CONFIG_PATH = REPO_ROOT / "configs" / "live-cbx-qi-geo.yaml"
 FULL_POOL_CONFIG_PATH = REPO_ROOT / "configs" / "live-cbx-full-pool.yaml"
+PARAPHRASE_POOL_CONFIG_PATH = REPO_ROOT / "configs" / "live-cbx-paraphrases-expanded-h2.yaml"
+EXPANDED_PARAPHRASES_PATH = REPO_ROOT / "configs" / "live-cbx-paraphrases-expanded.yaml"
 TARGET_URL = "https://www.thch-vape.shop/guide/substance/cbx"
 TARGET_SITE = "https://www.thch-vape.shop"
 TARGET_SITE_HOST = "www.thch-vape.shop"
@@ -377,6 +379,49 @@ def _write_review_file(
 
 
 # --- configuration ---------------------------------------------------------
+
+
+def test_committed_paraphrase_pool_config_uses_the_h3_query_subset() -> None:
+    """configs/live-cbx-paraphrases-expanded-h2.yaml が H3 の 34 本で読める。"""
+    raw = yaml.safe_load(PARAPHRASE_POOL_CONFIG_PATH.read_text(encoding="utf-8"))
+    assert "target_url" not in raw
+    assert "target_site" not in raw
+
+    config = load_config(PARAPHRASE_POOL_CONFIG_PATH)
+
+    assert isinstance(config, PoolRunnerConfig)
+    assert config.model == "gpt-5.4-mini"
+    assert config.n == 3
+    assert config.temperature == pytest.approx(0.7)
+    assert config.queries_path == "configs/live-cbx-paraphrases-expanded.yaml"
+    assert config.optimizers == (
+        "identity",
+        "original_geo_cite_sources",
+        "original_geo_statistics_addition",
+        "original_geo_fluency_optimization",
+        "generic_llm",
+        "qi_geo",
+    )
+    assert config.pool == PoolLimits(max_competitors=4, max_chars=6000, fetch_timeout_sec=30.0)
+    assert config.llm.provider == "openai_compatible"
+    assert config.web_search.provider == "openai_web_search"
+    assert config.cache.enabled is True
+    assert config.budget_usd == pytest.approx(6.0)
+    assert config.qi_geo.diagnostics is True
+    json.dumps(config.to_dict())
+
+    # サブセットは拡張セットの各意図の 1 番目と 3 番目（位置ルール）から取る。
+    assert config.queries is not None
+    assert len(config.queries) == 34
+    selected = select_queries(load_query_set(EXPANDED_PARAPHRASES_PATH), config.queries)
+    assert {spec.source for spec in selected} == {"paraphrase"}
+    per_intent: dict[str, list[str]] = {}
+    for spec in load_queries(EXPANDED_PARAPHRASES_PATH):
+        main_query = re.match(r"^主クエリ「([^」]+)」の言い換え: ", spec.note)
+        assert main_query, spec.note
+        per_intent.setdefault(main_query.group(1), []).append(spec.query)
+    expected = tuple(query for queries in per_intent.values() for query in (queries[0], queries[2]))
+    assert config.queries == expected
 
 
 def test_committed_config_loads_without_target_keys() -> None:
