@@ -206,4 +206,6 @@ uv run python benchmarks/live/page_report.py --url https://example.com/page --li
 
 | H1 人手判定（#24、2026-12-22） | 盲検シート（17 本、固定 seed のシャッフル）と上位 5 ギャップの候補一覧（run `20261221T174422Z-93cee898`）を用意し、評価者 1 名（オーナー）が `covered` を記入。**2 名目は行わない判断**のため `score`（κ）は実行しない。protocol §11.11.7、§11.5、README §2 | covered = 1 が **7/17 = 41.2%**（#4 に 2 件、#5 に 5 件、#1〜#3 に 0 件）。事前登録の基準 50% 以上は下回る（1 名分の参考値）。費用 $0 |
 
+| スコープの確認（2026-12-22、オーナー判断） | 扱う範囲を「検索意図の推定＋局所追記の提案」の両方（案 A、論文どおり）に確定（推定だけの案 B は採らない）。出力は 3 層（推定検索意図 → 推定された不足 → 追記案）を維持し、追記案は提案（判定は任意）。protocol §9.1、`page_report.md` §2・§4・§5 | コード・プロンプト・閾値の変更なし（ドキュメントのみ） |
+
 最終検証（2026-12-21、`page_report.py` 追加後、この worktree）: `uv run ruff check .` → All checks passed! / `uv run ruff format --check .` → 108 files already formatted / `uv run pytest -q` → **969 passed**（unit 952 + integration 17）/ `uv run python tools/verify_provenance.py` → OK / `uv run python tools/check_docs_consistency.py` → OK（16 documents、0 violations）/ `uv run python tools/doctor.py` → 結果 ✅ 22 / ❌ 0 / ⏭ 0。追跡ファイル・混入チェックは `documents/qi-geo-checklist.md` §5 を参照（追跡 169 ファイル、新規追跡ファイルは S フェーズの 6 件と `page_report.py` の 3 件、`.agents/skills/qigeo-goal/SKILL.md`、`Makefile`、`docs/cli-guide.md`、実験データ・回答・API キーはコミットしない）。
