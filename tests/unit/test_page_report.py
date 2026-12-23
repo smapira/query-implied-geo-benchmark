@@ -209,6 +209,31 @@ class _ScriptedLLM:
         raise AssertionError(f"unexpected prompt: {prompt[:80]!r}")
 
 
+class _ManyIntentsLLM(_ScriptedLLM):
+    """Scripted LLM returning four stage 05.5 intents (more than the default cap)."""
+
+    INTENTS: tuple[tuple[str, str, str, float, str], ...] = (
+        ("How alpha topic is used", "alpha topic usage", "b0001", 0.8, "block text"),
+        ("Alpha topic safety", "alpha topic safety", "b0001", 0.6, "block text"),
+        ("Alpha topic dosage", "alpha topic dosage", "b0001", 0.5, "block text"),
+        ("Alpha topic storage", "alpha topic storage", "b0001", 0.4, "block text"),
+    )
+
+    def _respond(self, prompt: str) -> str:
+        if "Infer the search intents" in prompt:
+            return json.dumps({"intents": [list(intent) for intent in self.INTENTS]})
+        return super()._respond(prompt)
+
+
+class _NoIntentLLM(_ScriptedLLM):
+    """Scripted LLM whose stage 05.5 returns no intent (gaps still exist)."""
+
+    def _respond(self, prompt: str) -> str:
+        if "Infer the search intents" in prompt:
+            return json.dumps({"intents": []})
+        return super()._respond(prompt)
+
+
 def _article(
     *,
     url: str = PAGE_URL,
@@ -324,6 +349,46 @@ def test_cli_rejects_queries_without_live() -> None:
         PageReportConfig(url=PAGE_URL, heading_baseline=True)
     with pytest.raises(ConfigError, match="--live"):
         PageReportConfig(url=PAGE_URL, force_search=True)
+
+
+def test_cli_defaults_max_intents_and_max_gaps_are_five() -> None:
+    args = build_parser().parse_args(["--url", PAGE_URL])
+    assert args.max_intents == 5
+    assert args.max_gaps == 5
+    config = PageReportConfig(url=PAGE_URL)
+    assert config.max_intents == 5
+    assert config.max_gaps == 5
+    settings = config.to_dict()
+    assert settings["max_intents"] == 5
+    assert settings["max_gaps"] == 5
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--url", PAGE_URL, "--max-intents", "0"],
+        ["--url", PAGE_URL, "--max-intents", "-1"],
+        ["--url", PAGE_URL, "--max-gaps", "0"],
+        ["--url", PAGE_URL, "--max-gaps", "-3"],
+        ["--url", PAGE_URL, "--max-intents", "many"],
+    ],
+)
+def test_cli_rejects_max_intents_and_max_gaps_below_one(
+    argv: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        main(argv)
+    captured = capsys.readouterr()
+    assert excinfo.value.code == 2
+    assert "--max-intents" in captured.err or "--max-gaps" in captured.err
+    assert "must be >= 1" in captured.err or "must be an integer" in captured.err
+
+
+def test_config_rejects_max_intents_and_max_gaps_below_one() -> None:
+    with pytest.raises(ConfigError, match="max_intents"):
+        PageReportConfig(url=PAGE_URL, max_intents=0)
+    with pytest.raises(ConfigError, match="max_gaps"):
+        PageReportConfig(url=PAGE_URL, max_gaps=0)
 
 
 # --- query loading ----------------------------------------------------------
@@ -691,6 +756,18 @@ def test_dry_run_reports_no_query_source_without_live(
     assert "qi_geo_mode=none" in output
 
 
+def test_dry_run_reports_max_intents_and_max_gaps(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["--url", PAGE_URL, "--dry-run"]) == 0
+    default_output = capsys.readouterr().out
+    assert "max_intents=5" in default_output
+    assert "max_gaps=5" in default_output
+
+    assert main(["--url", PAGE_URL, "--max-intents", "8", "--max-gaps", "7", "--dry-run"]) == 0
+    output = capsys.readouterr().out
+    assert "max_intents=8" in output
+    assert "max_gaps=7" in output
+
+
 # --- offline page diagnosis -------------------------------------------------
 
 
@@ -888,6 +965,235 @@ def test_max_queries_limits_estimated_intent_queries(tmp_path: Path) -> None:
     manifest = json.loads(outcome.manifest_path.read_text(encoding="utf-8"))
     assert manifest["query_count"] == 1
     assert manifest["query_sources"] == {"qi_geo": 1}
+
+
+def test_max_intents_and_max_gaps_reach_the_optimizer_config(tmp_path: Path) -> None:
+    llm = _ScriptedLLM()
+    client = _FakeWebSearchClient([_answer(), _answer()])
+    config = _config(tmp_path, live=True, max_intents=8, max_gaps=7)
+
+    outcome = run_page_report(
+        config,
+        fetcher=_fetcher(),
+        web_search_client=client,
+        llm=llm,
+    )
+
+    prompts = [call["prompt"] for call in llm.calls]
+    assert any("Return at most 8 search intents." in prompt for prompt in prompts)
+    assert any("Return at most 7 gaps." in prompt for prompt in prompts)
+    manifest = json.loads(outcome.manifest_path.read_text(encoding="utf-8"))
+    assert manifest["max_intents"] == 8
+    assert manifest["max_gaps"] == 7
+    assert manifest["config"]["max_intents"] == 8
+    assert manifest["config"]["max_gaps"] == 7
+    assert manifest["qi_geo"]["max_intents"] == 8
+    assert manifest["qi_geo"]["max_gaps"] == 7
+    assert manifest["intent_truncation"] is None
+    qi_geo = _read_records(outcome.results_path)[1]
+    assert qi_geo["max_intents"] == 8
+    assert qi_geo["max_gaps"] == 7
+
+
+def test_default_max_intents_and_max_gaps_stay_five(tmp_path: Path) -> None:
+    llm = _ScriptedLLM()
+    client = _FakeWebSearchClient([_answer(), _answer()])
+    config = _config(tmp_path, live=True)
+
+    outcome = run_page_report(
+        config,
+        fetcher=_fetcher(),
+        web_search_client=client,
+        llm=llm,
+    )
+
+    prompts = [call["prompt"] for call in llm.calls]
+    assert any("Return at most 5 search intents." in prompt for prompt in prompts)
+    assert any("Return at most 5 gaps." in prompt for prompt in prompts)
+    manifest = json.loads(outcome.manifest_path.read_text(encoding="utf-8"))
+    assert manifest["max_intents"] == 5
+    assert manifest["max_gaps"] == 5
+    assert manifest["qi_geo"]["max_intents"] == 5
+    assert manifest["qi_geo"]["max_gaps"] == 5
+    assert manifest["intent_truncation"] is None
+    report = outcome.report_path.read_text(encoding="utf-8")
+    assert "既定値以外の上限で実行" not in report
+    assert "| 上限 (max_intents / max_gaps) | 5 / 5（既定 5 / 5） |" in report
+
+
+def test_non_default_caps_are_noted_as_reference_only(tmp_path: Path) -> None:
+    llm = _ScriptedLLM()
+    client = _FakeWebSearchClient([_answer(), _answer()])
+    config = _config(tmp_path, live=True, max_intents=8, max_gaps=7)
+
+    outcome = run_page_report(
+        config,
+        fetcher=_fetcher(),
+        web_search_client=client,
+        llm=llm,
+    )
+
+    report = outcome.report_path.read_text(encoding="utf-8")
+    assert "既定値以外の上限で実行" in report
+    assert "max_intents=8" in report
+    assert "max_gaps=7" in report
+    assert "参考値" in report
+    assert "事前登録の H1/H2 評価候補は上位 5 ギャップ" in report
+    assert "| 上限 (max_intents / max_gaps) | 8 / 7（既定 5 / 5 以外: 参考値） |" in report
+
+
+def test_intent_truncation_is_recorded_when_max_intents_exceeds_max_queries(
+    tmp_path: Path,
+) -> None:
+    llm = _ManyIntentsLLM()
+    client = _FakeWebSearchClient([_answer()])
+    config = _config(tmp_path, live=True, max_intents=3, max_queries=1)
+
+    outcome = run_page_report(
+        config,
+        fetcher=_fetcher(),
+        web_search_client=client,
+        llm=llm,
+    )
+
+    assert [call[0] for call in client.calls] == ["alpha topic usage"]
+    manifest = json.loads(outcome.manifest_path.read_text(encoding="utf-8"))
+    assert manifest["max_intents"] == 3
+    assert manifest["max_queries"] == 1
+    assert manifest["qi_geo"]["intents_count"] == 3
+    assert manifest["intent_truncation"] == {
+        "max_intents": 3,
+        "max_queries": 1,
+        "intents_count": 3,
+        "qi_geo_queries": 1,
+        "not_converted": 2,
+    }
+    report = outcome.report_path.read_text(encoding="utf-8")
+    assert "intent_truncation" in report
+    assert "頭打ち" in report
+    assert "--max-intents 3" in report
+    assert "--max-queries 1" in report
+
+
+def test_intent_truncation_note_is_skipped_when_no_intent_is_dropped(tmp_path: Path) -> None:
+    client = _FakeWebSearchClient([])
+    config = _config(tmp_path, live=True, max_intents=12)
+
+    outcome = run_page_report(
+        config,
+        fetcher=_fetcher(),
+        web_search_client=client,
+        llm=_NoIntentLLM(),
+    )
+
+    assert client.calls == []
+    manifest = json.loads(outcome.manifest_path.read_text(encoding="utf-8"))
+    assert manifest["max_intents"] == 12
+    assert manifest["intent_truncation"] is None
+    report = outcome.report_path.read_text(encoding="utf-8")
+    assert "頭打ち" not in report
+    assert "intent_truncation" not in report
+
+
+def test_intent_truncation_counts_only_intent_queries_with_heading_baseline(
+    tmp_path: Path,
+) -> None:
+    llm = _ManyIntentsLLM()
+    client = _FakeWebSearchClient([_answer(), _answer(), _answer()])
+    config = _config(tmp_path, live=True, max_intents=3, max_queries=1, heading_baseline=True)
+
+    outcome = run_page_report(
+        config,
+        fetcher=_fetcher(),
+        web_search_client=client,
+        llm=llm,
+    )
+
+    manifest = json.loads(outcome.manifest_path.read_text(encoding="utf-8"))
+    assert manifest["intent_truncation"] == {
+        "max_intents": 3,
+        "max_queries": 1,
+        "intents_count": 3,
+        "qi_geo_queries": 1,
+        "not_converted": 2,
+    }
+    assert manifest["query_count"] == len(client.calls)
+    assert manifest["query_count"] > manifest["intent_truncation"]["qi_geo_queries"]
+    report = outcome.report_path.read_text(encoding="utf-8")
+    assert "QI-GEO 推定検索意図からの `--live` のクエリは 1 件" in report
+
+
+def test_non_default_caps_are_not_noted_when_qi_geo_does_not_run(tmp_path: Path) -> None:
+    client = _FakeWebSearchClient([_answer()])
+    config = _config(tmp_path, live=True, queries=("actual query",), max_intents=8, max_gaps=7)
+
+    outcome = run_page_report(
+        config,
+        fetcher=_fetcher(),
+        web_search_client=client,
+        llm=_ScriptedLLM(fail_if_called=True),
+    )
+
+    assert [call[0] for call in client.calls] == ["actual query"]
+    manifest = json.loads(outcome.manifest_path.read_text(encoding="utf-8"))
+    assert manifest["qi_geo_mode"] == "none"
+    assert manifest["qi_geo"] is None
+    assert manifest["intent_truncation"] is None
+    report = outcome.report_path.read_text(encoding="utf-8")
+    assert "既定値以外の上限で実行" not in report
+    assert "| 上限 (max_intents / max_gaps) | 8 / 7（QI-GEO 未実行のため未使用） |" in report
+
+
+def test_live_with_larger_max_intents_keeps_empty_intents_unconverted(tmp_path: Path) -> None:
+    client = _FakeWebSearchClient([])
+    config = _config(tmp_path, live=True, max_intents=8)
+
+    outcome = run_page_report(
+        config,
+        fetcher=_fetcher(),
+        web_search_client=client,
+        llm=_NoIntentLLM(),
+    )
+
+    assert client.calls == []
+    manifest = json.loads(outcome.manifest_path.read_text(encoding="utf-8"))
+    assert manifest["max_intents"] == 8
+    assert manifest["query_count"] == 0
+    assert manifest["queries"] == []
+    assert manifest["qi_geo"]["intents_count"] == 0
+    assert manifest["qi_geo"]["estimated_intents"] == []
+    report = outcome.report_path.read_text(encoding="utf-8")
+    assert "(検出なし)" in report
+    assert "段階 05.5 の検索意図が空" in report
+    assert "(記録なし)" in report
+
+
+def test_protected_section_review_is_unchanged_with_larger_max_gaps(tmp_path: Path) -> None:
+    body = "アルファの安全性と用法を説明する。"
+    default = run_page_report(
+        _config(tmp_path / "default", optimize=True),
+        fetcher=_fetcher(_article(body=body)),
+        llm=_ScriptedLLM(),
+    )
+    larger = run_page_report(
+        _config(tmp_path / "larger", optimize=True, max_gaps=7),
+        fetcher=_fetcher(_article(body=body)),
+        llm=_ScriptedLLM(),
+    )
+
+    default_qi = _read_records(default.results_path)[1]
+    larger_qi = _read_records(larger.results_path)[1]
+    assert larger_qi["gaps"] == default_qi["gaps"]
+    assert larger_qi["edits"] == default_qi["edits"]
+    assert [(a["status"], a["reason"], a["review_required"]) for a in larger_qi["attempts"]] == [
+        (a["status"], a["reason"], a["review_required"]) for a in default_qi["attempts"]
+    ]
+    assert larger_qi["attempts"]
+    assert any(attempt["review_required"] for attempt in larger_qi["attempts"])
+    assert all(attempt["reason"] == "protected_section" for attempt in larger_qi["attempts"])
+    report = larger.report_path.read_text(encoding="utf-8")
+    assert "既定値以外の上限で実行" in report
+    assert "保護セクション" in report
 
 
 def test_live_without_gaps_records_no_queries(tmp_path: Path) -> None:

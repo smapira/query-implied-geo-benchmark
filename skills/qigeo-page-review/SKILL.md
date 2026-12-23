@@ -22,6 +22,9 @@ description: ユーザーの Web ページを QI-GEO のページ評価ツール
 - **実 API を呼ぶ前に、費用の目安と実行内容をユーザーに伝え、同意を得る**。
   目安: `--optimize` だけなら 約 0.05〜0.13 USD、`--live --force-search` を付けると
   追加 約 0.1〜0.2 USD（既定の上限は 0.5 USD/実行、`--budget-usd` で変更可）。
+  意図を増やした場合（`--max-intents N`）は、意図 N 本 × `web_search` $10/1k calls =
+  1 クエリ $0.01 ＋ 回答ごとの LLM 費用だけ増える（例: 8 本なら `web_search` だけで
+  約 $0.08、`--repetitions` を増やすとその倍）。
   勝手に繰り返し実行しない（再試行は費用がかさむ）。
 - **フィードバックはユーザー本人の意見**。代筆・推測で埋めない。分からない項目は
   `unsure` にし、必要ならユーザーに聞く。自由記述はユーザーの言葉を尊重する。
@@ -69,6 +72,15 @@ test -n "$OPENAI_API_KEY" && echo "OPENAI_API_KEY is set" || echo "OPENAI_API_KE
     **ユーザーが明示的に求めたときだけ**付ける（既定では付けない）。
   - `--query "<実際の検索語>"` / `--queries <ファイル>`: ユーザーが実際に使う検索語を
     持っている場合の任意の比較（QI-GEO 推定より優先される）。
+  - `--max-intents <N>`（既定 5）/ `--max-gaps <N>`（既定 5）: 推定検索意図（段階
+    05.5）とギャップ（段階 06〜07。検出プロンプトとランキング）の上限。**既定は 5
+    のまま**で、増やすと QI-GEO の 1 回の出力が多くなり、`--live` のクエリ数（最大
+    `--max-queries`、既定 10）と費用も増える（意図 N 本 × `web_search` $10/1k calls
+    = 1 クエリ $0.01 ＋ 回答ごとの LLM 費用）。**ユーザーが「もっと意図がほしい」と
+    明示したときだけ**使う。既定以外の値は事前登録の H1/H2 評価候補（上位 5 ギャップ）
+    とは別の**参考値**で、レポートにその旨の注記が出る（差し替わるのはプロンプトの
+    上限の数値だけで、構成・既定の閾値・ガードレール・`max_tokens_per_call` は
+    変えない）。
   - `--budget-usd <USD>`: 費用上限（既定 0.5）。
 - 費用の目安と上限。実行してよいか。
 
@@ -98,7 +110,8 @@ uv run python benchmarks/live/page_report.py --url <URL> --optimize
 
 `experiments/<run_id>/page_report.md` を読む。伝えること:
 
-- §1 基本情報（対象 URL、本文文字数、見出し数、FAQ 数、本文 SHA-256、`run_id`）。
+- §1 基本情報（対象 URL、本文文字数、見出し数、FAQ 数、本文 SHA-256、`run_id`、
+  上限（`max_intents` / `max_gaps`。既定以外なら「既定値以外の上限で実行」の注記もある）。
 - §2 QI-GEO が推定した検索意図（`#`・意図・検索クエリ・根拠・アンカー・信頼度）。
 - §2 の「検索クエリ」は `--live` の既定クエリにも使われる（`--query` / `--queries` を
   渡した場合はそちらが優先）。
@@ -207,6 +220,14 @@ uv run python benchmarks/live/user_feedback.py summarize experiments/user_feedba
 - **§2 が「(検出なし)」で `--live` のクエリが 0 本になった**: 段階 05.5 が検索意図を
   返さなかった（LLM の失敗・空応答など。診断の `intents.call_records` を確認する）。
   QI-GEO を再実行するか（費用はユーザーに確認）、ユーザーのクエリを `--query` で渡す。
+  `--max-intents` を増やしても同じで、ギャップへはフォールバックしない。
+- **もっと意図がほしいと言われた**: `--max-intents <N>`（既定 5）で増やせる。ただし
+  1 回の応答は `max_tokens_per_call`（1024）の範囲に収めるので、増やすと後ろの意図が
+  切れることがある（`--max-gaps` を増やすと段階 06 の応答も切れうる。診断の
+  `intents.call_records` / `gaps.call_records` を見る）。`--max-intents` が
+  `--max-queries` を超えると `--live` のクエリは `--max-queries` で頭打ちになり、
+  変換しなかった意図の件数がレポート §3 と `page_manifest.json` の
+  `intent_truncation` に出る。既定以外の値は参考値（事前登録の H1/H2 は上位 5 ギャップ）。
 
 ## 参照ファイル
 

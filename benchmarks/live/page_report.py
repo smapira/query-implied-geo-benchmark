@@ -43,6 +43,23 @@ Whether a QI-GEO estimated intent matches a real user query is unverified
 (the H1 LLM judgment did not support it; the two-rater human judgment is issue
 #24), so the live citation numbers are "for the estimated intent".
 
+Stage 05.5 / stage 07 caps
+--------------------------
+
+``--max-intents`` (default 5) and ``--max-gaps`` (default 5) set the stage
+05.5 search-intent cap and the stage 06-07 gap cap (the detection prompt and
+the stage 07 ranking). They are passed to the optimizer through
+:func:`benchmarks.qi_geo_config.parse_qi_geo_section` with only those two keys,
+so every other QI-GEO key keeps its shared default. The defaults are unchanged
+and keep the pre-registered H1/H2 evaluation (top 5 gaps) intact; other values
+are recorded in the manifest (``max_intents`` / ``max_gaps``), in the dry-run
+line and in the report, which labels them as reference only. Only the numbers
+in the stage 05.5 / 06 prompts change (``Return at most N ...``): the prompt
+structure, thresholds, guardrails and ``max_tokens_per_call`` do not. When
+``--max-intents`` exceeds ``--max-queries``, ``--live`` asks at most
+``--max-queries`` of the estimated intents and the manifest records the cap
+under ``intent_truncation``.
+
 Outputs
 -------
 
@@ -142,11 +159,16 @@ from qigeo.llm.web_search import OpenAIWebSearchClient, WebSearchAnswer
 from qigeo.manifest import collect_environment
 from qigeo.optimizers import Document, get_optimizer, make_context
 from qigeo.optimizers.qi_geo import diagnostics_path, write_diagnostics
+from qigeo.optimizers.qi_geo.config import DEFAULT_MAX_GAPS, DEFAULT_MAX_INTENTS
 from qigeo.urls import normalize_url
 
 DEFAULT_MODEL = "gpt-5.4-mini"
 DEFAULT_REPETITIONS = 1
 DEFAULT_MAX_QUERIES = 10
+# Stage 05.5 (search intents) and stage 06-07 (gaps: detection prompt and
+# ranking) caps share the QI-GEO defaults (DEFAULT_MAX_INTENTS /
+# DEFAULT_MAX_GAPS, both 5); they are imported from
+# qigeo.optimizers.qi_geo.config so the CLI default cannot drift.
 DEFAULT_BUDGET_USD = 0.5
 DEFAULT_EXPERIMENTS_DIR = "experiments"
 DEFAULT_PRICING_PATH = "configs/pricing.yaml"
@@ -202,6 +224,17 @@ COST_NOTE = (
     "ページ取得の通信費と再試行は含まない。単価未登録・呼び出し回数不明のときは null になる。"
 )
 
+NON_DEFAULT_CAP_NOTE = (
+    "事前登録の H1/H2 評価候補は上位 5 ギャップ（`max_gaps: 5`、"
+    "`docs/live-validation-protocol.md` §9.5.1）のままで、この実行の値は"
+    "事前登録の測定ではない（参考値）。段階 05.5・06 のプロンプトの構成は同じで、"
+    "上限の数値（`Return at most N search intents.` / `Return at most N gaps.`）"
+    "だけを差し替える。他の既定の閾値（`max_expansion_terms` 20 など）・"
+    "ガードレール・`max_tokens_per_call`（1024）は変えていないので、"
+    "上限を増やすと応答が `max_tokens_per_call` で切れることがある"
+    "（診断の `call_records` を確認する）。"
+)
+
 YAML_SUFFIXES = frozenset({".yaml", ".yml"})
 _QUERY_ENTRY_KEYS = frozenset({"query", "note", "source"})
 
@@ -234,6 +267,8 @@ class PageReportConfig:
     model: str = DEFAULT_MODEL
     repetitions: int = DEFAULT_REPETITIONS
     max_queries: int = DEFAULT_MAX_QUERIES
+    max_intents: int = DEFAULT_MAX_INTENTS
+    max_gaps: int = DEFAULT_MAX_GAPS
     budget_usd: float = DEFAULT_BUDGET_USD
     experiments_dir: str = DEFAULT_EXPERIMENTS_DIR
     pricing_path: str = DEFAULT_PRICING_PATH
@@ -248,6 +283,8 @@ class PageReportConfig:
         as_str(self.pricing_path, "pricing_path")
         as_int(self.repetitions, "repetitions", minimum=1)
         as_int(self.max_queries, "max_queries", minimum=1)
+        as_int(self.max_intents, "max_intents", minimum=1)
+        as_int(self.max_gaps, "max_gaps", minimum=1)
         as_int(self.max_attempts, "max_attempts", minimum=1)
         as_number(self.timeout_sec, "timeout_sec", minimum=0.0, exclusive_minimum=True)
         as_number(self.budget_usd, "budget_usd", minimum=0.0, exclusive_minimum=True)
@@ -290,6 +327,8 @@ class PageReportConfig:
             "model": self.model,
             "repetitions": self.repetitions,
             "max_queries": self.max_queries,
+            "max_intents": self.max_intents,
+            "max_gaps": self.max_gaps,
             "budget_usd": float(self.budget_usd),
             "experiments_dir": self.experiments_dir,
             "pricing_path": self.pricing_path,
@@ -566,6 +605,42 @@ def plan_live_queries(
     return dedupe_queries(entries)
 
 
+def intent_truncation(
+    config: PageReportConfig,
+    *,
+    intents_count: int | None,
+    live_queries: Sequence[PageQuery],
+) -> dict[str, Any] | None:
+    """Return the ``--max-queries`` cap on the stage 05.5 intents, or ``None``.
+
+    ``--max-intents`` larger than ``--max-queries`` means ``--live`` can ask at
+    most ``--max-queries`` of the estimated intents. The cap is recorded only
+    when it can bite and something was left over: ``--live`` is on, the queries
+    come from the QI-GEO estimated intents (not ``--query`` / ``--queries``),
+    the stage 05.5 diagnostics carry the ``intents`` list (``intents_count`` is
+    not ``None``), and at least one intent did not become a query. Intent
+    queries that are empty or duplicated are not converted either, so
+    ``not_converted`` can exceed the number dropped by the cap itself.
+    """
+    if not config.live or config.has_provided_queries:
+        return None
+    if config.max_intents <= config.max_queries:
+        return None
+    if intents_count is None:
+        return None
+    qi_geo_queries = sum(1 for query in live_queries if query.source == SOURCE_QI_GEO)
+    not_converted = max(0, intents_count - qi_geo_queries)
+    if not_converted == 0:
+        return None
+    return {
+        "max_intents": config.max_intents,
+        "max_queries": config.max_queries,
+        "intents_count": intents_count,
+        "qi_geo_queries": qi_geo_queries,
+        "not_converted": not_converted,
+    }
+
+
 # --- page, QI-GEO, LLM -----------------------------------------------------
 
 
@@ -646,13 +721,14 @@ def run_qi_geo(
     """Run QI-GEO once on the page body and return the ``qi_geo`` JSONL record.
 
     The document is built from the page body only (no query), the optimizer
-    configuration is the shared default (:func:`parse_qi_geo_section` with no
-    section, diagnostics enabled), and diagnostics are written under
-    ``<run_dir>/qi_geo/``. With ``--optimize`` stages 01-08 run and the edited
-    document is saved; otherwise stages 01-07 (``analyze``) run and only the
-    diagnostics are written.
+    configuration is the shared default with the page's ``max_intents`` /
+    ``max_gaps`` (:func:`parse_qi_geo_section` receives only those two keys, so
+    every other key keeps its shared default and diagnostics stay enabled), and
+    diagnostics are written under ``<run_dir>/qi_geo/``. With ``--optimize``
+    stages 01-08 run and the edited document is saved; otherwise stages 01-07
+    (``analyze``) run and only the diagnostics are written.
     """
-    section = parse_qi_geo_section(None)
+    section = parse_qi_geo_section({"max_intents": config.max_intents, "max_gaps": config.max_gaps})
     optimizer = get_optimizer(
         "qi_geo",
         llm=client,
@@ -693,6 +769,8 @@ def run_qi_geo(
         "type": "qi_geo",
         "step": 2,
         "mode": config.qi_geo_mode,
+        "max_intents": section.config.max_intents,
+        "max_gaps": section.config.max_gaps,
         "source_id": document.source_id,
         "diagnostics_path": str(diag_path.relative_to(run_dir)),
         "optimized_text_path": (
@@ -722,6 +800,33 @@ def run_qi_geo(
 
 def _records_of(records: Sequence[Mapping[str, Any]], record_type: str) -> list[Mapping[str, Any]]:
     return [record for record in records if record.get("type") == record_type]
+
+
+def _manifest_caps(manifest: Mapping[str, Any]) -> tuple[Any, Any, bool]:
+    """Return ``(max_intents, max_gaps, are_defaults)`` recorded in *manifest*."""
+    max_intents = manifest.get("max_intents", DEFAULT_MAX_INTENTS)
+    max_gaps = manifest.get("max_gaps", DEFAULT_MAX_GAPS)
+    defaults = max_intents == DEFAULT_MAX_INTENTS and max_gaps == DEFAULT_MAX_GAPS
+    return max_intents, max_gaps, defaults
+
+
+def non_default_cap_note(max_intents: Any, max_gaps: Any) -> str:
+    """Return the report note shown when the caps differ from the defaults (5 / 5)."""
+    return (
+        f"**既定値以外の上限で実行**: `max_intents={max_intents}` / "
+        f"`max_gaps={max_gaps}`（既定は {DEFAULT_MAX_INTENTS} / {DEFAULT_MAX_GAPS}）。"
+        + NON_DEFAULT_CAP_NOTE
+    )
+
+
+def _cap_label(default_caps: bool, *, qi_geo_ran: bool) -> str:
+    """Return the report label of the ``max_intents`` / ``max_gaps`` row."""
+    if not qi_geo_ran:
+        return "（QI-GEO 未実行のため未使用）"
+    defaults = f"{DEFAULT_MAX_INTENTS} / {DEFAULT_MAX_GAPS}"
+    if default_caps:
+        return f"（既定 {defaults}）"
+    return f"（既定 {defaults} 以外: 参考値）"
 
 
 def _escape_cell(value: Any) -> str:
@@ -769,6 +874,8 @@ def build_report(manifest: Mapping[str, Any], records: Sequence[Mapping[str, Any
     flags = manifest.get("flags") or {}
     errors = manifest.get("error")
     title = page.get("title") or manifest.get("url") or "(取得できず)"
+    max_intents, max_gaps, default_caps = _manifest_caps(manifest)
+    qi_geo_ran = manifest.get("qi_geo_mode") != QI_GEO_MODE_NONE
 
     lines = [
         f"# ページ評価レポート: {_excerpt(title, limit=120)}",
@@ -795,11 +902,15 @@ def build_report(manifest: Mapping[str, Any], records: Sequence[Mapping[str, Any
         f"heading_baseline={str(bool(flags.get('heading_baseline'))).lower()} / "
         f"force_search={str(bool(flags.get('force_search'))).lower()} |",
         f"| QI-GEO 実行 | {manifest.get('qi_geo_mode')} |",
+        f"| 上限 (max_intents / max_gaps) | {max_intents} / {max_gaps}"
+        f"{_cap_label(default_caps, qi_geo_ran=qi_geo_ran)} |",
         f"| run_id | `{manifest.get('run_id')}` |",
         f"| 開始 / 終了 (UTC) | {manifest.get('started_at')} / {manifest.get('finished_at')} |",
     ]
     if errors:
         lines.extend(["", f"> **中止**: {_escape_cell(errors)}"])
+    if not default_caps and qi_geo_ran:
+        lines.extend(["", f"> {non_default_cap_note(max_intents, max_gaps)}"])
 
     lines.extend(
         [
@@ -1107,6 +1218,17 @@ def _citation_section(
     if any(source == SOURCE_QI_GEO for source in query_sources):
         note = QI_GEO_LEGACY_QUERY_NOTE if legacy_qi_geo else QI_GEO_QUERY_NOTE
         lines.append(f"- {note}")
+    truncation = manifest.get("intent_truncation")
+    if isinstance(truncation, Mapping):
+        lines.append(
+            f"- 推定検索意図 {truncation.get('intents_count')} 件のうち、"
+            f"QI-GEO 推定検索意図からの `--live` のクエリは "
+            f"{truncation.get('qi_geo_queries')} 件（`--max-intents "
+            f"{truncation.get('max_intents')}` > `--max-queries "
+            f"{truncation.get('max_queries')}`）。上限の頭打ち、または空・重複の"
+            f"クエリにより、{truncation.get('not_converted')} 件の意図をクエリに"
+            "変換しなかった（manifest の `intent_truncation`）。"
+        )
     if any(source == SOURCE_HEADING for source in query_sources):
         lines.append(f"- {HEADING_SOURCE_NOTE}")
     return lines
@@ -1268,11 +1390,15 @@ def run_page_report(
             None if token_cost is None or web_search_cost is None else token_cost + web_search_cost
         )
         qi_geo_summary: dict[str, Any] | None = None
+        intents_count: int | None = None
         if qi_geo_record is not None:
             gaps = qi_geo_record["gaps"]
             record_intents = _record_intents(qi_geo_record)
+            intents_count = None if record_intents is None else len(record_intents)
             qi_geo_summary = {
                 "mode": qi_geo_record["mode"],
+                "max_intents": qi_geo_record["max_intents"],
+                "max_gaps": qi_geo_record["max_gaps"],
                 "source_id": qi_geo_record["source_id"],
                 "diagnostics_path": qi_geo_record["diagnostics_path"],
                 "optimized_text_path": qi_geo_record["optimized_text_path"],
@@ -1318,6 +1444,13 @@ def run_page_report(
             "queries": [query.to_dict() for query in live_queries],
             "repetitions": resolved.repetitions,
             "max_queries": resolved.max_queries,
+            "max_intents": resolved.max_intents,
+            "max_gaps": resolved.max_gaps,
+            "intent_truncation": intent_truncation(
+                resolved,
+                intents_count=intents_count,
+                live_queries=live_queries,
+            ),
             "budget_usd": float(resolved.budget_usd),
             "config": resolved.to_dict(),
             "page": page_summary,
@@ -1434,6 +1567,17 @@ def _flag(value: bool) -> str:
     return "true" if value else "false"
 
 
+def _positive_int(value: str) -> int:
+    """Argparse type for an integer >= 1 (invalid values exit with code 2)."""
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"must be an integer, got {value!r}") from exc
+    if parsed < 1:
+        raise argparse.ArgumentTypeError(f"must be >= 1, got {parsed}")
+    return parsed
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
@@ -1517,6 +1661,28 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--max-intents",
+        type=_positive_int,
+        default=DEFAULT_MAX_INTENTS,
+        help=(
+            "maximum number of search intents the stage 05.5 inference returns "
+            f"(default: {DEFAULT_MAX_INTENTS}; must be >= 1). Values other than the "
+            "default are reference only: the pre-registered H1/H2 evaluation keeps the "
+            "top 5 gaps"
+        ),
+    )
+    parser.add_argument(
+        "--max-gaps",
+        type=_positive_int,
+        default=DEFAULT_MAX_GAPS,
+        help=(
+            "maximum number of stage 06-07 gaps (the detection prompt and the stage 07 "
+            f"ranking; default: {DEFAULT_MAX_GAPS}; must be >= 1). The pre-registered "
+            "H1/H2 evaluation candidates stay the top 5 gaps, so other values are "
+            "reference only"
+        ),
+    )
+    parser.add_argument(
         "--budget-usd",
         type=float,
         default=DEFAULT_BUDGET_USD,
@@ -1551,6 +1717,8 @@ def config_from_args(args: argparse.Namespace) -> PageReportConfig:
         model=args.model,
         repetitions=args.repetitions,
         max_queries=args.max_queries,
+        max_intents=args.max_intents,
+        max_gaps=args.max_gaps,
         budget_usd=args.budget_usd,
         experiments_dir=args.experiments_dir,
     )
@@ -1575,6 +1743,7 @@ def _dry_run(config: PageReportConfig) -> int:
         f"force_search={_flag(config.force_search)} "
         f"qi_geo_mode={config.qi_geo_mode} query_source={query_source} "
         f"provided_queries={len(provided)} max_queries={config.max_queries} "
+        f"max_intents={config.max_intents} max_gaps={config.max_gaps} "
         f"budget_usd={config.budget_usd:g} experiments_dir={config.experiments_dir}"
     )
     return 0

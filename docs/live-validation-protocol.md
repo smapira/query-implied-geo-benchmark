@@ -983,6 +983,20 @@ GSC の生値・回答本文・第三者の本文はコミットしない（§5.
   や GSC の生値）、言い換えクエリ、対照クエリを optimizer に読ませない。
   実装時は T5-1 と同様に、`optimize` の引数・プロンプトをキャプチャして
   評価クエリ文字列が含まれないことをテストする。
+- **`max_intents` / `max_gaps` の CLI 上書き（issue #53）**:
+  `benchmarks/live/page_report.py` は `--max-intents` / `--max-gaps`（既定 5 / 5、
+  1 未満は引数エラーで終了コード 2）でこの 2 つだけを `parse_qi_geo_section` 経由で
+  optimizer に渡せる（他のキーは共有既定のまま）。差し替わるのは段階 05.5・06 の
+  プロンプトの上限の数値（`Return at most N search intents.` /
+  `Return at most N gaps.`）だけで、プロンプトの構成・既定の閾値・ガードレール・
+  `max_tokens_per_call`（1024）は変えていない（上限を増やすと応答が
+  `max_tokens_per_call` で切れることがある）。既定値は変えず、既定以外の値は
+  事前登録の H1/H2 評価候補（上位 5 ギャップ、§9.5.1）とは別の参考値として
+  レポートに注記する（QI-GEO を実行しない `--live --query ...` では注記しない）。
+  `--max-intents` が `--max-queries` を超えるときは `--live` のクエリが
+  `--max-queries` で頭打ちになり、変換しなかった意図の件数を
+  `page_manifest.json` の `intent_truncation` とレポート §3 に記録する
+  （1 件以上変換しなかったときだけ記録）。
 - **キャッシュと費用**: LLM 呼び出しは既存 `CachedLLMClient`（キーは provider、
   model、prompt、system、temperature、n、max_tokens）を使う。`seed` は
   既存クライアントのシグネチャに無いため、再現性の主張には使わない。
@@ -3287,6 +3301,12 @@ uv run python benchmarks/runner.py --config configs/geobench-qi-geo.yaml
   新しい `intents`（意図・短い検索クエリ・根拠・アンカー・信頼度）を表示する。
   H1 の評価候補は従来どおり上位 5 ギャップ（事前登録のまま）で、`intents` を評価
   候補に切り替えるかは §13.4 の 9 で決める。
+- 任意 URL のページ評価（`benchmarks/live/page_report.py`）の `--max-intents` /
+  `--max-gaps`（issue #53）は、この設計の候補数（recall@k）とは別の CLI 引数で、
+  既定は 5 / 5 のまま。既定以外の値は参考値としてレポートに注記する（`max_gaps` を
+  増やすと段階 06 の検出プロンプトと段階 07 のランキングの上限の数値だけが変わる。
+  プロンプトの構成・既定の閾値・ガードレール・`max_tokens_per_call` は
+  変えていない）。
 
 **(c) 編集の評価**
 

@@ -102,10 +102,16 @@ uv run python benchmarks/live/page_report.py --url https://example.com/page --li
 # 回答モデルに検索させるのを強制する（検索せず判定不能になるのを防ぐ。issue #36）
 uv run python benchmarks/live/page_report.py --url https://example.com/page --live --force-search
 # make から: make page-live URL=https://example.com/page EXTRA="--force-search"
+
+# 推定検索意図（段階 05.5）とギャップ（段階 06〜07）の上限を既定（5 / 5）から変える（参考値。issue #53）
+uv run python benchmarks/live/page_report.py --url https://example.com/page --live \
+  --max-intents 8 --max-gaps 7
+# make から: make page-full URL=https://example.com/page EXTRA="--max-intents 8 --max-gaps 7"
 ```
 
 - 費用目安（`configs/pricing.yaml` の単価ベースの記録額、2026-12-21 時点の推定）: QI-GEO 1 回（`--optimize`、または `--live` でクエリ未指定）で約 0.1〜0.2 USD/ページ（ページ長による）、`--live` は 1 クエリあたり約 0.02 USD（CBX ベースライン実測 17 クエリで 0.346 USD 換算、`web_search` $10 / 1k calls 込み）。上限は `--budget-usd`（既定 0.5 USD）で、累積の記録費用が超えた時点で中止し、`page_manifest.json` に `error` と部分結果を残す。
 - `--live` のクエリは、渡さなければ QI-GEO の段階 05.5 が文書から推定した検索意図の `query`（文書の語を使った短い検索クエリ）を使う。古い診断（`intents` 無し）は従来の上位ギャップ概念にフォールバックする。`--query` / `--queries` を渡した場合はそれが計測対象になり、QI-GEO は走らない（`--optimize` のときだけ走る）。`--queries` は YAML（`queries:` に文字列のリスト、または `{query, note}` のリスト）、1 行 1 クエリのテキスト、既存の `configs/live-cbx-queries.yaml` 形式（`target_url` は無視）を受ける。
+- `--max-intents`（既定 5）/ `--max-gaps`（既定 5）: 段階 05.5 の推定検索意図と段階 06〜07 のギャップ（検出プロンプトとランキング）の上限（issue #53）。**既定は 5 / 5 のままで、既存の挙動と事前登録の評価を変えない**。既定以外の値で実行すると、dry-run の行・`page_manifest.json`（`max_intents`・`max_gaps`・`intent_truncation`）・`page_report.md`（§1 の行と「既定値以外の上限で実行」の注記。QI-GEO を実行しない `--live --query ...` では注記を出さない）に実効値が入り、事前登録の H1/H2 評価候補（上位 5 ギャップ、protocol §9.5.1）とは別の**参考値**であると明記される。差し替わるのは段階 05.5・06 のプロンプトの上限の数値だけで、構成・既定の閾値・ガードレール・`max_tokens_per_call`（1024）は変えていない（上限を増やすと応答が切れることがある）。`--max-intents` が `--max-queries` より大きいときは `--live` のクエリが `--max-queries` で頭打ちになり、変換しなかった意図の件数がレポート §3 と `intent_truncation` に出る。1 未満は引数エラー（終了コード 2）。費用は増える（意図 N 本 × `web_search` $10/1k calls = 1 クエリ $0.01 ＋ 回答ごとの LLM 費用）。
 - **見出し由来のクエリは主役ではない**: 見出し（`h2`〜`h6`）と JSON-LD FAQ からのクエリは `--heading-baseline` を明示したときだけ参考のベースラインとして加わり、レポートでは「見出し由来（参考値）」と表示する。H1 の実測では見出し・FAQ 由来の候補はカバレッジが高く出やすい（QI-GEO 11.8% 対 見出しベースライン 100%、protocol §11.8）。
 - 推定検索意図が実際のユーザー検索語と一致するかは未検証（H1 の LLM 判定は不支持、人手判定は評価者 1 名で実施し 7/17 = 41.2%・基準 50% 未満、protocol §11.11.7）。`--live` の引用状況は「推定意図に対するもの」と読む。レポートの「この評価で分からないこと」にも同じ注意を書いている。
 - `--optimize` は保護セクションの追記案を自動採用しない（`review_required`）。要人手レビューの案は ③ の `benchmarks/live/qi_geo_review.py` で確認する。
