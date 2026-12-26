@@ -100,6 +100,7 @@ flowchart TD
 - #36: `page_report --live` で回答モデルが `web_search` を呼ばず引用を測れない問題（`--force-search` を追加。`tool_choice: {"type": "web_search"}` を指定。トップページ実測 `20261222T120847Z-57c82447` で 5/5 回答が検索、対象 URL 引用 0/5、0.105 USD）
 - #28: H3/H4 本格検証の設計と実施（拡張言い換え 68 本の H3a/H3b、CBD ページの H4(a)、OpenAI `web_search` での H4(b)。H3 不支持・H4 は測った範囲で不支持。protocol §9.5.4・§11.13、費用 2.216 USD）
 - #53: `page_report.py` に `--max-intents` / `--max-gaps` を追加（既定 5 / 5 のまま、段階 05.5 の推定検索意図の上限と段階 06〜07 のギャップ上限を CLI から指定。dry-run・manifest・レポートに実効値と「既定値以外は参考値（事前登録の H1/H2 は上位 5 ギャップ）」の注記、`--max-intents > --max-queries` の頭打ちを `intent_truncation` に記録。テスト 17 件追加、1040 passed）。protocol §9.2・§13.3(b)、`docs/cli-guide.md`・`skills/qigeo-page-review/SKILL.md`・`docs/owner-runbook.md`・`README.md` を更新
+- #45: H1 の評価候補を段階 05.5 の `intents` に切り替える（seo からの要求で決定、2026-12-22）。旧い H1 の結果（protocol §9.5.1・§11）は当時の記録として残し、新しい検証設計（#40）で `intents` を候補に新しい事前登録で測り直す。実装（`qi_geo_h1.py`・`qi_geo_h1_human.py` の候補抽出・妥当性ルーブリック・人手シート）は #40 で行う
 
 オープン:
 - #40 検証設計の再構築（クエリ・判定・編集）。オーナー判断（2026-12-22）で「検証の設計を作り直す」を採り、設計案を `docs/live-validation-protocol.md` §13 に置いた。対象文書は**固有のサイトを使わず抽象化**で決定済み（§13.3(a)）。ユーザーに実際に使ってもらいフィードバックをもらう形式を用意（§13.5、`configs/user-feedback-template.yaml`・`docs/user-feedback.md`・`benchmarks/live/user_feedback.py`）。残る決めることは §13.4（抽象文書の題材・本数、意図インベントリの作り方、判定の人手、H2 の規模、issue の切り方、ユーザー体験の対象・人数・受け渡し・使い方）
@@ -107,7 +108,6 @@ flowchart TD
 - #42 GEO-Bench QI-GEO 再現の追試（件数 100・反復・独立 judge）。未実施（予算・順序の判断待ち）
 - #43 他サービス（Perplexity・Gemini）横断の生成AI検索引用計測。未実施（API キー・契約待ち）
 - #44 L2 公開後計測の再構築。未着手（#40 の新しい検証設計の確定後）
-- #45 H1 の評価候補を段階 05.5 の `intents` に切り替えるか（protocol §13.4 の 9、オーナー判断待ち）。いまの実装は従来どおり上位 5 ギャップ（`gaps`、事前登録のまま）
 - #46 抽象評価文書の題材と本数（protocol §13.4 の 1、オーナー判断待ち）。#40 から分割
 - #47 意図インベントリ（正解データ）の作り方（protocol §13.4 の 2、オーナー判断待ち）
 - #48 判定の人手を何名出すか（protocol §13.4 の 3、オーナー判断待ち）
@@ -120,11 +120,10 @@ flowchart TD
 
 1. 検証設計の再構築（#40）: オーナー判断（2026-12-22）で「QI-GEO の手法ではなく検証の設計（クエリ・判定・編集）を作り直す」を採用。対象文書は固有のサイトを使わず抽象化した文書にする（同判断）。ユーザーに実際に使ってもらいフィードバックをもらう形式を作成（§13.5、`docs/user-feedback.md`）。設計案は `docs/live-validation-protocol.md` §13（§13.2 に現行設計の制限の実測、§13.3 に作り直す設計案、§13.4 に未決のオーナー判断）
 2. オーナー判断（#46〜#52、protocol §13.4 の 1・2・3・4・6〜8）: 抽象評価文書の題材・本数（#46）、意図インベントリの作り方（#47）、判定の人手（#48）、H2 の効果測定の規模（#49）、ユーザー体験の対象・人数（#50）、受け渡し・実行環境（#51）、フィードバックの使い方（#52）。決まったものから #40 の設計を確定する
-3. H1 の評価候補を段階 05.5 の `intents` に切り替えるか（#45）: オーナー判断待ち（protocol §13.4 の 9）。いまの実装は従来どおり上位 5 ギャップ（事前登録のまま）
-4. GEO-Bench 再現の追試（#42）: 件数・反復・主観サンプルを増やす追試（`limit: 30` → 100、複数回実行、独立 judge）。30 件・主観 5 件・1 回実行の結果は CI が 0 を含み結論不能のまま
-5. QI-GEO の手法・プロンプトの見直し（#41）: #40 の結果を見てから着手を決める（段階 05〜08 の設計）
-6. 他サービス横断の引用計測（#43）: Perplexity・Gemini は API キー・有料契約待ち
-7. L2 公開後計測の再構築（#44）: #40 の新しい検証設計の確定後に再開
+3. GEO-Bench 再現の追試（#42）: 件数・反復・主観サンプルを増やす追試（`limit: 30` → 100、複数回実行、独立 judge）。30 件・主観 5 件・1 回実行の結果は CI が 0 を含み結論不能のまま
+4. QI-GEO の手法・プロンプトの見直し（#41）: #40 の結果を見てから着手を決める（段階 05〜08 の設計）
+5. 他サービス横断の引用計測（#43）: Perplexity・Gemini は API キー・有料契約待ち
+6. L2 公開後計測の再構築（#44）: #40 の新しい検証設計の確定後に再開
 
 ## 4. 主要ドキュメント
 
@@ -256,5 +255,7 @@ uv run python benchmarks/live/user_feedback.py summarize experiments/user_feedba
 | 段階 05.5 の検収とスキル更新（#40 関連、2026-12-22） | worker の実装（段階 05.5 検索意図推論）を検収し、6 コマンド（`ruff check`・`ruff format --check`・`pytest -q` 1023 passed・`verify_provenance`・`check_docs_consistency` 17 documents 0 violations・`doctor --skip-tests` ✅ 21 / ❌ 0 / ⏭ 1）を確認。ユーザーの AI エージェント向けスキル `skills/qigeo-page-review/SKILL.md` と `docs/user-feedback.md` を段階 05.5 に合わせて更新（§2 は意図・検索クエリ・根拠・アンカー・信頼度、`--live` の既定クエリは意図の `query`、推定検索意図が空のときはフォールバックせず 0 本で注記）。protocol §13.3(b)・§13.4 に評価候補の切り替え判断（#9）を追加。スレッド seo に通知 | 費用 0 USD・API 呼び出しなし |
 | 段階 05.5 検索意図推論の追加（#40 関連、2026-12-22） | `src/qigeo/optimizers/qi_geo/intents.py` を新設し、段階 05 のあと・段階 06 の前に文書由来の入力（ブロック見出し・抜粋とアンカー、エンティティ・関係、coverage map、拡張概念）だけから検索意図（`intent`・文書の語を使った `query`・`anchor_id`・`confidence`・`rationale`、最大 `max_intents`）を推定する LLM 1 回の段階を追加。`QiGeoConfig.max_intents`（既定 5、最小 1）を追加し、`QiGeoOptimizer._run`・`analyze` と診断 JSON（`intents`）に組み込んだ。`page_report.py` の §2 は新しい表（意図・検索クエリ・根拠・アンカー・信頼度）を表示し、`--live` の既定クエリは各 intent の `query` を使う（旧形式の診断はギャップ概念にフォールバック）。テスト `tests/unit/test_qi_geo_intents.py` 14 件を追加し、scripted LLM の既存テストを更新。`docs/live-validation-protocol.md` §9.2・§9.3・§11.1.3、`README.md`、`docs/cli-guide.md`、`docs/owner-runbook.md`、`docs/user-feedback.md`、`skills/qigeo-page-review/SKILL.md` を更新 | 実 API は呼ばず費用 0 USD（Fake/scripted LLM のみ）、コミットは親が行う。`uv run pytest -q` 1023 passed、`ruff check .` / `ruff format --check .` / `verify_provenance.py` / `check_docs_consistency.py` / `doctor.py --skip-tests` 成功。既存プロンプト・閾値・ガードレール・事前登録の評価は不変 |
 | page_report に `--max-intents` / `--max-gaps`（#53、2026-12-22） | `benchmarks/live/page_report.py` に `--max-intents`（既定 5）と `--max-gaps`（既定 5）を追加し、`parse_qi_geo_section({"max_intents": ..., "max_gaps": ...})` で optimizer に渡す（他の QI-GEO キーは共有既定のまま）。1 未満は argparse の引数エラー（終了コード 2、`_positive_int`）で拒否し、`PageReportConfig` でも `as_int(..., minimum=1)` で検証する。dry-run の行と `page_manifest.json`（`max_intents`・`max_gaps`・`config`・`qi_geo`・`intent_truncation`）と `page_report.md`（§1 の上限の行、「既定値以外の上限で実行」の注記、§3 の頭打ちの注記）に実効値と注記を出す。既定値（5 / 5）と既存の挙動・事前登録の評価は不変。段階 05.5・06 のプロンプトは上限の数値（`Return at most N ...`）だけを差し替え、構成・既定の閾値・ガードレール・`max_tokens_per_call` は変えていない。`docs/cli-guide.md` §8・`skills/qigeo-page-review/SKILL.md`・`README.md` §12.5・`docs/owner-runbook.md` §④・`docs/live-validation-protocol.md` §9.2/§13.3(b) を更新。テスト 17 件追加（`tests/unit/test_page_report.py`） | 費用 0 USD・API 呼び出しなし（Fake/scripted LLM のみ、ネットワーク不要）。`pytest -q` 1040 passed、`check_docs_consistency` 17 documents・0 violations、`doctor --skip-tests` 成功。実 API の再測定なし |
+
+| H1 評価候補を `intents` に切り替える決定（#45、2026-12-22） | seo からの要求（段階 05.5 の実際の検索意図を評価に載せる）を受け、H1 の評価候補を従来の上位 5 ギャップから段階 05.5 の `intents` に切り替えることを決定した（オーナー判断待ちにしない）。旧い H1 の結果（§9.5.1・§11）は当時の記録として残し、新しい検証設計（#40）で `intents` を候補に新しい事前登録で測り直す。実装（`qi_geo_h1.py`・`qi_geo_h1_human.py` の候補抽出・妥当性ルーブリック・人手シート）は #40 で行う。protocol §13.3(b)・§13.4 の 9、`documents/schedule.md` §2.3（S14 完了）、issue #45 を更新 | 費用 0 USD・API 呼び出しなし。旧 H1 の結果と事前登録の記録は変更しない |
 
 最終検証（2026-12-21、`page_report.py` 追加後、この worktree）: `uv run ruff check .` → All checks passed! / `uv run ruff format --check .` → 108 files already formatted / `uv run pytest -q` → **969 passed**（unit 952 + integration 17）/ `uv run python tools/verify_provenance.py` → OK / `uv run python tools/check_docs_consistency.py` → OK（16 documents、0 violations）/ `uv run python tools/doctor.py` → 結果 ✅ 22 / ❌ 0 / ⏭ 0。追跡ファイル・混入チェックは `documents/qi-geo-checklist.md` §5 を参照（追跡 169 ファイル、新規追跡ファイルは S フェーズの 6 件と `page_report.py` の 3 件、`.agents/skills/qigeo-goal/SKILL.md`、`Makefile`、`docs/cli-guide.md`、実験データ・回答・API キーはコミットしない）。
